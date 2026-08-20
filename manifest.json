@@ -44,5 +44,11 @@
       ],
       "run_at": "document_idle"
     }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["scripts/diag-main.js"],
+      "matches": ["https://*.q4web.com/*", "https://*.q4inc.com/*", "http://*/*", "file:///*"]
+    }
   ]
 }

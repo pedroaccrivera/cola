@@ -315,21 +315,34 @@ document.addEventListener("DOMContentLoaded", async () => {
     showNotification("History cleared.");
   });
 
-  // 3. Copy from Active Tab
+  // 3. Copy from Active Tab (DIAG: also triggers MAIN world probe)
   btnCopyActive.addEventListener("click", async () => {
     try {
       const tab = await getActiveTab();
       if (!tab?.id) return;
 
+      // DIAG: probe MAIN world before extract (requires scripting permission)
+      try {
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", files: ["scripts/diag-main.js"] });
+      } catch (diagErr) {
+        console.warn("[Q4Cloner][DIAG] MAIN probe via scripting failed (fallback to <script> injection in content.js)", diagErr.message);
+      }
+
       const response = await sendMessageToTab(tab.id, { action: "EXTRACT_MODULE" });
       if (response && response.success) {
+        console.log("[Q4Cloner][DIAG][POPUP] EXTRACT_MODULE response", {
+          contentEditor: response.data.contentEditor ? { type: response.data.contentEditor.type, rawLen: (response.data.contentEditor.raw||"").length, htmlLen: (response.data.contentEditor.html||"").length } : null,
+          propCount: response.data.propCount,
+          hasContent: !!response.data.contentEditor
+        });
         await chrome.storage.local.set({ q4_copied_module: response.data });
         await addToHistory(response.data);
         await updateClipboardView();
-        showNotification("Module configurations copied successfully!");
+        showNotification(response.data.contentEditor ? `Copied! ${response.data.contentEditor.type} ${(response.data.contentEditor.html||response.data.contentEditor.raw||"").length} chars + ${response.data.propCount} props` : `Copied! ${response.data.propCount} props (no HTML/WYSIWYG detected — see console)`);
       }
     } catch (err) {
       showNotification(err.message, "error");
+      console.error("[Q4Cloner][DIAG][POPUP] Copy failed", err);
     }
   });
 

@@ -113,10 +113,72 @@ const Q4Cloner = {
     }
   },
 
+  // --- DIAGNOSTIC HELPERS (v0.4.0-diag) ---
+  _diagIsolatedLog(context) {
+    const tag = '[Q4Cloner][DIAG][ISOLATED]' + (context ? ' ' + context : '');
+    try {
+      const root = this.getEditContainer();
+      const taAll = Array.from(document.querySelectorAll('textarea')).map(t => ({ id: t.id || '(no-id)', name: t.name || '', cls: (t.className||'').split(' ').slice(0,2).join(' '), valLen: (t.value||'').length }));
+      const cmTextarea = root.querySelector('textarea[id*="_q4Editor_txtBlankText"]') || document.querySelector('textarea[id*="_q4Editor_txtBlankText"]');
+      const cmWrapper = cmTextarea ? (cmTextarea.closest('.q4editor')?.querySelector('.CodeMirror') || root.querySelector('.q4editor .CodeMirror') || root.querySelector('.CodeMirror') || document.querySelector('.CodeMirror')) : null;
+      const cmCount = document.querySelectorAll('.CodeMirror').length;
+      const wysiwygTa = root.querySelector('textarea.wysiwyg-textarea, textarea[id*="_q4Wysiwyg_txtWysiwyg"]') || document.querySelector('textarea.wysiwyg-textarea, textarea[id*="_q4Wysiwyg_txtWysiwyg"]');
+      const wysiwygIfr = wysiwygTa ? document.getElementById(wysiwygTa.id + '_ifr') : null;
+      console.log(tag, 'root', root.id || root.className || '(body)', 'root==body', root===document.body);
+      console.log(tag, 'all textareas', taAll);
+      console.log(tag, 'cmTextarea', cmTextarea ? {id: cmTextarea.id, valLen: (cmTextarea.value||'').length, valStart: (cmTextarea.value||'').slice(0,80).replace(/\n/g,'\\n')} : null);
+      console.log(tag, 'cmWrapper', !!cmWrapper, 'hasCM', !!cmWrapper?.CodeMirror, 'taCM', !!cmTextarea?.CodeMirror, 'global CodeMirror', typeof window.CodeMirror, 'cmCount', cmCount);
+      if (cmWrapper && cmCount) {
+        Array.from(document.querySelectorAll('.CodeMirror')).forEach((el,i)=>{
+          let taId=null; try{ taId=el.CodeMirror?.getTextArea?.()?.id; }catch(_){}
+          console.log(tag, 'cm['+i+']', {hasCM:!!el.CodeMirror, taId:taId||'?', lineCount: el.CodeMirror?.lineCount?.() ?? '?'});
+        });
+      }
+      console.log(tag, 'wysiwygTa', wysiwygTa ? {id: wysiwygTa.id, cls: wysiwygTa.className, valLen: (wysiwygTa.value||'').length, valStart: (wysiwygTa.value||'').slice(0,80).replace(/\n/g,'\\n')} : null);
+      console.log(tag, 'wysiwyg ifr', wysiwygIfr ? {id: wysiwygIfr.id, hasDoc: !!wysiwygIfr.contentDocument, bodyLen: wysiwygIfr.contentDocument?.body?.innerHTML?.length ?? 0} : null);
+      console.log(tag, 'tinymce isolated', { exists: !!window.tinymce, hasGet: typeof window.tinymce?.get === 'function', editorsLen: window.tinymce?.editors ? (Array.isArray(window.tinymce.editors)?window.tinymce.editors.length:Object.keys(window.tinymce.editors).length) : 0, activeId: window.tinymce?.activeEditor?.id || '(none)' });
+      console.log(tag, 'tinyMCE capital', !!window.tinyMCE);
+      console.log(tag, 'accordions', Array.from(document.querySelectorAll('.accordion-container')).map((c,i)=>({i, open:c.classList.contains('accordion-container--open')})));
+      console.log(tag, 'location', window.location.href);
+    } catch (e) {
+      console.error(tag, 'log error', e);
+    }
+  },
+
+  _diagProbeMainWorld() {
+    // Inject <script> to log MAIN world state (where tinymce lives)
+    try {
+      const src = chrome.runtime ? chrome.runtime.getURL('scripts/diag-main.js') : null;
+      if (src) {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = () => s.remove();
+        (document.head || document.documentElement).appendChild(s);
+      } else {
+        // Fallback inline
+        const s = document.createElement('script');
+        s.textContent = '(' + function() {
+          const tag='[Q4Cloner][DIAG][MAIN-inline]';
+          console.log(tag, 'window.tinymce', !!window.tinymce, 'editors', window.tinymce?.editors ? Object.keys(window.tinymce.editors).length : 0);
+        }.toString() + ')()';
+        (document.head || document.documentElement).appendChild(s);
+        s.remove();
+      }
+    } catch (e) {
+      console.warn('[Q4Cloner][DIAG] MAIN probe inject failed', e);
+    }
+  },
+
   // Extract all configuration data from the current page
   extractData() {
+    // DIAG: log isolated world before any mutations
+    try { this._diagIsolatedLog('extractData:enter'); } catch(_){}
+    try { this._diagProbeMainWorld(); } catch(_){}
+
     // Expand all accordions so all fields are available
     this.openAllAccordions();
+    // DIAG: after accordion open (sync) — re-log after short delay to catch async init
+    setTimeout(() => { try { this._diagIsolatedLog('extractData:+300ms'); } catch(_){} }, 300);
 
     const root = this.getEditContainer();
     // Extract projectId from hostname: e.g. novagold2026corp.s4.q4web.com -> novagold2026corp
@@ -284,6 +346,21 @@ const Q4Cloner = {
         }
       }
     } catch (_) {}
+
+    // DIAG: log what was actually captured
+    try {
+      console.log('[Q4Cloner][DIAG][ISOLATED] extractData:result', {
+        contentEditor: data.contentEditor ? { type: data.contentEditor.type, rawLen: (data.contentEditor.raw||'').length, htmlLen: (data.contentEditor.html||'').length, start: (data.contentEditor.raw||data.contentEditor.html||'').slice(0,100).replace(/\n/g,'\\n') } : null,
+        propCount: data.propCount,
+        topLevel: data.topLevel
+      });
+      // Also log MAIN world snapshot after a tick
+      setTimeout(() => {
+        try {
+          if (window.__Q4ClonerDiag) console.log('[Q4Cloner][DIAG] MAIN snapshot available as window.__Q4ClonerDiag', window.__Q4ClonerDiag);
+        } catch(_){}
+      }, 600);
+    } catch(_){}
 
     return data;
   },
