@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Cola - CMS Module Duplicator",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Clone, copy and paste full Q4 CMS module configurations across pages and projects with one click.",
   "permissions": [
     "storage",
@@ -47,7 +47,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["scripts/diag-main.js"],
+      "resources": ["scripts/content-main.js", "scripts/diag-main.js"],
       "matches": ["https://*.q4web.com/*", "https://*.q4inc.com/*", "http://*/*", "file:///*"]
     }
   ]

@@ -1,0 +1,216 @@
+/**
+ * Cola - CMS Module Duplicator
+ * Content MAIN bridge (v0.5.0)
+ * Runs in page's MAIN world (injected via <script>). Provides faithful
+ * access to CodeMirror and TinyMCE instances that are invisible from
+ * the content script's isolated world.
+ */
+(function () {
+  if (window.__Q4ClonerMainInstalled) return;
+  window.__Q4ClonerMainInstalled = true;
+
+  function findEmbedTextarea() {
+    return document.querySelector('textarea[id*="_q4Editor_txtBlankText"]')
+      || document.querySelector('textarea[id*="txtBlankText"]')
+      || document.querySelector('textarea[name*="txtBlankText"]');
+  }
+
+  function findWysiwygTextarea() {
+    return document.querySelector('textarea.wysiwyg-textarea')
+      || document.querySelector('textarea[id*="_q4Wysiwyg_txtWysiwyg"]')
+      || document.querySelector('textarea[id*="txtWysiwyg"]');
+  }
+
+  function extractEmbed() {
+    try {
+      const ta = findEmbedTextarea();
+      if (!ta) return null;
+      let raw = '';
+      // MAIN world has CodeMirror
+      let cm = null;
+      const cmEls = document.querySelectorAll('.CodeMirror');
+      for (const el of cmEls) {
+        if (el.CodeMirror) {
+          try {
+            const tid = el.CodeMirror.getTextArea ? el.CodeMirror.getTextArea().id : null;
+            if (tid && tid.includes('txtBlankText')) { cm = el.CodeMirror; break; }
+          } catch (_) {}
+          if (!cm) cm = el.CodeMirror; // fallback first
+        }
+      }
+      if (!cm && ta.CodeMirror) cm = ta.CodeMirror;
+      if (!cm && window.CodeMirror && window.CodeMirror.instances) {
+        try { cm = Object.values(window.CodeMirror.instances)[0] || null; } catch (_) {}
+      }
+      if (cm && typeof cm.getValue === 'function') {
+        raw = cm.getValue();
+      } else {
+        raw = ta.value || '';
+        if (!raw && cmEls.length) {
+          const lines = document.querySelectorAll('.CodeMirror-line');
+          if (lines.length) raw = Array.from(lines).map(el => el.textContent).join('\n').replace(/\u200B/g, '');
+        }
+      }
+      return { type: 'embed', raw, html: raw };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function extractWysiwyg() {
+    try {
+      const ta = findWysiwygTextarea();
+      if (!ta) return null;
+      let html = '';
+      const tmce = window.tinymce || window.tinyMCE || null;
+      if (tmce) {
+        let editor = null;
+        try { editor = tmce.get ? tmce.get(ta.id) : null; } catch (_) {}
+        if (!editor && tmce.activeEditor) editor = tmce.activeEditor;
+        if (editor && typeof editor.getContent === 'function') {
+          // activeEditor may be stale if editorsCount 0 but activeId matches
+          if (editor.id === ta.id) {
+            html = editor.getContent();
+          } else {
+            let exact = null;
+            try { exact = tmce.get ? tmce.get(ta.id) : null; } catch (_) {}
+            html = exact ? exact.getContent() : editor.getContent();
+          }
+        }
+        if (!html && tmce.triggerSave) {
+          try { tmce.triggerSave(); html = ta.value || ''; } catch (_) {}
+        }
+        if (!html) {
+          const ifr = document.getElementById(ta.id + '_ifr');
+          if (ifr && ifr.contentDocument && ifr.contentDocument.body) {
+            html = ifr.contentDocument.body.innerHTML || '';
+            // TinyMCE wraps content in <p> etc; keep as is
+          }
+        }
+      }
+      if (!html) html = ta.value || '';
+      return { type: 'wysiwyg', raw: html, html };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function extractContentEditor() {
+    const emb = extractEmbed();
+    if (emb) return emb;
+    const wys = extractWysiwyg();
+    if (wys) return wys;
+    return null;
+  }
+
+  function injectEmbed(payload) {
+    try {
+      const ta = findEmbedTextarea();
+      if (!ta) return { ok: false, reason: 'no textarea' };
+      let injected = false;
+      const cmEls = document.querySelectorAll('.CodeMirror');
+      let cm = null;
+      for (const el of cmEls) {
+        if (el.CodeMirror) {
+          try {
+            const tid = el.CodeMirror.getTextArea ? el.CodeMirror.getTextArea().id : null;
+            if (tid && tid.includes('txtBlankText')) { cm = el.CodeMirror; break; }
+          } catch (_) {}
+          if (!cm) cm = el.CodeMirror;
+        }
+      }
+      if (!cm && ta.CodeMirror) cm = ta.CodeMirror;
+      if (cm && typeof cm.setValue === 'function') {
+        cm.setValue(payload);
+        if (typeof cm.save === 'function') cm.save();
+        injected = true;
+      }
+      if (!injected) {
+        ta.value = payload;
+      }
+      // Trigger events for CMS
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      ta.dispatchEvent(new Event('change', { bubbles: true }));
+      if (window.jQuery) {
+        try { window.jQuery(ta).trigger('change'); } catch (_) {}
+      }
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, reason: e.message };
+    }
+  }
+
+  function injectWysiwyg(payload) {
+    try {
+      const ta = findWysiwygTextarea();
+      if (!ta) return { ok: false, reason: 'no textarea' };
+      const tmce = window.tinymce || window.tinyMCE || null;
+      let injected = false;
+      if (tmce) {
+        let editor = null;
+        try { editor = tmce.get ? tmce.get(ta.id) : null; } catch (_) {}
+        if (editor && typeof editor.setContent === 'function') {
+          editor.setContent(payload);
+          if (typeof editor.save === 'function') editor.save();
+          injected = true;
+        } else if (tmce.activeEditor && typeof tmce.activeEditor.setContent === 'function') {
+          // editorsCount 0 case: activeEditor is the wysiwyg
+          if (tmce.activeEditor.id === ta.id || !tmce.get(ta.id)) {
+            tmce.activeEditor.setContent(payload);
+            if (typeof tmce.activeEditor.save === 'function') tmce.activeEditor.save();
+            injected = true;
+          }
+        }
+        if (tmce.triggerSave) try { tmce.triggerSave(); } catch (_) {}
+        if (injected && tmce.activeEditor && typeof tmce.activeEditor.fire === 'function') {
+          try { tmce.activeEditor.fire('change'); } catch (_) {}
+        }
+      }
+      if (!injected) {
+        const ifr = document.getElementById(ta.id + '_ifr');
+        if (ifr && ifr.contentDocument && ifr.contentDocument.body) {
+          ifr.contentDocument.body.innerHTML = payload;
+          ta.value = payload;
+          injected = true;
+        } else {
+          ta.value = payload;
+          injected = true;
+        }
+      }
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      ta.dispatchEvent(new Event('change', { bubbles: true }));
+      if (window.jQuery) try { window.jQuery(ta).trigger('change'); } catch (_) {}
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, reason: e.message };
+    }
+  }
+
+  window.__Q4ClonerMain = {
+    extractContentEditor,
+    extractEmbed,
+    extractWysiwyg,
+    injectEmbed,
+    injectWysiwyg,
+    injectContentEditor: function (ce) {
+      if (!ce || !ce.type) return { ok: false, reason: 'no ce' };
+      const payload = ce.html ?? ce.raw ?? '';
+      if (ce.type === 'embed') return injectEmbed(payload);
+      if (ce.type === 'wysiwyg') return injectWysiwyg(payload);
+      return { ok: false, reason: 'unknown type' };
+    }
+  };
+
+  // Bridge via window.postMessage (isolated ↔ MAIN share DOM window)
+  window.addEventListener('message', function (e) {
+    if (!e.data || typeof e.data.type !== 'string') return;
+    if (e.data.type === 'q4cloner:extract:request') {
+      const result = extractContentEditor();
+      window.postMessage({ type: 'q4cloner:extract:response', id: e.data.id, result }, '*');
+    } else if (e.data.type === 'q4cloner:inject:request') {
+      const ce = e.data.ce;
+      const result = window.__Q4ClonerMain.injectContentEditor(ce);
+      window.postMessage({ type: 'q4cloner:inject:response', id: e.data.id, result }, '*');
+    }
+  });
+})();
