@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Cola - CMS Module Duplicator",
+  "version": "0.3",
+  "description": "Clone, copy and paste full Q4 CMS module configurations across pages and projects with one click.",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://*.q4web.com/*",
+    "https://*.q4inc.com/*",
+    "http://*/*",
+    "file:///*"
+  ],
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "Cola",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.q4web.com/*",
+        "https://*.q4inc.com/*",
+        "http://*/*",
+        "file:///*"
+      ],
+      "js": [
+        "scripts/content.js"
+      ],
+      "css": [
+        "scripts/floating-toolbar.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

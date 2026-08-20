@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cola</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup-container">
+    <header class="header">
+      <div class="brand">
+        <span class="brand-icon">📦</span>
+        <div>
+          <h1 class="brand-title">Cola</h1>
+          <span class="brand-subtitle">CMS Module Duplicator</span>
+        </div>
+      </div>
+      <span class="version-badge">v0.3</span>
+    </header>
+
+    <!-- Active Clipboard Card -->
+    <div class="card status-card">
+      <div class="card-header">
+        <div class="card-header-left">
+          <span class="card-title">Active Clipboard</span>
+          <span class="badge" id="clipboardStatus">Empty</span>
+        </div>
+        <button id="btnClearClipboard" class="btn-text-danger" title="Clear active clipboard">🗑️ Clear</button>
+      </div>
+      <div class="card-body" id="clipboardDetails">
+        <p class="empty-text">No module currently copied. Open an edit page in the CMS and click <strong>Copy</strong>.</p>
+      </div>
+    </div>
+
+    <!-- Quick Action Buttons -->
+    <div class="action-grid">
+      <button id="btnCopyActive" class="btn btn-primary">
+        <span>📋</span> Copy from Tab
+      </button>
+      <button id="btnPasteActive" class="btn btn-success">
+        <span>📥</span> Paste to Tab
+      </button>
+    </div>
+
+    <!-- Tabs Navigation for History and Presets -->
+    <div class="tab-nav">
+      <button class="tab-btn active" data-tab="tab-history">Recent Copies (Last 10)</button>
+      <button class="tab-btn" data-tab="tab-presets">Presets</button>
+    </div>
+
+    <!-- Tab 1: Recent Copies (Last 10) -->
+    <div class="tab-pane active" id="tab-history">
+      <div class="section-sub-header">
+        <span class="section-subtitle">Saved History</span>
+        <button id="btnClearHistory" class="btn-text-danger" title="Clear all history">Clear All</button>
+      </div>
+      <div class="list-container" id="historyList">
+        <!-- Dynamic History Items -->
+      </div>
+    </div>
+
+    <!-- Tab 2: Saved Presets -->
+    <div class="tab-pane" id="tab-presets">
+      <div class="preset-save-bar">
+        <input type="text" id="presetNameInput" placeholder="Preset name (e.g. News 3-col)" class="input-text">
+        <button id="btnSavePreset" class="btn btn-secondary" title="Save clipboard module as preset">Save</button>
+      </div>
+      <div class="list-container" id="presetList">
+        <!-- Dynamic Presets -->
+      </div>
+    </div>
+
+    <!-- Export / Import Section -->
+    <div class="footer-actions">
+      <button id="btnExportJson" class="btn-link" title="Export current module to JSON">💾 Export JSON</button>
+      <button id="btnImportJsonTrigger" class="btn-link" title="Import module from JSON">📁 Import JSON</button>
+      <input type="file" id="importJsonFileInput" accept=".json" style="display: none;">
+    </div>
+
+    <div id="notification" class="notification"></div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
