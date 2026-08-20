@@ -93,6 +93,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     const { q4_copy_history = [] } = await chrome.storage.local.get("q4_copy_history");
     const title = moduleData.topLevel?.title || moduleData.topLevel?.definition?.text || "Module";
     const projectId = moduleData.projectId || moduleData.topLevel?.projectId || "";
+    const contentType = moduleData.contentEditor?.type || null;
+    const contentLen = moduleData.contentEditor ? (moduleData.contentEditor.html || moduleData.contentEditor.raw || "").length : 0;
     const newItem = {
       id: Date.now().toString(),
       title,
@@ -100,11 +102,13 @@ document.addEventListener("DOMContentLoaded", async () => {
       region: moduleData.topLevel?.region?.text || "ContentPane",
       projectId,
       propCount: moduleData.propCount || Object.keys(moduleData.properties || {}).length,
+      contentType,
+      contentLen,
       copiedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       data: moduleData
     };
 
-    const filtered = q4_copy_history.filter(h => h.title !== newItem.title || h.definition !== newItem.definition || h.projectId !== newItem.projectId);
+    const filtered = q4_copy_history.filter(h => h.title !== newItem.title || h.definition !== newItem.definition || h.projectId !== newItem.projectId || h.contentType !== newItem.contentType);
     const updated = [newItem, ...filtered].slice(0, 10);
     await chrome.storage.local.set({ q4_copy_history: updated });
     await updateHistoryView();
@@ -137,6 +141,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     const type = q4_copied_module.topLevel?.definition?.text || "Unknown";
     const region = q4_copied_module.topLevel?.region?.text || "ContentPane";
     const propCount = q4_copied_module.propCount || Object.keys(q4_copied_module.properties || {}).length;
+    const ce = q4_copied_module.contentEditor;
+    const ceLabel = ce ? (ce.type === 'embed' ? 'HTML' : ce.type === 'wysiwyg' ? 'WYSIWYG' : ce.type) + ` • ${(ce.html || ce.raw || '').length} chars` : null;
 
     clipboardDetails.innerHTML = `
       <div class="text-on-surface-variant whitespace-nowrap">Project</div>
@@ -149,6 +155,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       <div class="truncate text-on-surface">${esc(region)}</div>
       <div class="text-on-surface-variant whitespace-nowrap">Properties</div>
       <div class="truncate text-on-surface">${propCount} items</div>
+      ${ceLabel ? `<div class="text-on-surface-variant whitespace-nowrap">Content</div><div class="truncate text-on-surface">${esc(ceLabel)}</div>` : ``}
     `;
   }
 
@@ -165,7 +172,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     q4_copy_history.forEach((item, index) => {
       const el = document.createElement("div");
       el.className = "module-list-item flex items-center justify-between py-[6px] border-b border-outline-variant group cursor-pointer hover:bg-surface-container-high -mx-container-padding px-container-padding";
-      const subtitle = [item.projectId || "", `${item.propCount} props`, item.copiedAt].filter(Boolean).join(" • ");
+      const ceTag = item.contentType ? (item.contentType === 'embed' ? 'HTML' : item.contentType === 'wysiwyg' ? 'WYSIWYG' : item.contentType) : null;
+      const subtitle = [item.projectId || "", ceTag || "", `${item.propCount} props`, item.copiedAt].filter(Boolean).join(" • ");
       el.innerHTML = `
         <div class="flex flex-col truncate pr-2">
           <span class="font-medium font-body-sm text-on-surface truncate">${esc(item.title)}</span>
@@ -234,7 +242,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     q4_presets.forEach((preset, index) => {
       const item = document.createElement("div");
       item.className = "module-list-item flex items-center justify-between py-[6px] border-b border-outline-variant group cursor-pointer hover:bg-surface-container-high -mx-container-padding px-container-padding";
-      const subtitle = `${esc(preset.data.topLevel?.definition?.text || "Module")} • ${preset.data.propCount || 0} props${preset.data.projectId ? " • " + esc(preset.data.projectId) : ""}`;
+      const ceTag = preset.data.contentEditor ? (preset.data.contentEditor.type === 'embed' ? 'HTML' : preset.data.contentEditor.type === 'wysiwyg' ? 'WYSIWYG' : preset.data.contentEditor.type) : null;
+      const subtitle = `${esc(preset.data.topLevel?.definition?.text || "Module")} • ${preset.data.propCount || 0} props${preset.data.projectId ? " • " + esc(preset.data.projectId) : ""}${ceTag ? " • " + esc(ceTag) : ""}`;
       item.innerHTML = `
         <div class="flex flex-col truncate pr-2">
           <span class="font-medium font-body-sm text-on-surface truncate">${esc(preset.name)}</span>

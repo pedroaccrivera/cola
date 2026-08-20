@@ -1,6 +1,7 @@
 /**
  * Cola - CMS Module Duplicator
- * Content Script (v0.3)
+ * Content Script (v0.5.0)
+ * - Adds support for Embed HTML (CodeMirror) and WYSIWYG (TinyMCE) content editors
  */
 
 const Q4Cloner = {
@@ -57,18 +58,22 @@ const Q4Cloner = {
   async saveToHistory(moduleData) {
     const history = (await this.getStorage('q4_copy_history')) || [];
     const title = moduleData.topLevel?.title || moduleData.topLevel?.definition?.text || 'Module';
+    const contentType = moduleData.contentEditor?.type || null;
+    const contentLen = moduleData.contentEditor ? (moduleData.contentEditor.html || moduleData.contentEditor.raw || '').length : 0;
     const newItem = {
       id: Date.now().toString(),
       title,
       definition: moduleData.topLevel?.definition?.text || 'Unknown',
       region: moduleData.topLevel?.region?.text || 'ContentPane',
       propCount: moduleData.propCount || Object.keys(moduleData.properties || {}).length,
+      contentType,
+      contentLen,
       copiedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       data: moduleData
     };
 
-    // Filter out immediate identical duplicate if same title & def, then prepend
-    const filtered = history.filter(h => h.title !== newItem.title || h.definition !== newItem.definition);
+    // Filter out immediate identical duplicate if same title & def & contentType, then prepend
+    const filtered = history.filter(h => h.title !== newItem.title || h.definition !== newItem.definition || h.contentType !== newItem.contentType);
     const updated = [newItem, ...filtered].slice(0, 10);
     await this.setStorage('q4_copy_history', updated);
   },
@@ -122,13 +127,14 @@ const Q4Cloner = {
       projectId = m ? m[1] : (hostname ? hostname.split('.')[0] : '');
     } catch (_) {}
     const data = {
-      version: '0.3',
+      version: '0.5.0',
       extractedAt: new Date().toISOString(),
       url: typeof window !== 'undefined' ? window.location.href : '',
       projectId,
       topLevel: { projectId },
       grid: {},
-      properties: {}
+      properties: {},
+      contentEditor: null
     };
 
     // 1. Top Level Fields
@@ -227,6 +233,58 @@ const Q4Cloner = {
     });
 
     data.propCount = propCount;
+
+    // 4. Content Editors — Embed HTML (CodeMirror) and WYSIWYG (TinyMCE) — v0.5.0
+    // Detect which rich editor is present on this module page. Only one is expected.
+    try {
+      const cmTextarea = root.querySelector('textarea[id*="_q4Editor_txtBlankText"]');
+      if (cmTextarea) {
+        let raw = '';
+        // Prefer CodeMirror instance when available (v5)
+        const cmWrapper = cmTextarea.closest('.q4editor')?.querySelector('.CodeMirror')
+          || root.querySelector('.q4editor .CodeMirror')
+          || root.querySelector('.CodeMirror');
+        const cmInstance = (cmWrapper && cmWrapper.CodeMirror) || cmTextarea.CodeMirror || null;
+        if (cmInstance && typeof cmInstance.getValue === 'function') {
+          raw = cmInstance.getValue();
+        } else {
+          raw = cmTextarea.value || '';
+          // Fallback: read rendered lines if textarea is stale
+          if (!raw) {
+            const codeLines = root.querySelectorAll('.CodeMirror-line');
+            if (codeLines.length) {
+              raw = Array.from(codeLines).map(el => el.textContent).join('\n').replace(/\u200B/g, '');
+            }
+          }
+        }
+        data.contentEditor = { type: 'embed', raw, html: raw };
+      } else {
+        const wysiwygTextarea = root.querySelector('textarea.wysiwyg-textarea, textarea[id*="_q4Wysiwyg_txtWysiwyg"]');
+        if (wysiwygTextarea) {
+          let html = '';
+          try {
+            const tmce = (typeof window !== 'undefined' && window.tinymce) ? window.tinymce : null;
+            if (tmce) {
+              const editor = tmce.get(wysiwygTextarea.id) || tmce.activeEditor || null;
+              if (editor && typeof editor.getContent === 'function') {
+                // Ensure we use the correct editor instance when multiple exist
+                if (editor.id === wysiwygTextarea.id) {
+                  html = editor.getContent();
+                } else {
+                  const exact = tmce.get(wysiwygTextarea.id);
+                  html = exact ? exact.getContent() : editor.getContent();
+                }
+              }
+            }
+          } catch (_) {}
+          if (!html) {
+            html = wysiwygTextarea.value || '';
+          }
+          data.contentEditor = { type: 'wysiwyg', raw: html, html };
+        }
+      }
+    } catch (_) {}
+
     return data;
   },
 
@@ -446,9 +504,91 @@ const Q4Cloner = {
       });
     }
 
+    // 4. Content Editors — Embed HTML (CodeMirror) and WYSIWYG (TinyMCE) — v0.5.0
+    if (data.contentEditor) {
+      const ce = data.contentEditor;
+      if (ce.type === 'embed') {
+        const cmTextarea = root.querySelector('textarea[id*="_q4Editor_txtBlankText"]');
+        if (cmTextarea) {
+          const cmWrapper = cmTextarea.closest('.q4editor')?.querySelector('.CodeMirror')
+            || root.querySelector('.q4editor .CodeMirror')
+            || root.querySelector('.CodeMirror');
+          const cmInstance = (cmWrapper && cmWrapper.CodeMirror) || cmTextarea.CodeMirror || (root.querySelector('.CodeMirror')?.CodeMirror) || null;
+          const payload = ce.raw ?? ce.html ?? '';
+          let injected = false;
+          if (cmInstance && typeof cmInstance.setValue === 'function') {
+            try {
+              cmInstance.setValue(payload);
+              if (typeof cmInstance.save === 'function') cmInstance.save();
+              markElement(cmWrapper || cmTextarea);
+              injected = true;
+              appliedCount++;
+            } catch (_) {}
+          }
+          if (!injected) {
+            cmTextarea.value = payload;
+            this.triggerChange(cmTextarea);
+            markElement(cmTextarea);
+            appliedCount++;
+          } else {
+            this.triggerChange(cmTextarea);
+          }
+        } else {
+          // Destination does not have an HTML editor — surface in toast
+          const hasWysiwyg = !!root.querySelector('textarea.wysiwyg-textarea, textarea[id*="_q4Wysiwyg_txtWysiwyg"]');
+          if (hasWysiwyg) {
+            missedProps.push('[HTML] content skipped — destination is WYSIWYG');
+          } else {
+            missedProps.push('[HTML Content]');
+          }
+        }
+      } else if (ce.type === 'wysiwyg') {
+        const wysiwygTextarea = root.querySelector('textarea.wysiwyg-textarea, textarea[id*="_q4Wysiwyg_txtWysiwyg"]');
+        if (wysiwygTextarea) {
+          const payload = ce.html ?? ce.raw ?? '';
+          let injected = false;
+          try {
+            const tmce = (typeof window !== 'undefined' && window.tinymce) ? window.tinymce : null;
+            if (tmce) {
+              const editor = tmce.get(wysiwygTextarea.id);
+              if (editor && typeof editor.setContent === 'function') {
+                editor.setContent(payload);
+                if (typeof editor.save === 'function') editor.save();
+                markElement(editor.getContainer ? editor.getContainer() : wysiwygTextarea);
+                injected = true;
+                appliedCount++;
+              } else if (tmce.activeEditor && typeof tmce.activeEditor.setContent === 'function') {
+                tmce.activeEditor.setContent(payload);
+                if (typeof tmce.activeEditor.save === 'function') tmce.activeEditor.save();
+                markElement(wysiwygTextarea);
+                injected = true;
+                appliedCount++;
+              }
+            }
+          } catch (_) {}
+          if (!injected) {
+            wysiwygTextarea.value = payload;
+            this.triggerChange(wysiwygTextarea);
+            markElement(wysiwygTextarea);
+            appliedCount++;
+          } else {
+            this.triggerChange(wysiwygTextarea);
+          }
+        } else {
+          const hasEmbed = !!root.querySelector('textarea[id*="_q4Editor_txtBlankText"]');
+          if (hasEmbed) {
+            missedProps.push('[WYSIWYG] content skipped — destination is HTML');
+          } else {
+            missedProps.push('[WYSIWYG Content]');
+          }
+        }
+      }
+    }
+
     const summaryMsg = appliedCount + ' fields pasted successfully!' + 
       (missedProps.length > 0 ? ' (' + missedProps.length + ' not present in this module)' : '');
-    this.showToast(summaryMsg, 'success');
+    // Use warn toast when there were skips/mismatches
+    this.showToast(summaryMsg, missedProps.length > 0 ? 'warn' : 'success');
 
     return { success: true, appliedCount, missedProps };
   },
