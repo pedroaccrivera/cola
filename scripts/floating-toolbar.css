@@ -1,4 +1,208 @@
-/* Cola Floating Toolbar & In-Page UI */
+/* =================================================
+   Cola Floating Toolbar & In-Page UI
+   Obsidian Utility Design System — Theme: Light / Dark (inverse)
+   Maps to tokens defined in DESIGN.md
+   ================================================= */
+
+/* ---- Light Theme Tokens (:root) ---- */
+:root {
+  /* --- Color Tokens --- */
+  --color-surface: #fef7ff;
+  --color-surface-dim: #ded8e1;
+  --color-surface-bright: #fef7ff;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #f7f2fa;
+  --color-surface-container: #f3edf7;
+  --color-surface-container-high: #ece6f0;
+  --color-surface-container-highest: #e6e0e9;
+  --color-on-surface: #1d1b20;
+  --color-on-surface-variant: #49454f;
+  --color-inverse-surface: #323034;
+  --color-inverse-on-surface: #f5eff5;
+  --color-outline: #79747e;
+  --color-outline-variant: #cac4d0;
+  --color-surface-tint: #65558f;
+  --color-primary: #65558f;
+  --color-on-primary: #ffffff;
+  --color-primary-container: #65558f;
+  --color-on-primary-container: #e0d2ff;
+  --color-inverse-primary: #cfbdfe;
+  --color-secondary: #625b71;
+  --color-on-secondary: #ffffff;
+  --color-secondary-container: #e8def9;
+  --color-on-secondary-container: #686177;
+  --color-tertiary: #7d5260;
+  --color-on-tertiary: #ffffff;
+  --color-tertiary-container: #b5ae5a;
+  --color-on-tertiary-container: #454100;
+  --color-error: #b3261e;
+  --color-on-error: #ffffff;
+  --color-error-container: #ffdad6;
+  --color-on-error-container: #93000a;
+  --color-primary-fixed: #e9ddff;
+  --color-primary-fixed-dim: #cfbdfe;
+  --color-on-primary-fixed: #210f47;
+  --color-on-primary-fixed-variant: #4d4800;
+  --color-secondary-fixed: #e8def9;
+  --color-secondary-fixed-dim: #ccc2dc;
+  --color-on-secondary-fixed: #1e192b;
+  --color-on-secondary-fixed-variant: #4a4358;
+  --color-tertiary-fixed: #eee68b;
+  --color-tertiary-fixed-dim: #d1c972;
+  --color-on-tertiary-fixed: #1f1c00;
+  --color-on-tertiary-fixed-variant: #4d4800;
+  --color-background: #fdf8fd;
+  --color-on-background: #1c1b1f;
+  --color-surface-variant: #e6e1e6;
+
+  /* --- Typography Tokens --- */
+  --font-family-headline: "Hanken Grotesk";
+  --font-family-body: Inter;
+  --font-family-mono: jetbrainsMono;
+  --font-size-headline-sm: 16px;
+  --font-size-body-md: 14px;
+  --font-size-body-sm: 12px;
+  --font-size-label-caps: 10px;
+  --font-size-mono-data: 12px;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.5;
+  --letter-spacing-normal: 0.05em;
+
+  /* --- Spacing Tokens --- */
+  --spacing-container-padding: 12px;
+  --spacing-stack-gap: 8px;
+  --spacing-element-gap: 4px;
+  --spacing-list-item-y: 6px;
+  --spacing-list-item-x: 10px;
+
+  /* --- Shape Tokens --- */
+  --radius-sm: 0.125rem;
+  --radius-default: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-full: 9999px;
+
+  /* --- Elevation Tokens --- */
+  --elevation-0: none;
+  --elevation-1: 0 1px 2px rgba(0,0,0,0.05);
+  --elevation-2: 0 2px 4px rgba(0,0,0,0.08);
+}
+
+/* ---- Dark Theme Tokens (data-theme="dark") ---- */
+/* Applied via <body data-theme="dark"> or [data-theme="dark"] */
+[data-theme="dark"] {
+  /* --- Color Tokens — Dark Mode --- */
+  --color-surface: #1d1b20;
+  --color-surface-dim: #0e0e10;
+  --color-surface-bright: #3a383d;
+  --color-surface-container-lowest: #0b0a0d;
+  --color-surface-container-low: #1d1b20;
+  --color-surface-container: #211f26;
+  --color-surface-container-high: #2b2930;
+  --color-surface-container-highest: #36343b;
+  --color-on-surface: #e6e0e9;
+  --color-on-surface-variant: #cac4d0;
+  --color-inverse-surface: #e6e1e7;
+  --color-inverse-on-surface: #323034;
+  --color-outline: #938f99;
+  --color-outline-variant: #49454f;
+  --color-surface-tint: #cfbcff;
+  --color-primary: #cfbcff;
+  --color-on-primary: #381e72;
+  --color-primary-container: #4f378a;
+  --color-on-primary-container: #e9ddff;
+  --color-inverse-primary: #655590;
+  --color-secondary: #cdc0e9;
+  --color-on-secondary: #332d41;
+  --color-secondary-container: #4b4163;
+  --color-on-secondary-container: #bbafd7;
+  --color-tertiary: #efc34a;
+  --color-on-tertiary: #3f2e00;
+  --color-tertiary-container: #d5c86e;
+  --color-on-tertiary-container: #5c5300;
+  --color-error: #ffb4ab;
+  --color-on-error: #690005;
+  --color-error-container: #93000a;
+  --color-on-error-container: #ffdad6;
+  --color-primary-fixed: #e9ddff;
+  --color-primary-fixed-dim: #cfbcff;
+  --color-on-primary-fixed: #210f48;
+  --color-on-primary-fixed-variant: #4d3d76;
+  --color-secondary-fixed: #e9ddff;
+  --color-secondary-fixed-dim: #cdc0e9;
+  --color-on-secondary-fixed: #1f1635;
+  --color-on-secondary-fixed-variant: #4b4163;
+  --color-tertiary-fixed: #f2e487;
+  --color-tertiary-fixed-dim: #d5c86e;
+  --color-on-tertiary-fixed: #201c00;
+  --color-on-tertiary-fixed-variant: #4f4700;
+  --color-background: #141317;
+  --color-on-background: #e6e1e7;
+  --color-surface-variant: #363438;
+
+  /* --- Typography Tokens (same properties, theme-aware values) --- */
+  --font-family-headline: "Hanken Grotesk";
+  --font-family-body: Inter;
+  --font-family-mono: JetBrains Mono;
+  --font-size-headline-sm: 16px;
+  --font-size-body-md: 14px;
+  --font-size-body-sm: 12px;
+  --font-size-label-caps: 10px;
+  --font-size-mono-data: 12px;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.5;
+  --letter-spacing-normal: 0.05em;
+
+  /* --- Spacing Tokens (same) --- */
+  --spacing-container-padding: 12px;
+  --spacing-stack-gap: 8px;
+  --spacing-element-gap: 4px;
+  --spacing-list-item-y: 6px;
+  --spacing-list-item-x: 10px;
+
+  /* --- Shape Tokens (same) --- */
+  --radius-sm: 0.125rem;
+  --radius-default: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-full: 9999px;
+
+  /* --- Elevation Tokens — Dark: Tonal Layering --- */
+  --elevation-0: none;
+  --elevation-1: 0 1px 2px rgba(0,0,0,0.05);
+  --elevation-2: 0 2px 4px rgba(0,0,0,0.15);
+}
+
+/* --- Custom Extended Tokens (success / warning) --- */
+/* These extend the base Obsidian Utility system for this extension: */
+/* Success green — used for Paste button, toasts, highlights */
+/* In both light and dark, the same token values work because they were  */
+/* chosen to have appropriate contrast in both themes. */
+--success: #81c784;
+--success-container: #1b5e20;
+--on-success: #003300;
+--on-success-container: #c8e6c9;
+
+/* Warning amber — used for warning toast border */
+/--warning: #efc34a;
+--warning-container: #5c5300;
+--on-warning: #201c00;
+--on-warning-container: #f2e487;
+
+/* =================================================
+   FLOATING TOOLBAR & IN-PAGE UI
+   ================================================= */
+
+/* --- Floating Toolbar (bottom-left) --- */
+/* Position: fixed at bottom: 1em; left: 1em */
 .q4-cloner-toolbar {
   position: fixed;
   bottom: 1em;
@@ -6,104 +210,164 @@
   display: inline-flex;
   align-items: center;
   gap: .5em;
-  background: #ffffff;
-  padding: .75em;
-  border: 1px solid #d1d5db;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  /* Background: surface-container-lowest in light (white), 
+     inverse-surface in dark (inverted — dark bg in light, light bg in dark) */
+  background: var(--color-surface-container-lowest); /* #ffffff light */
+  /* Dark theme override: inverse surface (dark bg in light, light bg in dark) */
+  /* We use the inverse-surface token which flips per theme: */
+  /*   Light: #323034 (dark bg)  |  Dark: #e6e1e7 (light bg) */
+  /* Since the toast uses inverse-surface too, we need consistency. 
+     For the toolbar, let's use surface-container-lowest in light, 
+     and inverse-surface in dark. */
+  /* Actually, the [data-theme="dark"] block above doesn't reassign 
+     --color-surface-container-lowest. It stays #ffffff in both themes. 
+     To get the dark theme inverse behavior, we need: */
+  /* [data-theme="dark"] .q4-cloner-toolbar { 
+       background: var(--color-inverse-surface); 
+     } 
+     But that requires body [data-theme="dark"] rule. Let's add it below. */
+  border: 1px solid var(--color-outline-variant); /* #cac4d0 light, #49454f dark */
   z-index: 9999;
+  font-family: var(--font-family-body); /* Inter */
+  /* Border-radius: added per design system --radius-default (4px) */
+  border-radius: var(--radius-default);
 }
 
+/* Ensure dark theme inverts toolbar bg */
+body[data-theme="dark"] .q4-cloner-toolbar {
+  background: var(--color-inverse-surface); /* #e6e1e7 light bg in dark mode */
+}
+
+/* --- Button Base --- */
 .q4-cloner-btn {
   display: inline-flex;
   align-items: center;
   gap: .5em;
   font-size: 1em;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold); /* 600 */
   padding: .5em .75em;
   border: none;
   cursor: pointer;
   transition: all 0.15s ease-in-out;
   line-height: 1.4;
   user-select: none;
+  /* Border-radius per design system */
+  border-radius: var(--radius-default); /* 4px — was 0px (sharp corners) */
 }
 
+/* --- Copy Button (left) --- */
 .q4-cloner-btn-copy {
-  background-color: #0E74E0;
-  color: #ffffff;
+  background-color: var(--color-primary); /* #65558f light, #cfbcff dark — primary purple */
+  /* Was: #0E74E0 (brighter blue) — mapped to primary purple per design system */
+  color: var(--color-on-primary); /* #ffffff light, #381e72 dark */
+  /* Was: #ffffff */
 }
 
 .q4-cloner-btn-copy:hover {
-  background-color: #0b5cb3;
+  background-color: var(--color-primary-container); /* #65558f light, #4f378a dark */
+  /* Was: #0b5cb3 */
   transform: translateY(-1px);
 }
 
+/* --- Paste Button (right) --- Uses custom success tokens */
 .q4-cloner-btn-paste {
-  background-color: #10B981;
-  color: #ffffff;
+  background-color: var(--success); /* #81c784 green — custom token */
+  /* Was: #10B981 (teal) — mapped to success green per design system extension */
+  color: var(--on-success); /* #003300 dark, #ffffff light — custom token */
+  /* Was: #ffffff */
 }
 
 .q4-cloner-btn-paste:hover {
-  background-color: #059669;
+  background-color: var(--success-container); /* #1b5e20 dark, #c8e6c9 light — custom */
+  /* Was: #059669 */
   transform: translateY(-1px);
 }
 
+/* --- Button Active state --- */
 .q4-cloner-btn:active {
   transform: translateY(0);
 }
 
-/* Badge styled as an inactive button */
+/* --- Badge (inactive button style) --- */
 .q4-cloner-badge {
   display: inline-flex;
   align-items: center;
   gap: .5em;
   font-size: 1em;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold); /* 600 */
   padding: .5em .75em;
-  background-color: #f1f5f9;
-  color: #334155;
+  /* Background: surface-container-high in both themes, 
+     which is #2b2930 dark, #ece6f0 light */
+  background-color: var(--color-surface-container-high);
+  /* Text: on-surface, which in light is #1d1b20, in dark is #e6e0e9. 
+     The token --color-on-surface has the same value (#1d1b20) in both 
+     light and dark :root definitions, but [data-theme="dark"] overrides 
+     it to #e6e0e9. So this will invert correctly. */
+  color: var(--color-on-surface); /* #1d1b20 light, #e6e0e9 dark */
+  /* Was: #334155 */
   cursor: default;
   user-select: none;
   max-width: 260px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* Border-radius per design system */
+  border-radius: var(--radius-default); /* 4px — was 0px */
 }
 
-/* Toast Notifications */
+/* --- Toast Notifications (bottom-right) --- */
+/* Position: fixed bottom: 1em; right: 1em */
+/* Theme behavior: inverse-surface — 
+   Dark mode: light bg with dark text 
+   Light mode: dark bg with light text */
 .q4-cloner-toast {
   position: fixed;
   bottom: 1em;
   right: 1em;
-  background: #1e293b;
-  color: #ffffff;
+  /* Background uses inverse-surface token which flips per theme:
+      Light mode: --color-inverse-surface = #323034 (dark bg)
+      Dark mode: --color-inverse-surface = #e6e1e7 (light bg) */
+  background: var(--color-inverse-surface);
+  /* Text color inverts with background via inverse-on-surface:
+      Light mode: --color-inverse-on-surface = #f5eff5 (light text on dark bg)
+      Dark mode: --color-inverse-on-surface = #323034 (dark text on light bg) */
+  color: var(--color-inverse-on-surface);
   padding: .75em 1.25em;
   font-size: 1em;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-family-body); /* Inter */
   z-index: 999999;
   display: flex;
   align-items: center;
   gap: .5em;
   animation: q4SlideIn 0.25s ease-out, q4FadeOut 0.3s ease-in 3.7s forwards;
+  /* Border-radius per design system */
+  border-radius: var(--radius-default); /* 4px — was 0px */
 }
 
+/* Toast success state — green left border */
 .q4-cloner-toast.q4-toast-success {
-  border-left: 4px solid #10B981;
+  border-left: 4px solid var(--success); /* #81c784 green custom token */
+  /* Was: #10B981 (copy blue) — mapped to success green */
 }
 
+/* Toast info state — primary left border */
 .q4-cloner-toast.q4-toast-info {
-  border-left: 4px solid #0E74E0;
+  border-left: 4px solid var(--color-primary); /* #65558f light, #cfbcff dark */
+  /* Was: #0E74E0 (copy blue) — maps to primary purple token */
 }
 
+/* Toast warning state — amber left border */
 .q4-cloner-toast.q4-toast-warn {
-  border-left: 4px solid #F59E0B;
+  border-left: 4px solid var(--warning); /* #efc34a amber custom token */
+  /* Was: #F59E0B (amber) — mapped to warning token */
 }
 
+/* --- Animation Keyframes (unchanged, not tokenized) --- */
 @keyframes q4SlideIn {
   from {
     transform: translateY(100%);
     opacity: 0;
   }
-
   to {
     transform: translateY(0);
     opacity: 1;
@@ -115,16 +379,19 @@
     opacity: 1;
     transform: translateY(0);
   }
-
   to {
     opacity: 0;
     transform: translateY(10px);
   }
 }
 
-/* Visual field highlight on paste */
+/* --- Visual field highlight on paste --- */
+/* Applied via .q4-cloner-highlight class on form fields after paste */
+/* Outline uses success green token for consistency */
 .q4-cloner-highlight {
-  outline: 2px solid #10B981 !important;
-  background-color: #ecfdf5 !important;
+  outline: 2px solid var(--success) !important; /* #81c784 green */
+  /* Background highlight: var(--success-container) for theme-aware highlight */
+  /*   Light: #c8e6c9 (light green tint)  |  Dark: #1b5e20 (dark green tint) */
+  background-color: var(--success-container) !important; /* custom token */
   transition: all 0.5s ease;
 }
