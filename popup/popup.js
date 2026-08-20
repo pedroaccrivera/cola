@@ -18,6 +18,33 @@ document.addEventListener("DOMContentLoaded", async () => {
   const importJsonFileInput = document.getElementById("importJsonFileInput");
   const notification = document.getElementById("notification");
   const tabBtns = document.querySelectorAll(".tab-btn");
+  const btnThemeToggle = document.getElementById("btnThemeToggle");
+
+  // Theme: apply stored preference (default: follow OS), toggle persists choice
+  async function applyTheme(theme) {
+    if (theme === "dark") {
+      document.body.setAttribute("data-theme", "dark");
+    } else {
+      document.body.removeAttribute("data-theme");
+    }
+    if (btnThemeToggle) {
+      btnThemeToggle.textContent = theme === "dark" ? "☀️" : "🌙";
+      btnThemeToggle.title = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
+    }
+  }
+
+  (async () => {
+    const { q4_theme } = await chrome.storage.local.get("q4_theme");
+    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    await applyTheme(q4_theme || (prefersDark ? "dark" : "light"));
+  })();
+
+  btnThemeToggle.addEventListener("click", async () => {
+    const isDark = document.body.hasAttribute("data-theme");
+    const next = isDark ? "light" : "dark";
+    await applyTheme(next);
+    await chrome.storage.local.set({ q4_theme: next });
+  });
 
   function showNotification(msg, type = "success") {
     notification.textContent = msg;

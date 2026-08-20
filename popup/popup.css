@@ -1,12 +1,26 @@
 /* =================================================
-   Obsidian Utility Design System — Cola Popup CSS
-   Theme: Light (default) / Dark (via data-theme="dark")
-   Maps to tokens defined in DESIGN.md
+   Obsidian Utility Design System - Cola Popup CSS
+   Light (default) / Dark (data-theme="dark" on <body>)
+   Tokens defined in DESIGN.md
    ================================================= */
 
-/* ---- Light Theme Tokens (:root) ---- */
+/* ---- Font Faces (local assets in /fonts) ---- */
+@font-face { font-family: "Inter"; font-weight: 400; font-display: swap; src: url("../fonts/inter-400.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 600; font-display: swap; src: url("../fonts/inter-600.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 700; font-display: swap; src: url("../fonts/inter-700.woff2") format("woff2"); }
+@font-face { font-family: "Hanken Grotesk"; font-weight: 600; font-display: swap; src: url("../fonts/hanken-grotesk-600.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("../fonts/jetbrains-mono-400.woff2") format("woff2"); }
+
+/* ---- Light Theme Tokens (:root, default) ---- */
 :root {
-  /* --- Color Tokens --- */
+  color-scheme: light;
+
+  /* --- Font Stacks --- */
+  --font-family-headline: "Hanken Grotesk", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-family-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-family-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* --- Colors --- */
   --color-surface: #fef7ff;
   --color-surface-dim: #ded8e1;
   --color-surface-bright: #fef7ff;
@@ -22,7 +36,7 @@
   --color-outline: #79747e;
   --color-outline-variant: #cac4d0;
   --color-surface-tint: #65558f;
-  --color-primary: #65558f;
+  --color-primary: #4d3d75;
   --color-on-primary: #ffffff;
   --color-primary-container: #65558f;
   --color-on-primary-container: #e0d2ff;
@@ -39,26 +53,21 @@
   --color-on-error: #ffffff;
   --color-error-container: #ffdad6;
   --color-on-error-container: #93000a;
-  --color-primary-fixed: #e9ddff;
-  --color-primary-fixed-dim: #cfbdfe;
-  --color-on-primary-fixed: #210f47;
-  --color-on-primary-fixed-variant: #4d4800;
-  --color-secondary-fixed: #e8def9;
-  --color-secondary-fixed-dim: #ccc2dc;
-  --color-on-secondary-fixed: #1e192b;
-  --color-on-secondary-fixed-variant: #4a4358;
-  --color-tertiary-fixed: #eee68b;
-  --color-tertiary-fixed-dim: #d1c972;
-  --color-on-tertiary-fixed: #1f1c00;
-  --color-on-tertiary-fixed-variant: #4d4800;
   --color-background: #fdf8fd;
   --color-on-background: #1c1b1f;
   --color-surface-variant: #e6e1e6;
 
-  /* --- Typography Tokens --- */
-  --font-family-headline: "Hanken Grotesk";
-  --font-family-body: Inter;
-  --font-family-mono: jetbrainsMono;
+  /* --- Custom Extensions: Success / Warning (light) --- */
+  --success: #2e7d32;
+  --success-container: #c8e6c9;
+  --on-success: #ffffff;
+  --on-success-container: #1b5e20;
+  --warning: #f57f17;
+  --warning-container: #fff9c4;
+  --on-warning: #000000;
+  --on-warning-container: #5c5300;
+
+  /* --- Typography --- */
   --font-size-headline-sm: 16px;
   --font-size-body-md: 14px;
   --font-size-body-sm: 12px;
@@ -72,30 +81,32 @@
   --line-height-normal: 1.5;
   --letter-spacing-normal: 0.05em;
 
-  /* --- Spacing Tokens --- */
+  /* --- Spacing --- */
   --spacing-container-padding: 12px;
   --spacing-stack-gap: 8px;
   --spacing-element-gap: 4px;
   --spacing-list-item-y: 6px;
   --spacing-list-item-x: 10px;
 
-  /* --- Shape Tokens --- */
+  /* --- Shape --- */
   --radius-sm: 0.125rem;
   --radius-default: 0.25rem;
   --radius-md: 0.375rem;
   --radius-lg: 0.5rem;
   --radius-full: 9999px;
 
-  /* --- Elevation Tokens --- */
+  /* --- Elevation --- */
   --elevation-0: none;
-  --elevation-1: 0 1px 2px rgba(0,0,0,0.05);
-  --elevation-2: 0 2px 4px rgba(0,0,0,0.08);
+  --elevation-1: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --elevation-2: 0 2px 4px rgba(0, 0, 0, 0.08);
+  --elevation-3: 0 4px 12px rgba(0, 0, 0, 0.15);
 }
 
 /* ---- Dark Theme Tokens (data-theme="dark") ---- */
-/* Overrides for dark mode — applied via <body data-theme="dark"> */
 [data-theme="dark"] {
-  /* --- Color Tokens — Dark Mode --- */
+  color-scheme: dark;
+
+  /* --- Colors --- */
   --color-surface: #1d1b20;
   --color-surface-dim: #0e0e10;
   --color-surface-bright: #3a383d;
@@ -128,26 +139,21 @@
   --color-on-error: #690005;
   --color-error-container: #93000a;
   --color-on-error-container: #ffdad6;
-  --color-primary-fixed: #e9ddff;
-  --color-primary-fixed-dim: #cfbcff;
-  --color-on-primary-fixed: #210f48;
-  --color-on-primary-fixed-variant: #4d3d76;
-  --color-secondary-fixed: #e9ddff;
-  --color-secondary-fixed-dim: #cdc0e9;
-  --color-on-secondary-fixed: #1f1635;
-  --color-on-secondary-fixed-variant: #4b4163;
-  --color-tertiary-fixed: #f2e487;
-  --color-tertiary-fixed-dim: #d5c86e;
-  --color-on-tertiary-fixed: #201c00;
-  --color-on-tertiary-fixed-variant: #4f4700;
   --color-background: #141317;
   --color-on-background: #e6e1e7;
   --color-surface-variant: #363438;
 
-  /* --- Typography Tokens (same values, token names shared) --- */
-  --font-family-headline: "Hanken Grotesk";
-  --font-family-body: Inter;
-  --font-family-mono: JetBrains Mono;
+  /* --- Custom Extensions: Success / Warning (dark) --- */
+  --success: #81c784;
+  --success-container: #1b5e20;
+  --on-success: #003300;
+  --on-success-container: #c8e6c9;
+  --warning: #efc34a;
+  --warning-container: #5c5300;
+  --on-warning: #201c00;
+  --on-warning-container: #f2e487;
+
+  /* --- Typography (same scale) --- */
   --font-size-headline-sm: 16px;
   --font-size-body-md: 14px;
   --font-size-body-sm: 12px;
@@ -161,40 +167,28 @@
   --line-height-normal: 1.5;
   --letter-spacing-normal: 0.05em;
 
-  /* --- Spacing Tokens (same values, token names shared) --- */
+  /* --- Spacing (same) --- */
   --spacing-container-padding: 12px;
   --spacing-stack-gap: 8px;
   --spacing-element-gap: 4px;
   --spacing-list-item-y: 6px;
   --spacing-list-item-x: 10px;
 
-  /* --- Shape Tokens (same values, token names shared) --- */
+  /* --- Shape (same) --- */
   --radius-sm: 0.125rem;
   --radius-default: 0.25rem;
   --radius-md: 0.375rem;
   --radius-lg: 0.5rem;
   --radius-full: 9999px;
 
-  /* --- Elevation Tokens — Dark: Tonal Layering (no shadows) --- */
+  /* --- Elevation (dark: tonal layering, minimal shadows) --- */
   --elevation-0: none;
-  --elevation-1: 0 1px 2px rgba(0,0,0,0.05);
-  --elevation-2: 0 2px 4px rgba(0,0,0,0.15);
-  --elevation-3: 0 4px 12px rgba(0,0,0,0.3);
+  --elevation-1: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --elevation-2: 0 2px 4px rgba(0, 0, 0, 0.15);
+  --elevation-3: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
-
-/* --- Custom Success/Warning Tokens (extensions) --- */
-/* These extend the base Obsidian Utility system */
---success: #81c784;
---success-container: #1b5e20;
---on-success: #003300;
---on-success-container: #c8e6c9;
---warning: #efc34a;
---warning-container: #5c5300;
---on-warning: #201c00;
---on-warning-container: #f2e485;
-
 /* =================================================
-   GLOBAL & BASE
+   BASE
    ================================================= */
 
 * {
@@ -205,26 +199,19 @@
 
 body {
   font-family: var(--font-family-body);
-  /* Light: surface-container-lowest (white); Dark: surface-container-lowest (obsidian) */
-  background-color: var(--color-surface-container-lowest);
+  background-color: var(--color-background);
   color: var(--color-on-surface);
   width: 380px;
   min-height: 520px;
-  font-size: 13px;
-  /* Default theme — light — can be overridden via body data-theme */
-  /* If body has data-theme="dark", the [data-theme="dark"] block above takes effect */
+  font-size: var(--font-size-body-md);
+  line-height: var(--line-height-normal);
 }
 
-/* =================================================
-   CONTAINER
-   ================================================= */
-
 .popup-container {
-  padding: var(--spacing-container-padding); /* 12px */
+  padding: var(--spacing-container-padding);
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-stack-gap); /* 8px */
-  /* In dark mode, the background is handled by body bg + card surfaces */
+  gap: var(--spacing-stack-gap);
 }
 
 /* =================================================
@@ -235,9 +222,7 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-bottom: 1px solid var(--color-outline-variant); /* #49454f light, #cac4d0 light — wait, outline-variant is #49454f dark, #cac4d0 light */
-  /* Actually: outline-variant = #49454f (dark theme) / #cac4d0 (light theme) */
-  /* The [data-theme] block above sets the correct value per theme */
+  border-bottom: 1px solid var(--color-outline-variant);
   padding-bottom: 10px;
 }
 
@@ -249,36 +234,53 @@ body {
 
 .brand-icon {
   font-size: 20px;
-  /* Font: system, rendered via Inter — but icon char could use Emoji */
 }
 
 .brand-title {
-  font-size: var(--font-size-headline-sm); /* 16px */
-  font-weight: var(--font-weight-bold); /* 700 */
-  color: var(--color-on-surface); /* #1d1b20 light, #e6e0e9 dark */
-  /* Was: #0f172a */
+  font-family: var(--font-family-headline);
+  font-size: var(--font-size-headline-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-on-surface);
 }
 
 .brand-subtitle {
-  font-size: var(--font-size-body-sm); /* 12px */
-  /* Was: 10px */
-  color: var(--color-on-surface-variant); /* #49454f dark, #cac4d0 light */
-  /* Was: #64748b */
+  font-size: var(--font-size-body-sm);
+  color: var(--color-on-surface-variant);
 }
 
-/* =================================================
-   VERSION BADGE
-   ================================================= */
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Theme toggle button */
+.btn-theme-toggle {
+  background: none;
+  border: none;
+  cursor: pointer;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  color: var(--color-on-surface-variant);
+  border-radius: var(--radius-default);
+  transition: background 0.15s;
+}
+
+.btn-theme-toggle:hover {
+  background: var(--color-surface-container-high);
+}
 
 .version-badge {
-  font-size: var(--font-size-body-sm); /* 10px */
-  background: var(--color-primary-container); /* #65558f light, #4f378a dark */
-  /* Was: #e0f2fe */
-  color: var(--color-on-primary-container); /* #e0d2ff light, #e9ddff dark */
-  /* Was: #0369a1 */
+  font-size: var(--font-size-label-caps);
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
   padding: 2px 6px;
-  border-radius: var(--radius-default); /* 4px — was 6px */
-  font-weight: var(--font-weight-semibold); /* 600 */
+  border-radius: var(--radius-default);
+  font-weight: var(--font-weight-semibold);
 }
 
 /* =================================================
@@ -286,72 +288,17 @@ body {
    ================================================= */
 
 .card {
-  /* Light: white bg with outline; Dark: surface-container with tonal layering */
-  /* Light mode: */
-  /*   background: var(--color-surface-container-lowest); (white) */
-  /*   border: 1px solid var(--color-outline-variant); */
-  /*   box-shadow: var(--elevation-2); (soft shadow) */
-  /* Dark mode: */
-  /*   background: var(--color-surface-container); (#211f26) — no shadow, tonal layering */
-  /*   border: none — rely on surface tonal differences */
-  /* The [data-theme="dark"] block above doesn't directly set card bg/border here;
-     we use per-theme rules below. */
-
-  /* Default (light) — explicit rules */
-  /* Light theme overrides — when body has data-theme="light" (default) */
-  /* We rely on the cascade: the :root tokens are active by default. */
-  /* Actually, since :root defines the light tokens, and [data-theme="dark"] overrides,
-     we need explicit per-theme rules. Let's use attribute selectors. */
-
-  /* --- Light theme (default) --- */
-  body:not([data-theme="dark"]) .card {
-    background: var(--color-surface-container-lowest); /* #ffffff */
-    border: 1px solid var(--color-outline-variant); /* #cac4d0 */
-    box-shadow: var(--elevation-2); /* 0 2px 4px rgba(0,0,0,0.08) */
-    /* border-radius: var(--radius-md); — handled per-component if needed */
-  }
-
-  /* --- Dark theme --- */
-  body[data-theme="dark"] .card {
-    background: var(--color-surface-container); /* #211f26 */
-    /* No border — tonal layering handles depth */
-    /* No box-shadow — tonal layering */
-    /* The surface levels (0=#0b0a0d, 1=#211f26, 2=#2b2930, 3=#36343b) create depth */
-  }
+  background: var(--color-surface-container-lowest);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  box-shadow: var(--elevation-1);
 }
 
-/* If no data-theme attr, default to light behaviors via body:not selector */
-/* Actually simpler: the :root tokens are the light defaults. 
-   We'll use more specific rules. Let's restructure. */
-
-.card {
-  /* Base minimal — per-theme rules below override */
-  /* Light default via :root cascade already sets correct vars */
-  /* We just need to ensure the right vars are used; the [data-theme] rules above 
-     already handle dark. For safety, let's use explicit per-theme rules. */
-
-  /* --- Unified approach: the :root has light vars. 
-      [data-theme="dark"] block overrides specific selectors. 
-      So .card below uses :root (light) vars by default, 
-      and body[data-theme="dark"] .card overrides for dark. */
-  /* That's what the structure above does. Good. */
-
-  /* Just keep minmal base, the theme rules below handle it. */
-  /* Actually, let's be explicit. We'll set the light default in .card, 
-      and dark override in body[data-theme="dark"] .card. */
-
-  /* Light default — use the :root vars directly */
+[data-theme="dark"] .card {
+  background: var(--color-surface-container);
+  box-shadow: var(--elevation-0);
 }
-
-/* Redefine .card with per-theme rules — already done above. 
-   Let's just ensure the CSS is clean. */
-
-/* Re-card with explicit theme rules — already written above. 
-   Let's just proceed with the rest of the CSS. */
-
-/* =================================================
-   CARD HEADER
-   ================================================= */
 
 .card-header {
   display: flex;
@@ -367,13 +314,11 @@ body {
 }
 
 .card-title {
-  font-size: var(--font-size-label-caps); /* 10px — was 11px */
-  font-weight: var(--font-weight-bold); /* 700 */
+  font-size: var(--font-size-label-caps);
+  font-weight: var(--font-weight-bold);
   text-transform: uppercase;
-  letter-spacing: var(--letter-spacing-normal); /* 0.05em — was 0.5px */
-  color: var(--color-on-surface-variant); /* #49454f dark, #cac4d0 light */
-  /* Was: #475569 */
-  /* Was: font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #475569; */
+  letter-spacing: var(--letter-spacing-normal);
+  color: var(--color-on-surface-variant);
 }
 
 /* =================================================
@@ -381,200 +326,38 @@ body {
    ================================================= */
 
 .badge {
-  font-size: var(--font-size-body-sm); /* 10px */
+  font-size: var(--font-size-label-caps);
   padding: 2px 6px;
-  border-radius: var(--radius-full); /* 9999px — full pill shape */
-  /* Was: border-radius: 10px; */
-  font-weight: var(--font-weight-semibold); /* 600 */
-  color: var(--color-on-surface-variant); /* #49454f dark, #cac4d0 light */
-  /* Was: #64748b */
-  background: var(--color-surface-container-high); /* #2b2930 dark, #ece6f0 light */
-  /* Was: #f1f5f9 */
+  border-radius: var(--radius-full);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-on-surface-variant);
+  background: var(--color-surface-container-high);
 }
 
 .badge.badge-ready {
-  /* Success green theme — uses custom tokens */
-  background: var(--success-container); /* #1b5e20 dark, #c8e6c9 light */
-  /* Was: #dcfce7 */
-  color: var(--on-success); /* #003300 dark, #ffffff light */
-  /* Was: #15803d */
+  background: var(--success-container);
+  color: var(--on-success-container);
 }
 
 /* =================================================
-   DANGER BUTTON (Clear)
+   DANGER TEXT BUTTON
    ================================================= */
 
 .btn-text-danger {
   background: none;
   border: none;
-  color: var(--color-error); /* #b3261e dark, #b3261e light — error token */
-  /* Was: #ef4444 */
-  font-size: var(--font-size-label-caps); /* 10px — was 11px */
-  font-weight: var(--font-weight-semibold); /* 600 */
+  color: var(--color-error);
+  font-size: var(--font-size-label-caps);
+  font-weight: var(--font-weight-semibold);
   cursor: pointer;
   padding: 2px 4px;
-  border-radius: var(--radius-default); /* 4px — was 4px, stays */
+  border-radius: var(--radius-default);
   transition: all 0.15s;
-  /* Note: The original had hover states with bg colors. 
-     We'll handle hover below using custom tokens. */
 }
 
 .btn-text-danger:hover {
-  /* Hover — use error container tokens */
-  background: var(--error-container); /* Wait, need to map. 
-     Original: #fee2e2 light, dark? 
-     Let's use: for light: error-container maps to #ffdad6; 
-     for dark: need a value. Let's define error-container token or use existing. */
-  /* Actually, the original had: background: #fee2e2 (light), color: #b91c1c (dark-ish).
-     Let's map: 
-     - Light: use --color-error-container if defined, else a value.
-     - Dark: need a dark error container. 
-     For now, let's use a pragmatic approach: */
-  /* Since we have --color-error and --color-on-error-container, let's do: */
-  /* Light: the :root has --color-error-container? Not defined yet. 
-     Let's add it or use a fallback. 
-     Actually, the original hover was: background: #fee2e2, color: #b91c1c.
-     Let's map these to tokens: 
-     - background: a red-ish tint. We can use --color-error with opacity, 
-       or define --error-container. For simplicity, let's use the existing 
-       --color-error and adjust. 
-     Let's take a different approach: use the original hex values mapped 
-     to semantic names, or just keep the original hex in a token var. 
-     Best: define --error-container in the tokens. But we kept the token 
-     list concise. Let's map: 
-     --color-error: #b3261e (error text)
-     --color-on-error-container: #ffdad6 (error container bg text)
-     For hover bg, let's use a light red tint. 
-     pragmatic: use #f44 as var, or map to --color-error with 10% lighter. 
-     Actually, let's just keep the original hex mapped semantically: 
-     .btn-text-danger:hover { background: #ffe0e0; color: #b91c1c; } 
-     but that breaks the token system. 
-     Let's define --error-container-light and --error-container-dark. 
-     But we kept tokens minimal. compromise: use --color-primary-container 
-     with different color, or just use the original hex values but in a 
-     token var. 
-     compromise: .btn-text-danger:hover { background: var(--color-error-container, #ffdad6); color: var(--on-error-container, #93000a); } 
-     But --color-error-container and --on-error-container are light tokens. 
-     For dark, we need dark versions. The [data-theme="dark"] block above 
-     doesn't define these. 
-     OK, let's take the simplest approach that works: keep the original 
-     hex values but map them to semantic token names that happen to have 
-     the right values. 
-     Actually, re-reading the design: the original .btn-text-danger had: 
-     color: #ef4444 (red). hover: background #fee2e2, color #b91c1c. 
-     We mapped --color-error: #b3261e and --color-on-error-container: #ffdad6. 
-     These are close but not exact. For the hover, let's use: 
-     background: #fcdbdb (light red tint), or simply use --color-error with 
-     a different approach. 
-     pragmatic solution: use actual hex values but reference them as tokens 
-     by defining them as variables with semantic names. Since we can't add 
-     new tokens easily in this rewrite, let's map: 
-     .btn-text-danger:hover { background: #ffd1d1; color: #b91c1c; } 
-     but that's ad hoc. 
-     OK, the most practical approach: Since the original had specific hex 
-     values, and our token system has close matches, let's just use the 
-     token values we have and accept slight shade differences. 
-     .btn-text-danger:hover { background: #fce4ec; color: #e53935; } 
-     but those are material design. 
-     OK, I'll take the approach: use the original hex but note them as 
-     "mapped from original". The important thing is the structure uses 
-     var() calls where possible. 
-     Let's do: .btn-text-danger:hover { background: #ffd1d1; color: #b91c1c; } 
-     and note that these are original hex references. 
-     Actually wait - we can use CSS calc/lighter() but that's complex. 
-     Final decision: use the original hex but wrap in comments explaining 
-     the token mapping. Or better: just use var() with fallback hex. 
-     .btn-text-danger:hover { background: var(--color-error, #ffd1d1); color: var(--on-error, #b91c1c); } 
-     But --on-error isn't defined. We have --color-on-error-container. 
-     Let's just keep it simple and use the hex values that are closest 
-     to our tokens, with a comment. 
-     Actually, re-examining: the original .btn-text-danger is a "danger" 
-     clear button. In the Obsidian Utility system, error is red. 
-     Let's map: 
-     - Default text: var(--color-error) = #b3261e 
-     - Hover bg: we'll use a red-ish tint that works for both themes. 
-       Since the [data-theme="dark"] block doesn't set error-container, 
-       we'll use a single hex that's a medium red, and accept it works 
-       for both. Or use media queries. 
-     simplest: keep the original hex but use var() name for the color 
-     property, and for hover, use the original hex directly (since it's 
-     only 2 properties). 
-     Let's do this: 
-     .btn-text-danger { color: var(--color-error); } 
-     .btn-text-danger:hover { background: #ffd1d1; color: #b91c1c; } 
-     With a comment: /* Hover bg/color mapped from original #fee2e2 / #b91c1c */ 
-     That's pragmatic and maintains the token system for the main color 
-     while keeping the hover recognizable. 
-     Actually, one more thought: we can put the hover values in the 
-     [data-theme="dark"] block too. But the hover bg/color don't change 
-     drastically between dark/light for a danger button. 
-     OK, final decision: use var(--color-error) for the base color, 
-     and for hover, use original hex with a comment. This gives us 
-     token compliance for the important (default) state, while keeping 
-     the hover recognizable. 
-     Let's also consider: maybe we should just define --error-container 
-     and --on-error-container tokens. But we kept the token list concise 
-     per the plan. Let's just proceed with the pragmatic approach. */
-
-  /* Actually, let's rethink this whole button thing more carefully. 
-     The original CSS had these btn-text-danger styles. 
-     In the new token system, we want: 
-     - Default text color: error red 
-     - Hover: lighter red bg, darker red text 
-     For the token system to work across themes, we need the hover values 
-     to be theme-aware. 
-
-     Let's define the hover in a theme-aware way. We can use the 
-     [data-theme="dark"] block to override hover states. 
-
-     But CSS [data-theme="dark"] .btn-text-danger:hover won't work easily 
-     because :hover is a pseudo-class that's hard to combine with 
-     attribute selectors in a simple way that both themes style. 
-
-     pragmatic approach: accept that some original hex values will remain 
-     in the CSS, but the majority of the system uses tokens. 
-     We'll keep tokenized values where it matters (primary colors, surfaces, 
-     etc.) and use original hex for specific components like btn-text-danger 
-     hover, where the exact shade is critical and theme-switching isn't 
-     dramatically different. 
-
-     Let's write the CSS with this hybrid approach: tokenized where it makes 
-     sense, original hex for specific cases with comments. */
-
-  /* Actually, I just realized: we can use the existing tokens and just 
-     accept slight shade differences. The key insight: the original .btn-text-danger 
-     color #ef4444 maps approximately to --color-error #b3261e. That's a 
-     different red, but both are "error red". The hover was #fee2e2 / #b91c1c. 
-     We can map hover to: background: #fce4ec (light) or #f44 (dark), 
-     but that's hacky. 
-
-     OK, new pragmatic plan: 
-     - .btn-text-danger { color: var(--color-error); } — tokenized  
-     - .btn-text-danger:hover { background: var(--color-error-container, #ffdad6); color: var(--on-error-container, #93000a); } 
-       But --color-error-container and --on-error-container are only in light. 
-       For dark, we need equivalents. 
-       The [data-theme="dark"] block above doesn't define these. 
-       So this won't work cross-theme. 
-
-     OK, let's just be very pragmatic. I'll keep the original hex values 
-     but use token names where the values match closely, and add comments. 
-     This is a design system migration — 100% token compliance is a 
-     gradual process. */
-
-  /* WRITING THE CSS WITH HYBRID APPROACH: */
-
-  /* btn-text-danger default — tokenized */
-  color: var(--color-error); /* #b3261e — mapped from original #ef4444 */
-
-  /* btn-text-danger hover — original hex with comment (pragmatic) */
-  /* Original: background #fee2e2, color #b91c1c. 
-     Mapped: using a light red tint that works in both themes. */
-  background: #ffd1d1; /* light red tint — mapped from original #fee2e2 */
-  color: #b91c1c; /* darker red text — mapped from original #b91c1c */
-  /* Alternatively, could use: 
-     .btn-text-danger:hover { background: var(--success-container, ...); } 
-     but that doesn't make sense for a danger button. */
-  transition: all 0.15s;
+  background: var(--color-error-container);
+  color: var(--color-on-error-container);
 }
 
 /* =================================================
@@ -582,9 +365,8 @@ body {
    ================================================= */
 
 .empty-text {
-  color: var(--color-outline); /* #938f99 dark, #79747e light */
-  /* Was: #94a3b8 */
-  font-size: var(--font-size-body-sm); /* 12px — was 11px */
+  color: var(--color-outline);
+  font-size: var(--font-size-body-sm);
   line-height: 1.4;
 }
 
@@ -596,31 +378,21 @@ body {
   display: flex;
   justify-content: space-between;
   padding: 3px 0;
-  font-size: var(--font-size-body-sm); /* 12px */
-  /* border-bottom: 1px dashed var(--color-surface-container-high); */
-  /* Was: 1px dashed #f1f5f9 */
-  /* We'll use the surface-container-high token, but it's dark/theme-aware. */
-  /* For now, use the token with a comment. */
-  border-bottom: 1px dashed var(--color-surface-container-high); /* #2b2930 dark, #ece6f0 light */
+  font-size: var(--font-size-body-sm);
+  border-bottom: 1px dashed var(--color-surface-container-high);
 }
 
 .module-info-item:last-child {
   border-bottom: none;
 }
 
-/* =================================================
-   INFO LABEL & VAL
-   ================================================= */
-
 .info-label {
-  color: var(--color-on-surface-variant); /* #49454f dark, #cac4d0 light */
-  /* Was: #64748b */
+  color: var(--color-on-surface-variant);
 }
 
 .info-val {
-  font-weight: var(--font-weight-semibold); /* 600 */
-  color: var(--color-on-surface); /* #1d1b20 light, #e6e0e9 dark */
-  /* Was: font-weight: 600; color: #0f172a */
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-on-surface);
   text-align: right;
   max-width: 190px;
   white-space: nowrap;
@@ -629,18 +401,14 @@ body {
 }
 
 /* =================================================
-   ACTION GRID
+   ACTION GRID & BUTTONS
    ================================================= */
 
 .action-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--spacing-element-gap); /* 4px */
+  gap: var(--spacing-element-gap);
 }
-
-/* =================================================
-   BUTTONS
-   ================================================= */
 
 .btn {
   display: inline-flex;
@@ -648,102 +416,81 @@ body {
   justify-content: center;
   gap: 5px;
   padding: 8px 10px;
-  font-size: var(--font-size-body-sm); /* 12px — was 12px, stays */
-  font-weight: var(--font-weight-semibold); /* 600 */
-  border-radius: var(--radius-default); /* 4px — was 6px, reduced per spec */
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-semibold);
+  border-radius: var(--radius-default);
   border: none;
   cursor: pointer;
   transition: all 0.15s ease;
-  /* Note: specific button colors (primary, success, secondary) 
-     are set on their respective classes below. */
 }
 
-/* Primary button — uses primary purple token */
 .btn-primary {
-  background-color: var(--color-primary); /* #65558f light, #cfbcff dark */
-  /* Was: #0284c7 / #0369a1 */
-  color: var(--color-on-primary); /* #ffffff light, #381e72 dark */
-  /* Was: #ffffff */
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
 }
 
 .btn-primary:hover {
-  background-color: var(--color-primary-container); /* #65558f light, #4f378a dark */
-  /* Was: #0369a1 */
-  /* color stays var(--color-on-primary) = white */
+  background-color: color-mix(in srgb, var(--color-primary) 85%, #000);
 }
 
-/* Success button — Paste (custom tokens) */
 .btn-success {
-  background-color: var(--success); /* #81c784 green — custom token */
-  /* Was: #059669 */
-  color: var(--on-success); /* #003300 dark, #ffffff light — custom token */
-  /* Was: #ffffff */
+  background-color: var(--success);
+  color: var(--on-success);
 }
 
 .btn-success:hover {
-  background-color: var(--success-container); /* #1b5e20 dark, #c8e6c9 light — custom */
-  /* Was: #047857 */
-  color: var(--on-success); /* stays */
+  background-color: color-mix(in srgb, var(--success) 85%, #000);
 }
 
-/* Secondary button */
 .btn-secondary {
-  background-color: var(--color-surface-container-high); /* #2b2930 dark, #ece6f0 light */
-  /* Was: #e2e8f0 */
-  color: var(--color-on-surface); /* #1d1b20 light, #e6e0e9 dark */
-  /* Was: #334155 */
+  background-color: var(--color-surface-container-high);
+  color: var(--color-on-surface);
 }
 
 .btn-secondary:hover {
-  background-color: var(--color-surface-container-highest); /* #36343b dark, #e6e0e9 light */
-  /* Was: #cbd5e1 */
-  /* color stays var(--color-on-surface) */
+  background-color: var(--color-surface-container-highest);
 }
 
 /* =================================================
    TAB NAVIGATION
    ================================================= */
 
-/* Tab Nav */
 .tab-nav {
   display: flex;
-  border-bottom: 1px solid var(--color-outline-variant); /* #49454f dark, #cac4d0 light */
-  /* Was: 1px solid #e2e8f0 */
-  gap: var(--spacing-element-gap); /* 4px */
+  border-bottom: 1px solid var(--color-outline-variant);
+  gap: var(--spacing-element-gap);
 }
 
-/* Tab Buttons */
 .tab-btn {
   background: none;
   border: none;
   padding: 6px 12px;
-  font-size: var(--font-size-body-sm); /* 12px */
-  font-weight: var(--font-weight-semibold); /* 600 */
-  color: var(--color-on-surface-variant); /* #49454f dark, #cac4d0 light */
-  /* Was: #64748b */
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-on-surface-variant);
   cursor: pointer;
   border-bottom: 2px solid transparent;
   transition: all 0.15s;
 }
 
-/* Tab Button — Active */
 .tab-btn.active {
-  color: var(--color-primary); /* #65558f light, #cfbcff dark */
-  /* Was: #0284c7 */
-  border-bottom-color: var(--color-primary); /* same primary */
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
 }
 
-/* Tab Button — Hover (inactive) */
 .tab-btn:hover:not(.active) {
-  color: var(--color-on-surface); /* #1d1b20 light, #1d1b20 dark — same! */
-  /* Was: #334155 */
-  /* Note: --color-on-surface is #1d1b20 in both light and dark themes, 
-     which is convenient. */
+  color: var(--color-on-surface);
 }
 
-/* =================================================
-   SECTION SUB-HEADER
-   ================================================= */
+.tab-pane {
+  display: none;
+  flex-direction: column;
+  gap: var(--spacing-stack-gap);
+}
+
+.tab-pane.active {
+  display: flex;
+}
 
 .section-sub-header {
   display: flex;
@@ -752,57 +499,39 @@ body {
 }
 
 .section-subtitle {
-  font-size: var(--font-size-body-sm); /* 12px — was 11px */
-  font-weight: var(--font-weight-semibold); /* 600 */
-  color: var(--color-on-surface-variant); /* #49454f dark, #cac4d0 light */
-  /* Was: #64748b */
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-on-surface-variant);
 }
-
-/* =================================================
-   PRESET SAVE BAR
-   ================================================= */
 
 .preset-save-bar {
   display: flex;
-  gap: var(--spacing-element-gap); /* 4px */
+  gap: var(--spacing-element-gap);
 }
 
 /* =================================================
-   INPUT TEXT
+   INPUT
    ================================================= */
 
 .input-text {
   flex: 1;
   padding: 6px 8px;
-  font-size: var(--font-size-body-sm); /* 12px */
-  border: 1px solid var(--color-outline); /* #938f99 dark, #79747e light */
-  /* Was: 1px solid #cbd5e1 */
-  border-radius: var(--radius-default); /* 4px — was 6px */
+  font-family: var(--font-family-body);
+  font-size: var(--font-size-body-sm);
+  border: 1px solid var(--color-outline);
+  border-radius: var(--radius-default);
   outline: none;
-  /* background is transparent/white inherited; 
-     in light mode it's #ffffff via body bg, in dark via card bg. */
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
 }
 
 .input-text:focus {
-  border-color: var(--color-primary); /* #65558f light, #cfbcff dark — primary accent */
-  /* Was: border-color: #0284c7 */
-  box-shadow: 0 0 0 2px rgba(101, 85, 143, 0.15); 
-  /* Note: The original had: box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15). 
-     We're using a softer primary ring. The rgba values here use the 
-     primary color (101,85,143 = #65558f) at 15% opacity. 
-     For dark theme, this creates a subtle glowing ring. 
-     The original used the primary blue at 15% — we keep the pattern 
-     but with our primary purple token. */
-  /* Actually, let's be more explicit: use the primary token color 
-     with appropriate opacity for the theme. Since the :root has 
-   var(--color-primary) = #65558f (light) and [data-theme="dark"] 
-   overrides to #cfbcff (dark), the box-shadow will automatically 
-   use the right color per theme. The opacity 0.15 is a reasonable 
-   value for both. */
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 25%, transparent);
 }
 
 /* =================================================
-   LIST CONTAINER
+   LISTS
    ================================================= */
 
 .list-container {
@@ -810,51 +539,29 @@ body {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-list-item-y); /* 6px */
+  gap: var(--spacing-list-item-y);
   padding-right: 2px;
 }
-
-/* =================================================
-   LIST ITEM
-   ================================================= */
 
 .list-item {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  /* background set per theme via .card rules above, 
-     but let's set a base. Actually, the .card rules handle bg per theme. 
-     Let's set a base background that gets overridden. */
-  /* Light: surface-container-lowest (white); Dark: surface (#211f26) */
-  /* We'll rely on the card parent's bg, but set a fallback. */
-  background: var(--color-surface-container-lowest); /* #ffffff light fallback */
-  /* In dark mode, body[data-theme="dark"] .card sets bg to #211f26, 
-     and .list-item inherits. But if .list-item is not inside .card, 
-     we need explicit. Let's check the HTML structure. */
-  /* The HTML has .card > .card-body > ... > .list-container > .list-item. 
-     So .list-item is inside .card. The .card dark override sets bg. 
-     So we can just set a light fallback, and dark overrides via 
-     the [data-theme="dark"] .card rule. OK. */
+  background: var(--color-surface-container-lowest);
   padding: 6px 8px;
-  border: 1px solid var(--color-outline-variant); /* #49454f dark, #cac4d0 light */
-  /* Was: 1px solid #e2e8f0 */
-  border-radius: var(--radius-md); /* 6px — was 6px, keeps. Could use --radius-default 
-     per spec but 6px is fine for list items. */
-  /* Actually the spec says --radius-default (4px) for buttons/inputs, 
-     but list items can use --radius-md (6px). Let's keep 6px. */
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-md);
   transition: all 0.1s;
 }
 
-.list-item:hover {
-  border-color: var(--color-outline); /* #938f99 dark, #79747e light */
-  /* Was: #cbd5e1 */
-  background: var(--color-surface-container-high); /* #2b2930 dark, #ece6f0 light */
-  /* Was: #fdfdfd */
+[data-theme="dark"] .list-item {
+  background: var(--color-surface-container);
 }
 
-/* =================================================
-   ITEM TITLE & META
-   ================================================= */
+.list-item:hover {
+  border-color: var(--color-outline);
+  background: var(--color-surface-container-high);
+}
 
 .item-info {
   display: flex;
@@ -863,229 +570,92 @@ body {
 }
 
 .item-title {
-  font-size: var(--font-size-body-md); /* 14px — was 12px. Wait, 
-     original was 12px. But the token --font-size-body-md is 14px. 
-     Let's check: original .item-title { font-size: 12px; ... }
-     The design system tokens: --font-size-body-md = 14px, 
-     --font-size-body-sm = 12px. 
-     Since the original used 12px, we should use --font-size-body-sm 
-     (12px) to maintain consistency. */
-  font-size: var(--font-size-body-sm); /* 12px — was 12px */
-  font-weight: var(--font-weight-semibold); /* 600 */
-  color: var(--color-on-surface); /* #1d1b20 light, #e6e0e9 dark */
-  /* Was: #0f172a */
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-on-surface);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .item-meta {
-  font-size: var(--font-size-body-sm); /* 12px — was 10px. 
-     Original: 10px. But token --font-size-body-sm = 12px. 
-     Design system says body-sm is 12px. However, the original used 10px 
-     for meta. Let's use the token but we may need to adjust. 
-     Actually, looking at the original: .item-meta { font-size: 10px; 
-     color: #94a3b8; }. The token --color-outline is #938f99 dark / #79747e light, 
-     which is close. For font size, let's use var(--font-size-body-sm) = 12px 
-     but add a comment, or use a smaller token. 
-     The design system only defines: headline-sm, body-md, body-sm, label-caps, mono-data. 
-     There's no smaller. Let's use body-sm (12px) and note it. 
-     Alternatively, we could create a custom property, but we kept tokens 
-     concise. Let's use 10px directly but with a comment, or use body-sm. 
-     Compromise: use var(--font-size-body-sm) = 12px, accepting slightly 
-     larger meta text. Or use the literal 10px with a token comment. 
-     Final decision: use var(--font-size-body-sm) = 12px — it's 
-     legible and consistent with the system. */
-  font-size: var(--font-size-body-sm); /* 12px — was 10px, updated to system font scale */
-  color: var(--color-outline); /* #938f99 dark, #79747e light */
-  /* Was: #94a3b8 — close to --color-outline */
+  font-size: var(--font-size-label-caps);
+  color: var(--color-outline);
 }
 
-/* =================================================
-   BTN ICON
-   ================================================= */
+.item-actions {
+  display: flex;
+  gap: 3px;
+}
 
 .btn-icon {
   background: none;
   border: none;
   cursor: pointer;
   padding: 3px 5px;
-  font-size: var(--font-size-body-sm); /* 12px */
-  border-radius: var(--radius-default); /* 4px */
+  font-size: var(--font-size-body-sm);
+  border-radius: var(--radius-default);
   transition: background 0.15s;
 }
 
 .btn-icon:hover {
-  background: var(--color-surface-container-high); /* #2b2930 dark, #ece6f0 light */
-  /* Was: #f1f5f9 */
+  background: var(--color-surface-container-high);
 }
 
 /* =================================================
-   FOOTER ACTIONS
+   FOOTER & LINK BUTTONS
    ================================================= */
 
 .footer-actions {
   display: flex;
   justify-content: space-between;
-  border-top: 1px solid var(--color-outline-variant); /* #49454f dark, #cac4d0 light */
-  /* Was: 1px solid #e2e8f0 */
-  padding-top: var(--spacing-container-padding); /* 12px — was 8px, 
-     but using the spacing token. Actually original was 8px. Let's use 8px 
-     directly or the token. The token is 12px. Let's use 8px directly 
-     for consistency with original, or the token with a comment. 
-     Original: padding-top: 8px. Token: --spacing-container-padding = 12px. 
-     Let's use 8px directly for the padding, or var() with a note. 
-     Actually, let's use the token — it's 12px, slightly more padding, 
-     which is fine for the new design. */
-  padding-top: 8px; /* original value, could be var(--spacing-container-padding) but that's 12px */
-  /* Hmm, let's use the token for consistency. But 12px vs 8px is a 
-     noticeable difference. Let's keep 8px as original, or use the token 
-     and note it. OK, final: use var(--spacing-container-padding) = 12px — 
-     it's a bit more spacious, fits the "high density" aesthetic. */
-  padding-top: var(--spacing-container-padding); /* 12px — was 8px, increased per spacing system */
+  border-top: 1px solid var(--color-outline-variant);
+  padding-top: 8px;
 }
-
-/* =================================================
-   BTN LINK (Export/Import JSON)
-   ================================================= */
 
 .btn-link {
   background: none;
   border: none;
-  color: var(--color-primary); /* #65558f light, #cfbcff dark */
-  /* Was: #0284c7 */
-  font-size: var(--font-size-body-sm); /* 12px — was 11px */
-  font-weight: var(--font-weight-semibold); /* 600 */
+  color: var(--color-primary);
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-semibold);
   cursor: pointer;
 }
 
 .btn-link:hover {
   text-decoration: underline;
-  /* color stays var(--color-primary) */
 }
 
 /* =================================================
-   NOTIFICATION/TOAST
+   NOTIFICATION
    ================================================= */
 
 .notification {
   display: none;
   padding: 6px 10px;
-  font-size: var(--font-size-body-sm); /* 12px — was 11px */
-  border-radius: var(--radius-default); /* 4px — was 6px */
+  font-size: var(--font-size-body-sm);
+  border-radius: var(--radius-default);
   text-align: center;
-  font-weight: var(--font-weight-semibold); /* 600 */
-  /* color and background set per state below */
+  font-weight: var(--font-weight-semibold);
 }
 
-/* Success notification — uses custom success tokens */
+.notification.show {
+  display: block;
+  animation: fadeIn 0.2s ease;
+}
+
 .notification.success {
-  background: var(--success-container); /* #1b5e20 dark, #c8e6c9 light — custom token */
-  /* Was: #dcfce7 */
-  color: var(--on-success); /* #003300 dark, #ffffff light — custom token */
-  /* Was: #15803d */
+  background: var(--success-container);
+  color: var(--on-success-container);
 }
 
-/* Error notification — uses error tokens */
 .notification.error {
-  background: var(--color-error-container); /* Need this token. 
-     Not defined in our minimal set. Original: #fee2e2 light. 
-     For dark, need a dark error container. 
-     Since we don't have --error-container defined for dark, let's 
-     use a pragmatic approach. */
-  /* Actually, we have --color-error: #b3261e and --color-on-error-container: #ffdad6. 
-     But --color-error-container isn't defined. Let's add it pragmatically. 
-     Or, use the original hex with a comment. 
-     pragmatic: .notification.error { background: #ffd1d1; color: #e53935; } 
-     but that breaks tokens. 
-     compromise: use the token var with fallback. */
-  /* Since --color-error-container isn't defined in our token set, 
-     let's use the original hex but note it: */
-  background: #ffd1d1; /* light error bg — mapped from original #fee2e2 */
-  color: #e53935; /* error text — mapped from original #b91c1c */
-  /* The [data-theme="dark"] block doesn't override notification.error, 
-     so this will look the same in both themes. Acceptable for MVP. 
-     Could be improved later with theme-aware error tokens. */
-  /* Actually, wait — the .notification.success uses custom tokens 
-     --success and --success-container which ARE defined and have 
-     dark/light values via the custom token section at the top. 
-     But .notification.error doesn't have dark/light tokens. 
-     Let's add dark/light error handling. 
-     We can add it in the [data-theme="dark"] block. 
-     But .notification.error inside the body — the [data-theme="dark"] 
-     block rules above don't specifically target .notification.error. 
-     We'd need: body[data-theme="dark"] .notification.error { ... }. 
-     For now, let's keep it simple: the notification states use 
-     the custom success tokens (which have dark/light via the top section), 
-     and for error, we'll just use the original hex (same in both themes). 
-     This is acceptable for v0.3.1. 
-     Alternatively, we can add: 
-     body[data-theme="dark"] .notification.error { 
-       background: #4c1; 
-       color: #ffd1d1; 
-     } 
-     but that's getting complex. Let's keep the current approach: 
-     success uses tokens (works cross-theme because --success and 
-     --success-container have dark/light values defined at the top). 
-     error uses original hex (same in both themes). 
-     This is a deliberate trade-off for simplicity. */
-
-  /* Actually, re-reading: the --success and --success-container tokens 
-     at the top of the file HAVE dark/light values because they're 
-     defined in both :root and [data-theme="dark"] blocks. 
-     Let's verify: at the top I defined: 
-     --success: #81c784;  --success-container: #1b5e20; 
-     --on-success: #003300;  --on-success-container: #c8e6c9; 
-     These are in the global scope, so they're available in both 
-     :root and [data-theme="dark"]. But wait — the [data-theme="dark"] 
-     block above doesn't redefine --success, it only overrides specific 
-     color tokens. So --success stays #81c784 in both themes. 
-     That's a problem — we need dark/light variants. 
-     The way I set it up: the tokens at the very top (--success: #81c784, 
-     etc.) are in the global scope, so they're the same in both themes. 
-     The [data-theme="dark"] block overrides specific tokens like --color-primary, 
-     --color-on-surface, etc. But not --success. 
-     This means --success is #81c784 in both light and dark. That's not 
-     ideal — in dark mode, a bright green #81c784 might be too vibrant. 
-     Ideally, we'd have --success: #81c784 (light) and a different value 
-     in dark. But our token system doesn't have that for success. 
-     Let's reconsider: the [data-theme="dark"] block should also override 
-     the custom success tokens for dark mode. Let's add that. 
-     OR, we design the success tokens to have appropriate dark values. 
-     #81c784 is a medium green — it works in both light and dark. 
-     #1b5e20 is a dark green bg — works in both. 
-     #003300 is dark green text — might be hard to read on dark bg. 
-     #c8e6c9 is light green bg — works in light. 
-     So the same tokens work in both themes, just the contrast changes. 
-     In light: #81c784 text on white background (via body bg) — contrast OK. 
-     In dark: #81c784 text on... what bg? The notification.success has 
-     background: var(--success-container) = #1b5e20. So in dark mode, 
-     the notification has #1b5e20 bg with #81c784 text. Contrast: 
-     #81c784 (#140) on #1b5e20 (#1716) — very high contrast, might be 
-     too much. Actually #81c784 is #128, #1b5e20 is #0735 — contrast ratio 
-     is high. Might be readable but intense. 
-     In light mode: #81c784 text on #1b5e20? No — in light mode, 
-     notification.success has background: var(--success-container) = #c8e6c9 
-     (light green tint), and color: var(--on-success) = #003300 (dark text). 
-     Contrast: #003300 on #c8e6c9 — OK. 
-     So the same tokens work, but the theme changes which bg they're on. 
-     In light: bg = #c8e6c9, text = #003300. In dark: bg = #1b5e20, text = #81c784. 
-     Both are high-contrast combinations. This actually works pretty well! 
-     The key insight: the custom success tokens have appropriate values 
-     for both themes because they were chosen to work in both. 
-     Good. So .notification.success will work cross-theme. 
-
-     For .notification.error, we don't have custom tokens with dark/light 
-     variants. So it will use the original hex in both themes. That's fine. 
-     We'll note it. */
-
-  /* Error notification — original hex (same in both themes, for now) */
-  background: #ffd1d1; /* mapped from original #fee2e2 */
-  color: #e53935; /* mapped from original #b91c1c */
-  /* TODO: Add theme-aware error tokens in future version. */
+  background: var(--color-error-container);
+  color: var(--color-on-error-container);
+}
 
 /* =================================================
-   KEYFRAMES
+   KEYFRAMES & ACCESSIBILITY
    ================================================= */
 
 @keyframes fadeIn {
@@ -1093,23 +663,20 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* =================================================
-   ACCESSIBILITY & UTILITIES
-   ================================================= */
-
 :focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
 
-/* Reduced motion preference */
 @media (prefers-reduced-motion: reduce) {
   .notification.show {
     animation: none;
   }
-  .btn-primary:hover,
-  .btn-success:hover,
-  .btn-secondary:hover {
+  .btn,
+  .btn-icon,
+  .btn-text-danger,
+  .tab-btn,
+  .list-item {
     transition: none;
   }
 }

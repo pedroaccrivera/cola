@@ -454,6 +454,8 @@ const Q4Cloner = {
 
     const toolbar = document.createElement('div');
     toolbar.className = 'q4-cloner-toolbar';
+    const savedTheme = await this.getStorage('q4_theme');
+    if (savedTheme === 'dark') toolbar.setAttribute('data-theme', 'dark');
     toolbar.innerHTML = 
       '<button type="button" class="q4-cloner-btn q4-cloner-btn-copy" id="q4ClonerBtnCopy" title="Copy all module settings">' +
         '📋 Copy Module' +
