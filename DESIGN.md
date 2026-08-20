@@ -705,7 +705,7 @@ themeToggle.addEventListener('click', () => {
 | v0.3.0 | — | Initial commit: extension UI, Obsidian Utility design system |
 | v0.3.1 | — | DESIGN.md created with full token mapping |
 | v0.3.2 | — | CSS refactoring to use design tokens |
-| v0.4.0 | — | Future: theme toggle implementation, custom font assets |
+| v0.4.0 | 2026-08-20 | Tailwind bundled overhaul: reference layout, html.dark toggle, Material Symbols, projectId extraction (s4.q4web.com), hidden Settings |
 
 ---
 

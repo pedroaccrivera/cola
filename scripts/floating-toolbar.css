@@ -113,7 +113,8 @@
 
 /* ---- Dark Theme Tokens (scoped to toolbar element) ----
    content.js sets data-theme="dark" on the injected toolbar root. */
-.q4-cloner-toolbar[data-theme="dark"] {
+.q4-cloner-toolbar[data-theme="dark"],
+.q4-cloner-toolbar.dark {
   color-scheme: dark;
 
   --color-surface-container-lowest: #0b0a0d;

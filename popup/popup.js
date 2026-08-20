@@ -20,16 +20,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   const tabBtns = document.querySelectorAll(".tab-btn");
   const btnThemeToggle = document.getElementById("btnThemeToggle");
 
-  // Theme: apply stored preference (default: follow OS), toggle persists choice
+  // Theme: html.classList 'dark' (Tailwind darkMode: class), persisted as q4_theme
   async function applyTheme(theme) {
     if (theme === "dark") {
-      document.body.setAttribute("data-theme", "dark");
+      document.documentElement.classList.add("dark");
     } else {
-      document.body.removeAttribute("data-theme");
-    }
-    if (btnThemeToggle) {
-      btnThemeToggle.textContent = theme === "dark" ? "☀️" : "🌙";
-      btnThemeToggle.title = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
+      document.documentElement.classList.remove("dark");
     }
   }
 
@@ -39,18 +35,29 @@ document.addEventListener("DOMContentLoaded", async () => {
     await applyTheme(q4_theme || (prefersDark ? "dark" : "light"));
   })();
 
-  btnThemeToggle.addEventListener("click", async () => {
-    const isDark = document.body.hasAttribute("data-theme");
-    const next = isDark ? "light" : "dark";
-    await applyTheme(next);
-    await chrome.storage.local.set({ q4_theme: next });
-  });
+  if (btnThemeToggle) {
+    btnThemeToggle.addEventListener("click", async () => {
+      const isDark = document.documentElement.classList.contains("dark");
+      const next = isDark ? "light" : "dark";
+      await applyTheme(next);
+      await chrome.storage.local.set({ q4_theme: next });
+    });
+  }
 
   function showNotification(msg, type = "success") {
     notification.textContent = msg;
-    notification.className = `notification show ${type}`;
+    notification.classList.remove("hidden");
+    // toggle visual variant
+    const isError = type === "error";
+    notification.classList.toggle("bg-error-container", isError);
+    notification.classList.toggle("text-on-error-container", isError);
+    notification.classList.toggle("border-error", isError);
+    notification.classList.toggle("bg-surface-container-high", !isError);
+    notification.classList.toggle("text-primary", !isError);
+    notification.classList.toggle("border-primary", !isError);
+    // ensure border + text-primary vs error
     setTimeout(() => {
-      notification.className = "notification";
+      notification.classList.add("hidden");
     }, 3000);
   }
 
@@ -85,85 +92,91 @@ document.addEventListener("DOMContentLoaded", async () => {
   async function addToHistory(moduleData) {
     const { q4_copy_history = [] } = await chrome.storage.local.get("q4_copy_history");
     const title = moduleData.topLevel?.title || moduleData.topLevel?.definition?.text || "Module";
+    const projectId = moduleData.projectId || moduleData.topLevel?.projectId || "";
     const newItem = {
       id: Date.now().toString(),
       title,
       definition: moduleData.topLevel?.definition?.text || "Unknown",
       region: moduleData.topLevel?.region?.text || "ContentPane",
+      projectId,
       propCount: moduleData.propCount || Object.keys(moduleData.properties || {}).length,
       copiedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       data: moduleData
     };
 
-    const filtered = q4_copy_history.filter(h => h.title !== newItem.title || h.definition !== newItem.definition);
+    const filtered = q4_copy_history.filter(h => h.title !== newItem.title || h.definition !== newItem.definition || h.projectId !== newItem.projectId);
     const updated = [newItem, ...filtered].slice(0, 10);
     await chrome.storage.local.set({ q4_copy_history: updated });
     await updateHistoryView();
   }
 
-  // Render clipboard summary card
+  function esc(s) {
+    const d = document.createElement("div");
+    d.textContent = s == null ? "" : String(s);
+    return d.innerHTML;
+  }
+
+  // Render clipboard summary card (reference grid)
   async function updateClipboardView() {
     const { q4_copied_module } = await chrome.storage.local.get("q4_copied_module");
 
     if (!q4_copied_module) {
       clipboardStatus.textContent = "Empty";
-      clipboardStatus.className = "badge";
-      clipboardDetails.innerHTML = `
-        <p class="empty-text">No module copied yet. Open an edit page in the CMS and click <strong>Copy</strong>.</p>
-      `;
+      const wrap = document.getElementById("clipboardStatusWrap");
+      if (wrap) wrap.className = "text-on-surface-variant font-medium text-[12px] flex items-center gap-1 font-body-sm";
+      clipboardDetails.innerHTML = `<p class="col-span-2 text-on-surface-variant text-[12px]">No module copied yet. Open an edit page in the CMS and click Copy.</p>`;
       return;
     }
 
     clipboardStatus.textContent = "Ready";
-    clipboardStatus.className = "badge badge-ready";
+    const wrap = document.getElementById("clipboardStatusWrap");
+    if (wrap) wrap.className = "text-primary font-medium text-[12px] flex items-center gap-1 font-body-sm";
 
+    const projectId = q4_copied_module.projectId || q4_copied_module.topLevel?.projectId || "—";
     const title = q4_copied_module.topLevel?.title || "(Untitled)";
     const type = q4_copied_module.topLevel?.definition?.text || "Unknown";
     const region = q4_copied_module.topLevel?.region?.text || "ContentPane";
     const propCount = q4_copied_module.propCount || Object.keys(q4_copied_module.properties || {}).length;
 
     clipboardDetails.innerHTML = `
-      <div class="module-info-item">
-        <span class="info-label">Title:</span>
-        <span class="info-val">${title}</span>
-      </div>
-      <div class="module-info-item">
-        <span class="info-label">Definition:</span>
-        <span class="info-val">${type}</span>
-      </div>
-      <div class="module-info-item">
-        <span class="info-label">Region:</span>
-        <span class="info-val">${region}</span>
-      </div>
-      <div class="module-info-item">
-        <span class="info-label">Properties:</span>
-        <span class="info-val">${propCount} items</span>
-      </div>
+      <div class="text-on-surface-variant whitespace-nowrap">Project</div>
+      <div class="font-mono-data truncate text-on-surface">${esc(projectId)}</div>
+      <div class="text-on-surface-variant whitespace-nowrap">Title</div>
+      <div class="truncate text-on-surface">${esc(title)}</div>
+      <div class="text-on-surface-variant whitespace-nowrap">Type</div>
+      <div class="truncate text-on-surface">${esc(type)}</div>
+      <div class="text-on-surface-variant whitespace-nowrap">Region</div>
+      <div class="truncate text-on-surface">${esc(region)}</div>
+      <div class="text-on-surface-variant whitespace-nowrap">Properties</div>
+      <div class="truncate text-on-surface">${propCount} items</div>
     `;
   }
 
-  // Render history list (last 10)
+  // Render history list (last 10) — reference .module-list-item
   async function updateHistoryView() {
     const { q4_copy_history = [] } = await chrome.storage.local.get("q4_copy_history");
     historyList.innerHTML = "";
 
     if (q4_copy_history.length === 0) {
-      historyList.innerHTML = `<p class="empty-text">No recent copies in history.</p>`;
+      historyList.innerHTML = `<p class="text-on-surface-variant text-[12px]">No recent copies in history.</p>`;
       return;
     }
 
     q4_copy_history.forEach((item, index) => {
       const el = document.createElement("div");
-      el.className = "list-item";
+      el.className = "module-list-item flex items-center justify-between py-[6px] border-b border-outline-variant group cursor-pointer hover:bg-surface-container-high -mx-container-padding px-container-padding";
+      const subtitle = [item.projectId || "", `${item.propCount} props`, item.copiedAt].filter(Boolean).join(" • ");
       el.innerHTML = `
-        <div class="item-info">
-          <span class="item-title">${item.title}</span>
-          <span class="item-meta">${item.definition} • ${item.propCount} props • ${item.copiedAt}</span>
+        <div class="flex flex-col truncate pr-2">
+          <span class="font-medium font-body-sm text-on-surface truncate">${esc(item.title)}</span>
+          <span class="text-on-surface-variant font-mono-data text-[10px] mt-[1px]">${esc(item.definition)}${subtitle ? " • " + esc(subtitle) : ""}</span>
         </div>
-        <div class="item-actions">
-          <button class="btn-icon" data-history-action="load" data-index="${index}" title="Load to active clipboard">📋</button>
-          <button class="btn-icon" data-history-action="paste" data-index="${index}" title="Direct paste to active tab">📥</button>
-          <button class="btn-icon" data-history-action="delete" data-index="${index}" title="Remove from history">🗑️</button>
+        <div class="flex items-center gap-3 shrink-0">
+          <div class="flex gap-1">
+            <button class="text-primary text-[11px] font-medium hover:underline focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm" data-history-action="load" data-index="${index}" title="Load to active clipboard">Load</button>
+            <button class="text-primary text-[11px] font-medium hover:underline focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm" data-history-action="paste" data-index="${index}" title="Direct paste to active tab">Paste</button>
+            <button class="module-action-icon text-on-surface-variant hover:text-on-surface focus:outline-none rounded p-0.5" data-history-action="delete" data-index="${index}" title="Remove from history"><span class="material-symbols-outlined text-[14px]">close</span></button>
+          </div>
         </div>
       `;
       historyList.appendChild(el);
@@ -208,27 +221,28 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  // Render presets list
+  // Render presets list — reference style
   async function updatePresetsView() {
     const { q4_presets = [] } = await chrome.storage.local.get("q4_presets");
     presetList.innerHTML = "";
 
     if (q4_presets.length === 0) {
-      presetList.innerHTML = `<p class="empty-text">No saved presets yet.</p>`;
+      presetList.innerHTML = `<p class="text-on-surface-variant text-[12px]">No saved presets yet.</p>`;
       return;
     }
 
     q4_presets.forEach((preset, index) => {
       const item = document.createElement("div");
-      item.className = "list-item";
+      item.className = "module-list-item flex items-center justify-between py-[6px] border-b border-outline-variant group cursor-pointer hover:bg-surface-container-high -mx-container-padding px-container-padding";
+      const subtitle = `${esc(preset.data.topLevel?.definition?.text || "Module")} • ${preset.data.propCount || 0} props${preset.data.projectId ? " • " + esc(preset.data.projectId) : ""}`;
       item.innerHTML = `
-        <div class="item-info">
-          <span class="item-title">${preset.name}</span>
-          <span class="item-meta">${preset.data.topLevel?.definition?.text || "Module"} • ${preset.data.propCount || 0} props</span>
+        <div class="flex flex-col truncate pr-2">
+          <span class="font-medium font-body-sm text-on-surface truncate">${esc(preset.name)}</span>
+          <span class="text-on-surface-variant font-mono-data text-[10px] mt-[1px]">${subtitle}</span>
         </div>
-        <div class="item-actions">
-          <button class="btn-icon" data-preset-action="load" data-index="${index}" title="Load to active clipboard">📋</button>
-          <button class="btn-icon" data-preset-action="delete" data-index="${index}" title="Delete preset">🗑️</button>
+        <div class="flex items-center gap-2 shrink-0">
+          <button class="text-primary text-[11px] font-medium hover:underline focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm" data-preset-action="load" data-index="${index}" title="Load to active clipboard">Load</button>
+          <button class="module-action-icon text-on-surface-variant hover:text-on-surface focus:outline-none rounded p-0.5" data-preset-action="delete" data-index="${index}" title="Delete preset"><span class="material-symbols-outlined text-[14px]">close</span></button>
         </div>
       `;
       presetList.appendChild(item);
@@ -257,14 +271,24 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  // Tab switching
+  // Tab switching — Tailwind active: border-primary + text-on-surface
   tabBtns.forEach(btn => {
     btn.addEventListener("click", () => {
-      tabBtns.forEach(b => b.classList.remove("active"));
-      document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
-      btn.classList.add("active");
+      tabBtns.forEach(b => {
+        b.classList.remove("active", "border-primary", "text-on-surface", "border-b-2", "-mb-[1px]");
+        b.classList.add("text-on-surface-variant");
+      });
+      document.querySelectorAll(".tab-pane").forEach(p => {
+        p.classList.remove("active");
+        p.classList.add("hidden");
+      });
+      btn.classList.add("active", "border-primary", "text-on-surface", "border-b-2", "-mb-[1px]");
+      btn.classList.remove("text-on-surface-variant");
       const targetPane = document.getElementById(btn.dataset.tab);
-      if (targetPane) targetPane.classList.add("active");
+      if (targetPane) {
+        targetPane.classList.remove("hidden");
+        targetPane.classList.add("active");
+      }
     });
   });
 

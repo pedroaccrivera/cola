@@ -1,87 +1,104 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Cola</title>
-  <link rel="stylesheet" href="popup.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cola - CMS Module Duplicator</title>
+  <link rel="stylesheet" href="tailwind.css" />
 </head>
-<body>
-  <div class="popup-container">
-    <header class="header">
-      <div class="brand">
-        <span class="brand-icon">📦</span>
-        <div>
-          <h1 class="brand-title">Cola</h1>
-          <span class="brand-subtitle">CMS Module Duplicator</span>
-        </div>
+<body class="bg-surface-container text-on-surface font-body-md">
+  <div id="extension-root">
+    <!-- TopAppBar -->
+    <header class="fixed top-0 w-full h-12 flex justify-between items-center px-container-padding bg-surface-container border-b border-outline-variant z-10 shadow-none">
+      <div class="flex gap-2 items-baseline">
+        <span class="font-headline-sm tracking-tight text-on-surface font-bold">Cola</span>
+        <span class="text-on-surface-variant opacity-80 font-body-sm text-[10px]">CMS Module Duplicator</span>
       </div>
-      <div class="header-actions">
-        <button id="btnThemeToggle" class="btn-theme-toggle" title="Toggle dark/light theme" aria-label="Toggle theme">🌙</button>
-        <span class="version-badge">v0.3</span>
+      <div class="flex items-center gap-2">
+        <button id="btnThemeToggle" aria-label="Toggle theme" class="text-on-surface flex items-center justify-center p-1 rounded hover:bg-surface-container-high focus:ring-2 focus:ring-primary focus:outline-none">
+          <span class="material-symbols-outlined text-[18px] dark:hidden">light_mode</span>
+          <span class="material-symbols-outlined text-[18px] hidden dark:block">dark_mode</span>
+        </button>
+        <button id="btnSettings" aria-label="Settings" class="hidden text-on-surface flex items-center justify-center p-1 rounded hover:bg-surface-container-high focus:ring-2 focus:ring-primary focus:outline-none" disabled tabindex="-1">
+          <span class="material-symbols-outlined text-[18px]">settings</span>
+        </button>
       </div>
     </header>
 
-    <!-- Active Clipboard Card -->
-    <div class="card status-card">
-      <div class="card-header">
-        <div class="card-header-left">
-          <span class="card-title">Active Clipboard</span>
-          <span class="badge" id="clipboardStatus">Empty</span>
+    <!-- Main Scrollable Content -->
+    <main class="flex-1 overflow-y-auto mt-12 mb-10 pb-2 bg-surface-bright dark:bg-surface-container">
+      <!-- Clipboard Section -->
+      <section class="px-container-padding py-3">
+        <div class="flex justify-between items-center mb-2">
+          <span id="clipboardStatusWrap" class="text-primary font-medium text-[12px] flex items-center gap-1 font-body-sm">
+            <span class="material-symbols-outlined text-[14px]">check_circle</span>
+            <span id="clipboardStatus">Empty</span>
+          </span>
+          <button id="btnClearClipboard" aria-label="Clear clipboard" class="text-error text-[11px] font-medium hover:underline focus:ring-2 focus:ring-error focus:outline-none rounded px-1 font-body-sm">Clear</button>
         </div>
-        <button id="btnClearClipboard" class="btn-text-danger" title="Clear active clipboard">🗑️ Clear</button>
-      </div>
-      <div class="card-body" id="clipboardDetails">
-        <p class="empty-text">No module currently copied. Open an edit page in the CMS and click <strong>Copy</strong>.</p>
-      </div>
-    </div>
+        <div id="clipboardDetails" class="grid grid-cols-[minmax(60px,auto)_1fr] gap-x-3 gap-y-1.5 font-body-sm">
+          <!-- injected by popup.js: fallback empty state shown below if no data -->
+          <p class="col-span-2 empty-text text-on-surface-variant text-[12px]">No module copied yet. Open an edit page in the CMS and click Copy.</p>
+        </div>
+      </section>
 
-    <!-- Quick Action Buttons -->
-    <div class="action-grid">
-      <button id="btnCopyActive" class="btn btn-primary">
-        <span>📋</span> Copy from Tab
-      </button>
-      <button id="btnPasteActive" class="btn btn-success">
-        <span>📥</span> Paste to Tab
-      </button>
-    </div>
+      <!-- Actions Section -->
+      <section class="px-container-padding mb-4">
+        <div class="flex rounded-lg overflow-hidden border border-outline-variant w-full shadow-sm">
+          <button id="btnCopyActive" aria-label="Copy module" class="flex-1 bg-surface-container-high text-on-surface h-[36px] flex items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest border-r border-outline-variant focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">content_copy</span> Copy
+          </button>
+          <button id="btnPasteActive" aria-label="Paste module" class="flex-1 bg-primary text-on-primary h-[36px] flex items-center justify-center gap-2 font-medium transition-opacity hover:opacity-90 focus:ring-2 focus:ring-inset focus:ring-inverse-primary focus:outline-none font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">content_paste</span> Paste
+          </button>
+        </div>
+      </section>
 
-    <!-- Tabs Navigation for History and Presets -->
-    <div class="tab-nav">
-      <button class="tab-btn active" data-tab="tab-history">Recent Copies (Last 10)</button>
-      <button class="tab-btn" data-tab="tab-presets">Presets</button>
-    </div>
+      <!-- Notification (hidden by default) -->
+      <div id="notification" class="hidden mx-container-padding mb-3 p-2 bg-surface-container-high text-primary border border-primary rounded-lg text-center font-body-sm font-medium"></div>
 
-    <!-- Tab 1: Recent Copies (Last 10) -->
-    <div class="tab-pane active" id="tab-history">
-      <div class="section-sub-header">
-        <span class="section-subtitle">Saved History</span>
-        <button id="btnClearHistory" class="btn-text-danger" title="Clear all history">Clear All</button>
+      <!-- Tabs Section -->
+      <section class="px-container-padding mb-2">
+        <div class="flex border-b border-outline-variant">
+          <button class="tab-btn active px-3 py-1.5 font-body-sm font-medium text-on-surface border-b-2 border-primary -mb-[1px] focus:outline-none" data-tab="tab-history" aria-label="Recent tab">Recent</button>
+          <button class="tab-btn px-3 py-1.5 font-body-sm text-on-surface-variant hover:text-on-surface transition-colors focus:outline-none" data-tab="tab-presets" aria-label="Presets tab">Presets</button>
+        </div>
+      </section>
+
+      <!-- Tab Pane: Recent -->
+      <section class="tab-pane active px-container-padding" id="tab-history">
+        <div class="flex justify-between items-center mb-1">
+          <span class="font-body-sm text-on-surface-variant">Saved History</span>
+          <button id="btnClearHistory" class="text-error text-[11px] font-medium hover:underline focus:ring-2 focus:ring-error focus:outline-none rounded px-1 font-body-sm">Clear All</button>
+        </div>
+        <div class="flex flex-col" id="historyList">
+          <!-- dynamic .module-list-item -->
+        </div>
+      </section>
+
+      <!-- Tab Pane: Presets -->
+      <section class="tab-pane px-container-padding hidden" id="tab-presets">
+        <div class="flex flex-col">
+          <div id="presetList" class="flex flex-col">
+            <!-- dynamic .module-list-item -->
+          </div>
+          <div class="mt-3 flex border border-outline-variant rounded-lg overflow-hidden h-[30px] focus-within:ring-1 focus-within:ring-primary focus-within:border-primary">
+            <input id="presetNameInput" aria-label="Save as preset input" class="flex-1 border-none focus:ring-0 font-body-sm px-2 py-0 placeholder:text-on-surface-variant outline-none bg-surface-container text-on-surface" placeholder="Save as preset..." type="text" />
+            <button id="btnSavePreset" aria-label="Save preset" class="bg-surface-container-high text-on-surface px-3 font-medium text-[11px] border-l border-outline-variant hover:bg-surface-container-highest transition-colors focus:outline-none font-body-sm">Save</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="fixed bottom-0 w-full p-[8px] px-container-padding bg-surface-container border-t border-outline-variant flex justify-between items-center z-10">
+      <span class="font-label-caps text-on-surface-variant">v0.4.0</span>
+      <div class="flex gap-4">
+        <button id="btnExportJson" aria-label="Export JSON" class="text-primary text-[11px] font-medium hover:underline opacity-80 hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Export JSON</button>
+        <button id="btnImportJsonTrigger" aria-label="Import JSON" class="text-primary text-[11px] font-medium hover:underline opacity-80 hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Import JSON</button>
+        <input type="file" id="importJsonFileInput" accept=".json" style="display: none;" />
       </div>
-      <div class="list-container" id="historyList">
-        <!-- Dynamic History Items -->
-      </div>
-    </div>
-
-    <!-- Tab 2: Saved Presets -->
-    <div class="tab-pane" id="tab-presets">
-      <div class="preset-save-bar">
-        <input type="text" id="presetNameInput" placeholder="Preset name (e.g. News 3-col)" class="input-text">
-        <button id="btnSavePreset" class="btn btn-secondary" title="Save clipboard module as preset">Save</button>
-      </div>
-      <div class="list-container" id="presetList">
-        <!-- Dynamic Presets -->
-      </div>
-    </div>
-
-    <!-- Export / Import Section -->
-    <div class="footer-actions">
-      <button id="btnExportJson" class="btn-link" title="Export current module to JSON">💾 Export JSON</button>
-      <button id="btnImportJsonTrigger" class="btn-link" title="Import module from JSON">📁 Import JSON</button>
-      <input type="file" id="importJsonFileInput" accept=".json" style="display: none;">
-    </div>
-
-    <div id="notification" class="notification"></div>
+    </footer>
   </div>
 
   <script src="popup.js"></script>
