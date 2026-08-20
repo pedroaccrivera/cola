@@ -114,11 +114,19 @@ const Q4Cloner = {
     this.openAllAccordions();
 
     const root = this.getEditContainer();
+    // Extract projectId from hostname: e.g. novagold2026corp.s4.q4web.com -> novagold2026corp
+    let projectId = '';
+    try {
+      const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+      const m = hostname.match(/^([^.]+)\.s4\.q4web\.com$/i);
+      projectId = m ? m[1] : (hostname ? hostname.split('.')[0] : '');
+    } catch (_) {}
     const data = {
       version: '0.3',
       extractedAt: new Date().toISOString(),
       url: typeof window !== 'undefined' ? window.location.href : '',
-      topLevel: {},
+      projectId,
+      topLevel: { projectId },
       grid: {},
       properties: {}
     };
@@ -455,7 +463,10 @@ const Q4Cloner = {
     const toolbar = document.createElement('div');
     toolbar.className = 'q4-cloner-toolbar';
     const savedTheme = await this.getStorage('q4_theme');
-    if (savedTheme === 'dark') toolbar.setAttribute('data-theme', 'dark');
+    if (savedTheme === 'dark') {
+      toolbar.setAttribute('data-theme', 'dark');
+      toolbar.classList.add('dark');
+    }
     toolbar.innerHTML = 
       '<button type="button" class="q4-cloner-btn q4-cloner-btn-copy" id="q4ClonerBtnCopy" title="Copy all module settings">' +
         '📋 Copy Module' +
