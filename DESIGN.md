@@ -706,6 +706,7 @@ themeToggle.addEventListener('click', () => {
 | v0.3.1 | — | DESIGN.md created with full token mapping |
 | v0.3.2 | — | CSS refactoring to use design tokens |
 | v0.4.0 | 2026-08-20 | Tailwind bundled overhaul: reference layout, html.dark toggle, Material Symbols, projectId extraction (s4.q4web.com), hidden Settings |
+| v0.5.0 | 2026-08-20 | Fix embed (CodeMirror) & WYSIWYG (TinyMCE) via MAIN world bridge (isolated ↔ page) |
 
 ---
 

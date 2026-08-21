@@ -1,6 +1,7 @@
 /**
  * Cola - CMS Module Duplicator
- * Content Script (v0.3)
+ * Content Script (v0.5.0)
+ * - Adds support for Embed HTML (CodeMirror) and WYSIWYG (TinyMCE) content editors
  */
 
 const Q4Cloner = {
@@ -57,18 +58,22 @@ const Q4Cloner = {
   async saveToHistory(moduleData) {
     const history = (await this.getStorage('q4_copy_history')) || [];
     const title = moduleData.topLevel?.title || moduleData.topLevel?.definition?.text || 'Module';
+    const contentType = moduleData.contentEditor?.type || null;
+    const contentLen = moduleData.contentEditor ? (moduleData.contentEditor.html || moduleData.contentEditor.raw || '').length : 0;
     const newItem = {
       id: Date.now().toString(),
       title,
       definition: moduleData.topLevel?.definition?.text || 'Unknown',
       region: moduleData.topLevel?.region?.text || 'ContentPane',
       propCount: moduleData.propCount || Object.keys(moduleData.properties || {}).length,
+      contentType,
+      contentLen,
       copiedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       data: moduleData
     };
 
-    // Filter out immediate identical duplicate if same title & def, then prepend
-    const filtered = history.filter(h => h.title !== newItem.title || h.definition !== newItem.definition);
+    // Filter out immediate identical duplicate if same title & def & contentType, then prepend
+    const filtered = history.filter(h => h.title !== newItem.title || h.definition !== newItem.definition || h.contentType !== newItem.contentType);
     const updated = [newItem, ...filtered].slice(0, 10);
     await this.setStorage('q4_copy_history', updated);
   },
@@ -108,8 +113,66 @@ const Q4Cloner = {
     }
   },
 
+  // --- MAIN world bridge (v0.5.0) ---
+  _ensureMainBridge() {
+    if (this._mainBridgeReady) return;
+    this._mainBridgeReady = true;
+    try {
+      const src = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL) ? chrome.runtime.getURL('scripts/content-main.js') : null;
+      if (src) {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = () => s.remove();
+        (document.head || document.documentElement).appendChild(s);
+      }
+    } catch (_) {}
+  },
+
+  _callMain(action, payload) {
+    this._ensureMainBridge();
+    const id = Math.random().toString(36).slice(2);
+    const reqType = action === 'extract' ? 'q4cloner:extract:request' : 'q4cloner:inject:request';
+    const resType = action === 'extract' ? 'q4cloner:extract:response' : 'q4cloner:inject:response';
+    return new Promise((resolve) => {
+      let done = false;
+      const handler = (e) => {
+        if (!e.data || e.data.type !== resType || e.data.id !== id) return;
+        done = true;
+        window.removeEventListener('message', handler);
+        clearTimeout(timer);
+        resolve(e.data.result || e.data.ce ? e.data.result : null);
+      };
+      window.addEventListener('message', handler);
+      const timer = setTimeout(() => {
+        if (!done) {
+          window.removeEventListener('message', handler);
+          resolve(null);
+        }
+      }, 800);
+      try {
+        window.postMessage({ type: reqType, id, ce: payload }, '*');
+      } catch (_) {
+        clearTimeout(timer);
+        window.removeEventListener('message', handler);
+        resolve(null);
+      }
+      // Fallback: also try direct MAIN var if injected synchronously (file://)
+      setTimeout(() => {
+        try {
+          if (!done && window.__Q4ClonerMain) {
+            let r = null;
+            if (action === 'extract') r = window.__Q4ClonerMain.extractContentEditor();
+            else r = window.__Q4ClonerMain.injectContentEditor(payload);
+            // Don't resolve here directly; let message path win. This is just warm-up.
+          }
+        } catch (_) {}
+      }, 50);
+    });
+  },
+
   // Extract all configuration data from the current page
-  extractData() {
+  async extractData() {
+    this._ensureMainBridge();
     // Expand all accordions so all fields are available
     this.openAllAccordions();
 
@@ -122,13 +185,14 @@ const Q4Cloner = {
       projectId = m ? m[1] : (hostname ? hostname.split('.')[0] : '');
     } catch (_) {}
     const data = {
-      version: '0.3',
+      version: '0.5.0',
       extractedAt: new Date().toISOString(),
       url: typeof window !== 'undefined' ? window.location.href : '',
       projectId,
       topLevel: { projectId },
       grid: {},
-      properties: {}
+      properties: {},
+      contentEditor: null
     };
 
     // 1. Top Level Fields
@@ -227,11 +291,68 @@ const Q4Cloner = {
     });
 
     data.propCount = propCount;
+
+    // 4. Content Editors — Embed HTML (CodeMirror) and WYSIWYG (TinyMCE) — v0.5.0
+    // Bridge: MAIN world has CodeMirror/tinymce; isolated fallback for file:// tests
+    try {
+      const mainCe = await this._callMain('extract', null);
+      if (mainCe && mainCe.type) {
+        data.contentEditor = mainCe;
+      } else {
+        // Fallback isolated (file://, tests, or bridge timeout)
+        const cmTextarea = root.querySelector('textarea[id*="_q4Editor_txtBlankText"]')
+          || document.querySelector('textarea[id*="_q4Editor_txtBlankText"]');
+        if (cmTextarea) {
+          let raw = '';
+          const cmWrapper = cmTextarea.closest('.q4editor')?.querySelector('.CodeMirror')
+            || root.querySelector('.q4editor .CodeMirror')
+            || root.querySelector('.CodeMirror')
+            || document.querySelector('.CodeMirror');
+          const cmInstance = (cmWrapper && cmWrapper.CodeMirror) || cmTextarea.CodeMirror || null;
+          if (cmInstance && typeof cmInstance.getValue === 'function') {
+            raw = cmInstance.getValue();
+          } else {
+            raw = cmTextarea.value || '';
+            if (!raw) {
+              const codeLines = root.querySelectorAll('.CodeMirror-line');
+              if (codeLines.length) raw = Array.from(codeLines).map(el => el.textContent).join('\n').replace(/\u200B/g, '');
+            }
+          }
+          if (raw || cmTextarea.value) data.contentEditor = { type: 'embed', raw, html: raw };
+        } else {
+          const wysiwygTextarea = root.querySelector('textarea.wysiwyg-textarea, textarea[id*="_q4Wysiwyg_txtWysiwyg"]')
+            || document.querySelector('textarea.wysiwyg-textarea, textarea[id*="_q4Wysiwyg_txtWysiwyg"]');
+          if (wysiwygTextarea) {
+            let html = '';
+            try {
+              const tmce = (typeof window !== 'undefined' && window.tinymce) ? window.tinymce : null;
+              if (tmce) {
+                const editor = tmce.get(wysiwygTextarea.id) || tmce.activeEditor || null;
+                if (editor && typeof editor.getContent === 'function') {
+                  if (editor.id === wysiwygTextarea.id) html = editor.getContent();
+                  else {
+                    const exact = tmce.get(wysiwygTextarea.id);
+                    html = exact ? exact.getContent() : editor.getContent();
+                  }
+                }
+              }
+            } catch (_) {}
+            if (!html) {
+              const ifr = document.getElementById(wysiwygTextarea.id + '_ifr');
+              if (ifr && ifr.contentDocument && ifr.contentDocument.body) html = ifr.contentDocument.body.innerHTML || '';
+            }
+            if (!html) html = wysiwygTextarea.value || '';
+            if (html) data.contentEditor = { type: 'wysiwyg', raw: html, html };
+          }
+        }
+      }
+    } catch (_) {}
+
     return data;
   },
 
   // Apply stored configuration data to the current page
-  injectData(data) {
+  async injectData(data) {
     if (!data) {
       this.showToast('No configuration data found to paste.', 'warn');
       return { success: false, error: 'No data' };
@@ -239,6 +360,7 @@ const Q4Cloner = {
 
     // Expand all closed accordions before injecting
     this.openAllAccordions();
+    this._ensureMainBridge();
 
     const root = this.getEditContainer();
     let appliedCount = 0;
@@ -446,9 +568,111 @@ const Q4Cloner = {
       });
     }
 
+    // 4. Content Editors — Embed HTML (CodeMirror) and WYSIWYG (TinyMCE) — v0.5.0 (MAIN bridge)
+    if (data.contentEditor) {
+      const ce = data.contentEditor;
+      // Try MAIN first
+      const mainRes = await this._callMain('inject', ce);
+      if (mainRes && mainRes.ok) {
+        appliedCount++;
+        // Highlight destination element (best effort in isolated)
+        try {
+          const ta = ce.type === 'embed'
+            ? (root.querySelector('textarea[id*="_q4Editor_txtBlankText"]') || document.querySelector('textarea[id*="_q4Editor_txtBlankText"]'))
+            : (root.querySelector('textarea.wysiwyg-textarea, textarea[id*="_q4Wysiwyg_txtWysiwyg"]') || document.querySelector('textarea.wysiwyg-textarea, textarea[id*="_q4Wysiwyg_txtWysiwyg"]'));
+          if (ta) {
+            const cmW = ce.type === 'embed' ? (ta.closest('.q4editor')?.querySelector('.CodeMirror') || document.querySelector('.CodeMirror')) : null;
+            markElement(cmW || ta);
+            this.triggerChange(ta);
+          }
+        } catch (_) {}
+      } else {
+        // Fallback isolated (tests, file://, or bridge timeout but MAIN not available)
+        // Check if MAIN was expected but failed — if mainRes null and MAIN should exist, try fallback but also warn
+        const isBridgeTimeout = mainRes === null;
+        if (ce.type === 'embed') {
+          const cmTextarea = root.querySelector('textarea[id*="_q4Editor_txtBlankText"]') || document.querySelector('textarea[id*="_q4Editor_txtBlankText"]');
+          if (cmTextarea) {
+            const cmWrapper = cmTextarea.closest('.q4editor')?.querySelector('.CodeMirror')
+              || root.querySelector('.q4editor .CodeMirror')
+              || root.querySelector('.CodeMirror')
+              || document.querySelector('.CodeMirror');
+            const cmInstance = (cmWrapper && cmWrapper.CodeMirror) || cmTextarea.CodeMirror || (document.querySelector('.CodeMirror')?.CodeMirror) || null;
+            const payload = ce.raw ?? ce.html ?? '';
+            let injected = false;
+            if (!isBridgeTimeout && cmInstance && typeof cmInstance.setValue === 'function') {
+              try {
+                cmInstance.setValue(payload);
+                if (typeof cmInstance.save === 'function') cmInstance.save();
+                markElement(cmWrapper || cmTextarea);
+                injected = true;
+                appliedCount++;
+              } catch (_) {}
+            }
+            if (!injected) {
+              cmTextarea.value = payload;
+              this.triggerChange(cmTextarea);
+              markElement(cmTextarea);
+              appliedCount++;
+            } else {
+              this.triggerChange(cmTextarea);
+            }
+          } else {
+            const hasWysiwyg = !!(root.querySelector('textarea.wysiwyg-textarea, textarea[id*="_q4Wysiwyg_txtWysiwyg"]') || document.querySelector('textarea.wysiwyg-textarea, textarea[id*="_q4Wysiwyg_txtWysiwyg"]'));
+            if (hasWysiwyg) missedProps.push('[HTML] content skipped — destination is WYSIWYG');
+            else missedProps.push('[HTML Content]');
+          }
+        } else if (ce.type === 'wysiwyg') {
+          const wysiwygTextarea = root.querySelector('textarea.wysiwyg-textarea, textarea[id*="_q4Wysiwyg_txtWysiwyg"]') || document.querySelector('textarea.wysiwyg-textarea, textarea[id*="_q4Wysiwyg_txtWysiwyg"]');
+          if (wysiwygTextarea) {
+            const payload = ce.html ?? ce.raw ?? '';
+            let injected = false;
+            if (!isBridgeTimeout) {
+              try {
+                const tmce = (typeof window !== 'undefined' && window.tinymce) ? window.tinymce : null;
+                if (tmce) {
+                  const editor = tmce.get(wysiwygTextarea.id);
+                  if (editor && typeof editor.setContent === 'function') {
+                    editor.setContent(payload);
+                    if (typeof editor.save === 'function') editor.save();
+                    markElement(editor.getContainer ? editor.getContainer() : wysiwygTextarea);
+                    injected = true;
+                    appliedCount++;
+                  } else if (tmce.activeEditor && typeof tmce.activeEditor.setContent === 'function') {
+                    tmce.activeEditor.setContent(payload);
+                    if (typeof tmce.activeEditor.save === 'function') tmce.activeEditor.save();
+                    markElement(wysiwygTextarea);
+                    injected = true;
+                    appliedCount++;
+                  }
+                }
+              } catch (_) {}
+            }
+            if (!injected) {
+              const ifr = document.getElementById(wysiwygTextarea.id + '_ifr');
+              if (ifr && ifr.contentDocument && ifr.contentDocument.body) {
+                try { ifr.contentDocument.body.innerHTML = payload; } catch (_) {}
+              }
+              wysiwygTextarea.value = payload;
+              this.triggerChange(wysiwygTextarea);
+              markElement(wysiwygTextarea);
+              appliedCount++;
+            } else {
+              this.triggerChange(wysiwygTextarea);
+            }
+          } else {
+            const hasEmbed = !!(root.querySelector('textarea[id*="_q4Editor_txtBlankText"]') || document.querySelector('textarea[id*="_q4Editor_txtBlankText"]'));
+            if (hasEmbed) missedProps.push('[WYSIWYG] content skipped — destination is HTML');
+            else missedProps.push('[WYSIWYG Content]');
+          }
+        }
+      }
+    }
+
     const summaryMsg = appliedCount + ' fields pasted successfully!' + 
       (missedProps.length > 0 ? ' (' + missedProps.length + ' not present in this module)' : '');
-    this.showToast(summaryMsg, 'success');
+    // Use warn toast when there were skips/mismatches
+    this.showToast(summaryMsg, missedProps.length > 0 ? 'warn' : 'success');
 
     return { success: true, appliedCount, missedProps };
   },
@@ -497,12 +721,13 @@ const Q4Cloner = {
 
     btnCopy.addEventListener('click', async (e) => {
       e.preventDefault();
-      const extracted = this.extractData();
+      const extracted = await this.extractData();
       await this.setStorage('q4_copied_module', extracted);
       await this.saveToHistory(extracted);
       const modName = extracted.topLevel?.title || extracted.topLevel?.definition?.text || 'Module';
-      badge.textContent = 'Copied: "' + modName + '" (' + extracted.propCount + ' props)';
-      this.showToast('Module "' + modName + '" copied! (' + extracted.propCount + ' properties)', 'success');
+      const ceTag = extracted.contentEditor ? ` + ${extracted.contentEditor.type} ${((extracted.contentEditor.html||extracted.contentEditor.raw||'').length)} chars` : '';
+      badge.textContent = 'Copied: "' + modName + '" (' + extracted.propCount + ' props' + ceTag + ')';
+      this.showToast('Module "' + modName + '" copied! (' + extracted.propCount + ' properties' + ceTag + ')', 'success');
     });
 
     btnPaste.addEventListener('click', async (e) => {
@@ -512,7 +737,7 @@ const Q4Cloner = {
         this.showToast('No module previously copied. Copy a module first!', 'warn');
         return;
       }
-      this.injectData(savedMod);
+      await this.injectData(savedMod);
     });
   }
 };
@@ -543,17 +768,26 @@ if (typeof document !== 'undefined') {
 if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
   chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === 'EXTRACT_MODULE') {
-      const data = Q4Cloner.extractData();
-      Q4Cloner.saveToHistory(data).then(() => {
+      (async () => {
+        const data = await Q4Cloner.extractData();
+        await Q4Cloner.saveToHistory(data);
         sendResponse({ success: true, data });
-      });
+      })();
       return true; // async
     } else if (request.action === 'INJECT_MODULE') {
-      const result = Q4Cloner.injectData(request.data);
-      sendResponse(result);
+      (async () => {
+        const result = await Q4Cloner.injectData(request.data);
+        sendResponse(result);
+      })();
+      return true;
     } else if (request.action === 'PING') {
       sendResponse({ success: true, isEditPage: !!document.querySelector('div[id*="_divEdit"]') });
     }
     return true;
   });
+}
+
+// Auto-inject MAIN bridge early (for file:// and to warm up)
+if (typeof document !== 'undefined') {
+  try { Q4Cloner._ensureMainBridge(); } catch (_) {}
 }

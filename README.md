@@ -1,4 +1,4 @@
-# Cola - CMS Module Duplicator (v0.4.0)
+# Cola - CMS Module Duplicator (v0.5.0)
 
 **Cola** is a lightweight Google Chrome Extension (Manifest V3) built to clone and duplicate full module configurations in the Q4 CMS (Evergreen and Legacy) across pages, sections, and client projects with a single click.
 
