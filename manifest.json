@@ -47,7 +47,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["scripts/content-main.js"],
+      "resources": ["scripts/content-main.js", "fonts/*"],
       "matches": ["https://*.q4web.com/*", "https://*.q4inc.com/*", "http://*/*", "file:///*"]
     }
   ]
