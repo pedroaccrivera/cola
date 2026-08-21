@@ -717,7 +717,7 @@ const Q4Cloner = {
       '</button>' +
       '<span class="q4-cloner-badge" id="q4ClonerStatusBadge">Cola</span>';
 
-    // Toggle arrow (right when closed, rotates left when open)
+    // Toggle arrow (right when closed, rotates left when open) — inline SVG (icons/chevron_right.svg) to avoid font loading in content script
     const toggle = document.createElement('button');
     toggle.type = 'button';
     toggle.className = 'q4-cloner-fab-toggle';
@@ -725,7 +725,7 @@ const Q4Cloner = {
     toggle.setAttribute('aria-label', 'Toggle toolbar');
     toggle.setAttribute('aria-expanded', 'false');
     toggle.title = 'Toggle toolbar';
-    toggle.innerHTML = '<span class="material-symbols-outlined q4-cloner-fab-arrow">chevron_right</span>';
+    toggle.innerHTML = '<svg class="q4-cloner-fab-arrow" xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 0 24 24" width="20" fill="currentColor" aria-hidden="true"><path d="M0 0h24v24H0z" fill="none"/><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>';
 
     // Assemble: [icon] + [panel] + [arrow] — panel hidden initially
     wrapper.appendChild(iconEl);

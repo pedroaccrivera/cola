@@ -351,13 +351,15 @@
   transform: translateY(0);
 }
 
-.q4-cloner-fab-toggle .material-symbols-outlined {
-  font-size: 20px;
-  line-height: 1;
+.q4-cloner-fab-toggle .q4-cloner-fab-arrow {
+  width: 20px;
+  height: 20px;
+  display: block;
+  fill: currentColor;
   transition: transform 0.15s ease-in-out;
 }
 
-.q4-cloner-fab-wrapper.is-open .q4-cloner-fab-toggle .material-symbols-outlined {
+.q4-cloner-fab-wrapper.is-open .q4-cloner-fab-toggle .q4-cloner-fab-arrow {
   transform: rotate(180deg);
 }
 
