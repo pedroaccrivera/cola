@@ -677,21 +677,38 @@ const Q4Cloner = {
     return { success: true, appliedCount, missedProps };
   },
 
-  // Injects quick action buttons into CMS
+  // Injects collapsible FAB [icon] + [panel] + [arrow] into CMS
   async injectToolbar() {
-    if (document.querySelector('.q4-cloner-toolbar')) return;
+    if (document.querySelector('.q4-cloner-fab-wrapper')) return;
+    // Clean up legacy toolbar from <0.5.1 (flat toolbar without wrapper)
+    const legacy = document.querySelector('.q4-cloner-toolbar:not(.q4-cloner-panel)');
+    if (legacy) legacy.remove();
 
-    const root = this.getEditContainer();
-    if (!root) return;
-
-    const toolbar = document.createElement('div');
-    toolbar.className = 'q4-cloner-toolbar';
     const savedTheme = await this.getStorage('q4_theme');
-    if (savedTheme === 'dark') {
-      toolbar.setAttribute('data-theme', 'dark');
-      toolbar.classList.add('dark');
+    const isDark = savedTheme === 'dark';
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'q4-cloner-fab-wrapper';
+    if (isDark) {
+      wrapper.setAttribute('data-theme', 'dark');
+      wrapper.classList.add('dark');
     }
-    toolbar.innerHTML = 
+
+    // Icon (inline SVG from icons/icon.svg) — static, not a button
+    const iconEl = document.createElement('div');
+    iconEl.className = 'q4-cloner-fab-icon';
+    iconEl.setAttribute('aria-hidden', 'true');
+    iconEl.innerHTML = '<svg width="28" height="28" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg"><rect width="128" height="128" fill="#211E26"/><rect opacity="0.7" x="47" y="32" width="60" height="80" fill="#CFBCFF"/><rect opacity="0.5" x="22" y="16" width="60" height="80" fill="#CFBCFF"/><rect x="47" y="32" width="35" height="64" fill="#D5C86E"/></svg>';
+
+    // Panel reuses .q4-cloner-toolbar styles (preserves radius/badge joining)
+    const panel = document.createElement('div');
+    panel.className = 'q4-cloner-panel q4-cloner-toolbar';
+    panel.hidden = true;
+    if (isDark) {
+      panel.setAttribute('data-theme', 'dark');
+      panel.classList.add('dark');
+    }
+    panel.innerHTML =
       '<button type="button" class="q4-cloner-btn q4-cloner-btn-copy" id="q4ClonerBtnCopy" title="Copy all module settings">' +
         '📋 Copy Module' +
       '</button>' +
@@ -700,17 +717,63 @@ const Q4Cloner = {
       '</button>' +
       '<span class="q4-cloner-badge" id="q4ClonerStatusBadge">Cola</span>';
 
-    // Insert at beginning of edit container
-    if (root.firstChild) {
-      root.insertBefore(toolbar, root.firstChild);
-    } else {
-      root.appendChild(toolbar);
-    }
+    // Toggle arrow (right when closed, rotates left when open) — inline SVG (icons/chevron_right.svg) to avoid font loading in content script
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'q4-cloner-fab-toggle';
+    toggle.id = 'q4ClonerFabToggle';
+    toggle.setAttribute('aria-label', 'Toggle toolbar');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.title = 'Toggle toolbar';
+    toggle.innerHTML = '<svg class="q4-cloner-fab-arrow" xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 0 24 24" width="20" fill="currentColor" aria-hidden="true"><path d="M0 0h24v24H0z" fill="none"/><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>';
 
-    // Attach button events
-    const btnCopy = toolbar.querySelector('#q4ClonerBtnCopy');
-    const btnPaste = toolbar.querySelector('#q4ClonerBtnPaste');
-    const badge = toolbar.querySelector('#q4ClonerStatusBadge');
+    // Assemble: [icon] + [panel] + [arrow] — panel hidden initially
+    wrapper.appendChild(iconEl);
+    wrapper.appendChild(panel);
+    wrapper.appendChild(toggle);
+    document.body.appendChild(wrapper);
+
+    const btnCopy = panel.querySelector('#q4ClonerBtnCopy');
+    const btnPaste = panel.querySelector('#q4ClonerBtnPaste');
+    const badge = panel.querySelector('#q4ClonerStatusBadge');
+
+    // Collapsible state — always starts closed
+    let isExpanded = false;
+    const arrow = toggle.querySelector('.q4-cloner-fab-arrow');
+
+    const onDocClick = (e) => {
+      if (!wrapper.contains(e.target)) closePanel();
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && isExpanded) closePanel();
+    };
+    const openPanel = () => {
+      isExpanded = true;
+      panel.hidden = false;
+      wrapper.classList.add('is-open');
+      toggle.setAttribute('aria-expanded', 'true');
+      // arrow rotates via CSS (chevron_right -> left)
+      document.addEventListener('click', onDocClick);
+      document.addEventListener('keydown', onKeyDown);
+    };
+    const closePanel = () => {
+      isExpanded = false;
+      panel.hidden = true;
+      wrapper.classList.remove('is-open');
+      toggle.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('click', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+
+    toggle.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (isExpanded) closePanel();
+      else openPanel();
+    });
+    // Prevent panel clicks from bubbling to document and closing immediately
+    panel.addEventListener('click', (e) => e.stopPropagation());
+    iconEl.addEventListener('click', (e) => e.stopPropagation());
 
     // Update badge with currently copied info
     const saved = await this.getStorage('q4_copied_module');
@@ -721,6 +784,7 @@ const Q4Cloner = {
 
     btnCopy.addEventListener('click', async (e) => {
       e.preventDefault();
+      e.stopPropagation();
       const extracted = await this.extractData();
       await this.setStorage('q4_copied_module', extracted);
       await this.saveToHistory(extracted);
@@ -732,6 +796,7 @@ const Q4Cloner = {
 
     btnPaste.addEventListener('click', async (e) => {
       e.preventDefault();
+      e.stopPropagation();
       const savedMod = await this.getStorage('q4_copied_module');
       if (!savedMod) {
         this.showToast('No module previously copied. Copy a module first!', 'warn');
@@ -757,7 +822,7 @@ if (typeof document !== 'undefined') {
 
   // Fallback observer for dynamic DOM loads
   const observer = new MutationObserver(() => {
-    if (!document.querySelector('.q4-cloner-toolbar') && document.querySelector('div[id*="_divEdit"]')) {
+    if (!document.querySelector('.q4-cloner-fab-wrapper') && document.querySelector('div[id*="_divEdit"]')) {
       Q4Cloner.injectToolbar();
     }
   });

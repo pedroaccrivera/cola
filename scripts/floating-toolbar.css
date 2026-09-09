@@ -236,8 +236,131 @@
 }
 
 /* =================================================
-   TOASTS (bottom-right) - inverse surface theme
-   ================================================= */
+    FAB WRAPPER — collapsible [icon] + [panel] + [arrow]
+    Preserves toolbar radius/elevation/colors
+    ================================================= */
+
+.q4-cloner-fab-wrapper {
+  position: fixed;
+  bottom: 1em;
+  left: 1em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  z-index: 9999;
+  font-family: var(--font-family-body);
+  font-size: var(--font-size-body-sm);
+}
+
+.q4-cloner-fab-wrapper[data-theme="dark"],
+.q4-cloner-fab-wrapper.dark {
+  color-scheme: dark;
+  --color-surface-container-lowest: #0b0a0d;
+  --color-surface-container-low: #1d1b20;
+  --color-surface-container: #211f26;
+  --color-surface-container-high: #2b2930;
+  --color-surface-container-highest: #36343b;
+  --color-on-surface: #e6e0e9;
+  --color-on-surface-variant: #cac4d0;
+  --color-inverse-surface: #e6e1e7;
+  --color-inverse-on-surface: #323034;
+  --color-outline: #938f99;
+  --color-outline-variant: #49454f;
+  --color-primary: #cfbcff;
+  --color-on-primary: #381e72;
+  --color-primary-container: #4f378a;
+  --color-on-primary-container: #e9ddff;
+  --color-error: #ffb4ab;
+  --color-on-error: #690005;
+  --color-error-container: #93000a;
+  --color-on-error-container: #ffdad6;
+  --color-background: #141317;
+  --color-on-background: #e6e1e7;
+  --success: #81c784;
+  --success-container: #1b5e20;
+  --on-success: #003300;
+  --on-success-container: #c8e6c9;
+  --warning: #efc34a;
+  --warning-container: #5c5300;
+  --on-warning: #201c00;
+  --on-warning-container: #f2e487;
+  --elevation-2: 0 2px 4px rgba(0, 0, 0, 0.15);
+}
+
+.q4-cloner-fab-icon {
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-surface-container-lowest);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-default);
+  box-shadow: var(--elevation-2);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.q4-cloner-fab-icon svg {
+  width: 28px;
+  height: 28px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.q4-cloner-fab-toggle {
+  width: 32px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-default);
+  box-shadow: var(--elevation-2);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease-in-out;
+  user-select: none;
+}
+
+.q4-cloner-fab-toggle:hover {
+  background: var(--color-surface-container-high);
+}
+
+.q4-cloner-fab-toggle:active {
+  transform: translateY(0);
+}
+
+.q4-cloner-fab-toggle .q4-cloner-fab-arrow {
+  width: 20px;
+  height: 20px;
+  display: block;
+  fill: currentColor;
+  transition: transform 0.15s ease-in-out;
+}
+
+.q4-cloner-fab-wrapper.is-open .q4-cloner-fab-toggle .q4-cloner-fab-arrow {
+  transform: rotate(180deg);
+}
+
+/* Panel reuses toolbar tokens but is static inside wrapper */
+.q4-cloner-panel.q4-cloner-toolbar {
+  position: static;
+  bottom: auto;
+  left: auto;
+  z-index: auto;
+  /* keep all toolbar visuals: background, border, radius, shadow, padding */
+}
+
+.q4-cloner-panel[hidden] {
+  display: none !important;
+}
+
+/* =================================================
+    TOASTS (bottom-right) - inverse surface theme
+    ================================================= */
 
 .q4-cloner-toast {
   position: fixed;
