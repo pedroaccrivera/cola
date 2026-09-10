@@ -796,9 +796,28 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  // ---- Page properties (v0.7.0, read-only copy) ----
+  // ---- Page (v0.7.1: props paste; modules land in 0.7.5) ----
   const pageSummary = document.getElementById("pageSummary");
+  const pagePasteReport = document.getElementById("pagePasteReport");
   const btnPageCopy = document.getElementById("btnPageCopy");
+  const btnPagePaste = document.getElementById("btnPagePaste");
+  const pageOptProps = document.getElementById("pageOptProps");
+  const pageOptModules = document.getElementById("pageOptModules");
+
+  async function getPageSelection() {
+    const { q4_page_selection } = await chrome.storage.local.get("q4_page_selection");
+    if (q4_page_selection && typeof q4_page_selection === "object") {
+      return { props: q4_page_selection.props !== false, modules: q4_page_selection.modules !== false };
+    }
+    return { props: true, modules: true };
+  }
+
+  async function renderPageSelection() {
+    if (!pageOptProps || !pageOptModules) return;
+    const sel = await getPageSelection();
+    pageOptProps.checked = sel.props;
+    pageOptModules.checked = sel.modules;
+  }
 
   async function updatePageView() {
     if (!pageSummary) return;
@@ -812,6 +831,41 @@ document.addEventListener("DOMContentLoaded", async () => {
     const when = q4_page_snapshot.extractedAt ? new Date(q4_page_snapshot.extractedAt).toLocaleString() : "";
     const proj = q4_page_snapshot.projectId ? ` • ${q4_page_snapshot.projectId}` : "";
     pageSummary.textContent = `Snapshot (${n} properties${skipped ? `, ${skipped} skipped` : ""}${proj}) • ${when}`;
+  }
+
+  function renderPagePasteReport(res) {
+    if (!pagePasteReport) return;
+    if (!res) {
+      pagePasteReport.textContent = "No page paste yet.";
+      return;
+    }
+    const missed = (res.missedProps || []).filter(m => !(m.panel === "modules" && /0\.7\.5/.test(m.reason || "")));
+    const modsPending = res.modulesPending ? " • Modules paste lands in 0.7.5" : "";
+    if (!missed.length) {
+      pagePasteReport.innerHTML = `<span class="text-on-surface">✓ ${res.appliedCount || 0} applied, 0 skipped.${esc(modsPending)}</span>`;
+      return;
+    }
+    let html = `<div class="mb-1 text-on-surface font-medium">${res.appliedCount || 0} applied • ${missed.length} skipped${esc(modsPending)}</div>`;
+    missed.forEach(m => {
+      html += `<div class="py-[2px] border-b border-outline-variant"><div class="truncate text-on-surface">${esc(m.label || m.id || "field")}</div>` +
+        `<div class="text-on-surface-variant truncate font-mono-data text-[10px]">${m.wanted ? "copied: &quot;" + esc(String(m.wanted).slice(0, 60)) + "&quot;" : ""}${m.reason ? " — " + esc(m.reason) : ""}</div></div>`;
+    });
+    pagePasteReport.innerHTML = html;
+  }
+
+  if (pageOptProps) {
+    pageOptProps.addEventListener("change", async () => {
+      const sel = await getPageSelection();
+      sel.props = pageOptProps.checked;
+      await chrome.storage.local.set({ q4_page_selection: sel });
+    });
+  }
+  if (pageOptModules) {
+    pageOptModules.addEventListener("change", async () => {
+      const sel = await getPageSelection();
+      sel.modules = pageOptModules.checked;
+      await chrome.storage.local.set({ q4_page_selection: sel });
+    });
   }
 
   if (btnPageCopy) {
@@ -835,6 +889,38 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
+  if (btnPagePaste) {
+    btnPagePaste.addEventListener("click", async () => {
+      try {
+        const { q4_page_snapshot } = await chrome.storage.local.get("q4_page_snapshot");
+        if (!q4_page_snapshot) {
+          showNotification("No page snapshot to paste. Copy first.", "error");
+          return;
+        }
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        const selection = await getPageSelection();
+        if (!selection.props && !selection.modules) {
+          showNotification("Select at least Properties or Modules.", "error");
+          return;
+        }
+        showNotification("Pasting page…");
+        const res = await sendMessageToTab(tab.id, { action: "PAGE_INJECT", data: q4_page_snapshot, selection });
+        if (res && res.success) {
+          renderPagePasteReport(res);
+          const skipped = (res.missedProps || []).filter(m => !(m.panel === "modules" && /0\.7\.5/.test(m.reason || "")));
+          showNotification(skipped.length
+            ? `${res.appliedCount} pasted, ${skipped.length} skipped. Review, then Save manually.`
+            : `${res.appliedCount} page fields pasted! Review, then Save manually.`);
+        } else {
+          showNotification("Page paste failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
   // Initial render
   await updateClipboardView();
   await updateHistoryView();
@@ -842,5 +928,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   await renderBrandingPanels();
   await updateBrandingView();
   await updatePasteReportView();
+  await renderPageSelection();
   await updatePageView();
 });

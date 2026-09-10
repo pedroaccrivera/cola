@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.7.0';
+  var VERSION = '0.7.1';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -272,6 +272,192 @@
     return snap;
   }
 
+  // ---------- inject (v0.7.1) ----------
+
+  function findControl(key) {
+    if (!key) return null;
+    try {
+      var el = document.getElementById(key);
+      if (el) return el;
+      var byName = document.getElementsByName(key);
+      if (byName && byName.length) return byName[0];
+    } catch (_) {}
+    return null;
+  }
+
+  function setNativeValue(el, value) {
+    try {
+      var proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      var desc = Object.getOwnPropertyDescriptor(proto, 'value');
+      if (desc && typeof desc.set === 'function') desc.set.call(el, value);
+      else el.value = value;
+    } catch (_) { el.value = value; }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    try { if (window.jQuery) window.jQuery(el).trigger('change'); } catch (_) {}
+    // Keep Select2's visible label in sync (same trick as Q4Cloner.triggerChange).
+    try {
+      if (el.tagName === 'SELECT' && el.classList.contains('select2-hidden-accessible')) {
+        var span = document.getElementById('select2-' + el.id + '-container');
+        if (span && el.selectedIndex >= 0) {
+          var opt = el.options[el.selectedIndex];
+          span.textContent = opt.text;
+          span.title = opt.text;
+        }
+      }
+    } catch (_) {}
+  }
+
+  function highlight(el) {
+    if (!el || !el.classList) return;
+    try {
+      el.classList.add('q4-cloner-highlight');
+      setTimeout(function () { try { el.classList.remove('q4-cloner-highlight'); } catch (_) {} }, 1500);
+    } catch (_) {}
+  }
+
+  function readControl(key, kind) {
+    var el = findControl(key);
+    if (!el) return { present: false };
+    try {
+      if (kind === 'radio') {
+        var group = document.getElementsByName(key);
+        var checked = null;
+        for (var i = 0; i < group.length; i++) if (group[i].checked) checked = group[i].value;
+        return { present: true, value: checked };
+      }
+      if (el.tagName === 'SELECT') {
+        var t = selectedOptionText(el);
+        var r = null;
+        try { if (el.classList.contains('select2-hidden-accessible')) r = select2Text(el); } catch (_) {}
+        return { present: true, value: el.value, text: r || t };
+      }
+      if (el.type === 'checkbox') return { present: true, value: !!el.checked };
+      return { present: true, value: el.value };
+    } catch (_) { return { present: true, value: null }; }
+  }
+
+  /**
+   * Inject page properties. Matching: id/name first, no label fallback
+   * (keys ARE the ids, unlike module grid-lists). Returns
+   * { applied, missed:[{panel:'properties',id,kind,label,wanted,got,reason}] }.
+   */
+  function injectProperties(snapshot) {
+    var fields = (snapshot && snapshot.properties && snapshot.properties.fields) || {};
+    var keys = Object.keys(fields);
+    var applied = 0, missed = [], okKeys = [];
+    function recordMissed(id, kind, label, wanted, got, reason) {
+      missed.push({ panel: 'properties', id: id || null, kind: kind || 'other', label: label || id || 'field', wanted: wanted == null ? null : String(wanted), got: got == null ? null : String(got), reason: reason || '' });
+    }
+    keys.forEach(function (key) {
+      var f = fields[key];
+      if (!f || !f.k) { recordMissed(key, 'other', key, null, null, 'unknown shape'); return; }
+      var label = f.label || key;
+      if (f.k === 'text' || f.k === 'document' || f.k === 'textarea') {
+        var el = findControl(key);
+        if (!el) { recordMissed(key, f.k, label, f.value, null, 'control not in destination'); return; }
+        if (isReadOnly(el)) { recordMissed(key, f.k, label, f.value, readControl(key).value, 'readonly in destination'); return; }
+        setNativeValue(el, f.value == null ? '' : String(f.value));
+        highlight(el);
+        applied++;
+        okKeys.push(key);
+      } else if (f.k === 'select') {
+        var sel = findControl(key);
+        if (!sel || sel.tagName !== 'SELECT') { recordMissed(key, 'select', label, f.text || f.value, null, 'control not in destination'); return; }
+        if (sel.disabled) { recordMissed(key, 'select', label, f.text || f.value, selectedOptionText(sel), 'disabled in destination'); return; }
+        var prev = sel.value;
+        var matched = null;
+        try {
+          matched = Array.prototype.slice.call(sel.options).filter(function (o) { return o.value === f.value; })[0] || null;
+          if (!matched && f.text) {
+            matched = Array.prototype.slice.call(sel.options).filter(function (o) { return norm(o.text) === norm(f.text); })[0] || null;
+          }
+        } catch (_) {}
+        if (matched) sel.value = matched.value;
+        else if (f.value !== undefined) sel.value = f.value;
+        if (sel.selectedIndex === -1 || (matched && sel.value !== matched.value)) {
+          try { sel.value = prev; } catch (_) {}
+          recordMissed(key, 'select', label, f.text || f.value, selectedOptionText(sel), 'option not available in destination');
+        } else {
+          setNativeValue(sel, sel.value);
+          highlight(sel);
+          applied++;
+          okKeys.push(key);
+        }
+      } else if (f.k === 'radio') {
+        var group = document.getElementsByName(f.name || key);
+        if (!group || !group.length) { recordMissed(key, 'radio', label, f.value, null, 'control not in destination'); return; }
+        var target = null;
+        for (var i = 0; i < group.length; i++) {
+          if (String(group[i].value) === String(f.value)) { target = group[i]; break; }
+        }
+        if (!target) { recordMissed(key, 'radio', label, f.value, readControl(f.name || key, 'radio').value, 'option not available in destination'); return; }
+        if (!target.checked) {
+          try { target.click(); } catch (_) { target.checked = true; }
+          target.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        highlight(target.parentElement || target);
+        applied++;
+        okKeys.push(key);
+      } else if (f.k === 'check') {
+        var chk = findControl(key);
+        if (!chk) { recordMissed(key, 'check', label, String(!!f.checked), null, 'control not in destination'); return; }
+        chk.checked = !!f.checked;
+        chk.dispatchEvent(new Event('change', { bubbles: true }));
+        highlight(chk.parentElement || chk);
+        applied++;
+        okKeys.push(key);
+      } else {
+        recordMissed(key, f.k, label, null, null, 'unsupported (' + f.k + ')');
+      }
+    });
+    // Post-paste verification: re-read everything that reported ok.
+    okKeys.forEach(function (key) {
+      var f = fields[key];
+      var cur = readControl(key, f.k);
+      if (!cur.present) {
+        recordMissed(key, f.k, f.label || key, f.value != null ? f.value : f.text, null, 'missing after paste (verify)');
+        return;
+      }
+      if (f.k === 'select') {
+        if (f.text && norm(cur.text) !== norm(f.text)) {
+          recordMissed(key, 'select', f.label || key, f.text, cur.text, 'value did not stick (verify)');
+        }
+      } else if (f.k === 'radio') {
+        if (String(cur.value) !== String(f.value)) {
+          recordMissed(key, 'radio', f.label || key, f.value, cur.value, 'value did not stick (verify)');
+        }
+      } else if (f.k === 'check') {
+        if (!!cur.value !== !!f.checked) {
+          recordMissed(key, 'check', f.label || key, String(!!f.checked), String(!!cur.value), 'value did not stick (verify)');
+        }
+      } else if (String(cur.value) !== String(f.value == null ? '' : f.value)) {
+        recordMissed(key, f.k, f.label || key, f.value, cur.value, 'reverted after paste (verify)');
+      }
+    });
+    return { applied: applied, missed: missed };
+  }
+
+  /**
+   * Combined inject honoring the {props, modules} selection (both true by
+   * default). Modules crawl lands in 0.7.4+; until then a modules:true
+   * selection yields an informational skip, never a silent no-op.
+   */
+  function injectAll(snapshot, selection) {
+    var sel = selection || { props: true, modules: true };
+    var out = { applied: 0, missed: [], modulesPending: false };
+    if (sel.props !== false) {
+      var r = injectProperties(snapshot);
+      out.applied += r.applied;
+      r.missed.forEach(function (m) { out.missed.push(m); });
+    }
+    if (sel.modules !== false) {
+      out.modulesPending = true;
+      out.missed.push({ panel: 'modules', id: null, kind: 'panel', label: 'Modules', wanted: null, got: null, reason: 'modules paste lands in 0.7.5 — copy shells manually for now' });
+    }
+    return out;
+  }
+
   // ---------- storage (chrome.storage with localStorage fallback) ----------
   function getStore(key) {
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
@@ -310,6 +496,8 @@
       findPropsDL: findPropsDL,
       extractProperties: extractProperties,
       extractAll: extractAll,
+      injectProperties: injectProperties,
+      injectAll: injectAll,
       getSelection: getSelection,
       setSelection: function (sel) { return setStore('q4_page_selection', sel); },
       defaultSelection: defaultSelection,

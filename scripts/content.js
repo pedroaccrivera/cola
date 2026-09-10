@@ -233,6 +233,26 @@ const Q4Cloner = {
     }
     throw new Error('Page module not loaded. Reload the page.');
   },
+
+  async pageInject(snapshot, selection) {
+    if (typeof window !== 'undefined' && window.Q4Page) {
+      const P = window.Q4Page;
+      if (!P.isPageEditPage()) {
+        throw new Error('This is not a page editor. Open the destination page in the CMS and try again.');
+      }
+      const snap = snapshot || await P.getSnapshot();
+      if (!snap || !snap.properties) throw new Error('No page snapshot. Copy a page first.');
+      const sel = selection || await P.getSelection();
+      const res = await P.injectAll(snap, sel);
+      const realMissed = res.missed.filter(m => !(m.panel === 'modules' && /0\.7\.5/.test(m.reason || '')));
+      const msg = res.applied + ' page fields pasted!' +
+        (realMissed.length ? ' (' + realMissed.length + ' skipped)' : '') +
+        (res.modulesPending ? ' Modules paste lands in 0.7.5.' : '');
+      this.showToast(msg, realMissed.length ? 'warn' : 'success');
+      return { success: true, appliedCount: res.applied, missedProps: res.missed, modulesPending: res.modulesPending };
+    }
+    throw new Error('Page module not loaded. Reload the page.');
+  },
   // --- MAIN world bridge (v0.5.0) ---
   _ensureMainBridge() {
     if (this._mainBridgeReady) return;
@@ -990,6 +1010,54 @@ const Q4Cloner = {
       });
     }
 
+    // v0.7.1: on page-editor pages, append Copy/Paste Page buttons.
+    // The props/modules selection lives in the popup (q4_page_selection); toolbar uses it as-is.
+    let btnCopyPage = null, btnPastePage = null;
+    try {
+      if (this.isPageEditPage()) {
+        btnCopyPage = document.createElement('button');
+        btnCopyPage.type = 'button';
+        btnCopyPage.className = 'q4-cloner-btn q4-cloner-btn-copy';
+        btnCopyPage.id = 'q4ClonerBtnCopyPage';
+        btnCopyPage.title = 'Copy page properties (selection in popup)';
+        btnCopyPage.textContent = '📄 Copy Page';
+        btnPastePage = document.createElement('button');
+        btnPastePage.type = 'button';
+        btnPastePage.className = 'q4-cloner-btn q4-cloner-btn-paste';
+        btnPastePage.id = 'q4ClonerBtnPastePage';
+        btnPastePage.title = 'Paste page snapshot (manual Save afterwards)';
+        btnPastePage.textContent = '📄 Paste Page';
+        panel.appendChild(btnCopyPage);
+        panel.appendChild(btnPastePage);
+      }
+    } catch (_) {}
+
+    if (btnCopyPage) {
+      btnCopyPage.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          const snap = await this.pageExtract();
+          const n = (snap.properties && snap.properties.count) || 0;
+          badge.textContent = 'Page: ' + n + ' props';
+          this.showToast('Page copied! ' + n + ' properties.', 'success');
+        } catch (err) {
+          this.showToast(err.message || 'Page copy failed', 'warn');
+        }
+      });
+    }
+    if (btnPastePage) {
+      btnPastePage.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          await this.pageInject();
+        } catch (err) {
+          this.showToast(err.message || 'Page paste failed', 'warn');
+        }
+      });
+    }
+
     // v0.6.2: skipped-report review panel inside the FAB
     const review = document.createElement('div');
     review.className = 'q4-cloner-review';
@@ -1234,6 +1302,16 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
         try {
           const snap = await Q4Cloner.pageExtract();
           sendResponse({ success: true, data: snap });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PAGE_INJECT') {
+      (async () => {
+        try {
+          const result = await Q4Cloner.pageInject(request.data, request.selection);
+          sendResponse(result);
         } catch (e) {
           sendResponse({ success: false, error: String((e && e.message) || e) });
         }
