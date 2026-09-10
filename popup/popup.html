@@ -61,6 +61,8 @@
       <section class="px-container-padding mb-2">
         <div class="flex border-b border-outline-variant">
           <button class="tab-btn active px-3 py-1.5 font-body-sm font-medium text-on-surface border-b-2 border-primary -mb-[1px] focus:outline-none" data-tab="tab-history" aria-label="Recent tab">Recent</button>
+          <button class="tab-btn px-3 py-1.5 font-body-sm text-on-surface-variant hover:text-on-surface transition-colors focus:outline-none" data-tab="tab-branding" aria-label="Branding tab">Branding</button>
+          <button class="tab-btn px-3 py-1.5 font-body-sm text-on-surface-variant hover:text-on-surface transition-colors focus:outline-none" data-tab="tab-page" aria-label="Page tab">Page</button>
           <button class="tab-btn px-3 py-1.5 font-body-sm text-on-surface-variant hover:text-on-surface transition-colors focus:outline-none" data-tab="tab-presets" aria-label="Presets tab">Presets</button>
         </div>
       </section>
@@ -74,6 +76,57 @@
         <div class="flex flex-col" id="historyList">
           <!-- dynamic .module-list-item -->
         </div>
+      </section>
+
+      <!-- Tab Pane: Branding (v0.6.2) -->
+      <section class="tab-pane px-container-padding hidden" id="tab-branding">
+        <div class="flex justify-between items-center mb-1">
+          <span class="font-body-sm text-on-surface-variant">Global Branding panels</span>
+          <button id="btnBrandingAll" class="text-primary text-[11px] font-medium hover:underline focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Select all</button>
+        </div>
+        <div id="brandingPanels" class="flex flex-col gap-1 mb-2">
+          <!-- 7 checkboxes injected by popup.js -->
+        </div>
+        <div id="brandingSummary" class="text-on-surface-variant text-[11px] mb-2">No branding snapshot yet. Open Studio → Global Branding and click Copy.</div>
+        <div class="flex rounded-lg overflow-hidden border border-outline-variant w-full shadow-sm mb-2">
+          <button id="btnBrandingCopy" aria-label="Copy branding" class="flex-1 bg-surface-container-high text-on-surface h-[36px] flex items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest border-r border-outline-variant focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">content_copy</span> Copy
+          </button>
+          <button id="btnBrandingPaste" aria-label="Paste branding" class="flex-1 bg-primary text-on-primary h-[36px] flex items-center justify-center gap-2 font-medium transition-opacity hover:opacity-90 focus:ring-2 focus:ring-inset focus:ring-inverse-primary focus:outline-none font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">content_paste</span> Paste
+          </button>
+        </div>
+        <div class="flex justify-between items-center mb-1 mt-3">
+          <span class="font-body-sm text-on-surface-variant">Last paste report</span>
+          <div class="flex gap-2">
+            <button id="btnBrandingCopyReport" class="text-primary text-[11px] font-medium hover:underline focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Copy report</button>
+            <button id="btnBrandingClearReport" class="text-error text-[11px] font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-error rounded px-1 font-body-sm">Clear</button>
+          </div>
+        </div>
+        <div id="brandingPasteReport" class="text-on-surface-variant text-[11px] mb-2 max-h-[220px] overflow-y-auto border border-outline-variant rounded-md p-2">No paste report yet. Paste a branding snapshot to generate one.</div>
+        <div class="flex gap-4">
+          <button id="btnBrandingExport" aria-label="Export branding JSON" class="text-primary text-[11px] font-medium hover:underline opacity-80 hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Export JSON</button>
+          <button id="btnBrandingImportTrigger" aria-label="Import branding JSON" class="text-primary text-[11px] font-medium hover:underline opacity-80 hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Import JSON</button>
+          <input type="file" id="brandingImportFile" accept=".json" style="display: none;" />
+        </div>
+        <p class="text-on-surface-variant text-[10px] mt-2">Paste never auto-saves. Review, then click Save in the CMS deliberately.</p>
+      </section>
+
+      <!-- Tab Pane: Page (v0.7.0: read-only copy) -->
+      <section class="tab-pane px-container-padding hidden" id="tab-page">
+        <div class="flex justify-between items-center mb-1">
+          <span class="font-body-sm text-on-surface-variant">Page properties</span>
+        </div>
+        <div id="pageSummary" class="text-on-surface-variant text-[11px] mb-2">No page snapshot yet. Open a page editor in the CMS and click Copy.</div>
+        <div class="flex rounded-lg overflow-hidden border border-outline-variant w-full shadow-sm mb-2">
+          <button id="btnPageCopy" aria-label="Copy page" class="flex-1 bg-surface-container-high text-on-surface h-[36px] flex items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest border-r border-outline-variant focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">content_copy</span> Copy
+          </button>
+          <button id="btnPagePaste" aria-label="Paste page" disabled title="Paste lands in 0.7.1" class="flex-1 bg-surface-container-high text-on-surface-variant h-[36px] flex items-center justify-center gap-2 font-medium opacity-60 cursor-not-allowed font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">content_paste</span> Paste
+          </button>
+        </div>
+        <p class="text-on-surface-variant text-[10px] mt-2">v0.7.0 copies page properties only. Paste + modules land in 0.7.1+.</p>
       </section>
 
       <!-- Tab Pane: Presets -->
@@ -92,7 +145,7 @@
 
     <!-- Footer -->
     <footer class="fixed bottom-0 w-full p-[8px] px-container-padding bg-surface-container border-t border-outline-variant flex justify-between items-center z-10">
-      <span class="font-label-caps text-on-surface-variant">v0.5.1</span>
+      <span class="font-label-caps text-on-surface-variant">v0.7.0</span>
       <div class="flex gap-4">
         <button id="btnExportJson" aria-label="Export JSON" class="text-primary text-[11px] font-medium hover:underline opacity-80 hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Export JSON</button>
         <button id="btnImportJsonTrigger" aria-label="Import JSON" class="text-primary text-[11px] font-medium hover:underline opacity-80 hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Import JSON</button>

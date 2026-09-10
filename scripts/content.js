@@ -113,6 +113,126 @@ const Q4Cloner = {
     }
   },
 
+  // --- Global Branding (v0.6.0, overlay v0.6.1): delegate to Q4Branding when present ---
+  async brandingExtract(selection) {
+    if (typeof window !== 'undefined' && window.Q4Branding) {
+      const B = window.Q4Branding;
+      if (!B.isBrandingPage()) {
+        B.failOverlay('This is not a Global Branding page. Open Studio → Global Branding and try again.');
+        throw new Error('Not a Global Branding page.');
+      }
+      const sel = (selection && selection.length ? selection : await B.getSelection());
+      B.showOverlay('copy');
+      try {
+        const snap = await B.extractAll(sel, (m) => B.setOverlayProgress(m));
+        await B.setSnapshot(snap);
+        const n = Object.keys(snap.panels || {}).length;
+        if (!snap.totalCount) {
+          B.failOverlay('No fields captured. ' + ((snap.errors || []).join(' | ') || 'Is this a Global Branding page?'));
+          throw new Error('Branding copy captured 0 fields.');
+        }
+        B.completeOverlay({
+          title: 'Branding copied!',
+          lines: [
+            (snap.totalCount || 0) + ' fields across ' + n + ' panels.',
+            (snap.errors && snap.errors.length ? snap.errors.length + ' panel(s) reported issues: ' + snap.errors.join(' | ') : null),
+            'You can now paste it into the destination CMS.'
+          ].filter(Boolean)
+        });
+        return snap;
+      } catch (e) {
+        B.failOverlay(String((e && e.message) || e));
+        throw e;
+      }
+    }
+    throw new Error('Branding module not loaded. Reload the page.');
+  },
+
+  async brandingInject(snapshot, selection) {
+    if (typeof window !== 'undefined' && window.Q4Branding) {
+      const B = window.Q4Branding;
+      if (!B.isBrandingPage()) {
+        B.failOverlay('This is not a Global Branding page. Open Studio → Global Branding on the destination project and try again.');
+        throw new Error('Not a Global Branding page.');
+      }
+      const snap = snapshot || await B.getSnapshot();
+      if (!snap || !snap.panels) throw new Error('No branding snapshot. Copy branding first.');
+      const sel = (selection && selection.length ? selection : await B.getSelection());
+      const onlyInSnap = sel.filter(pid => snap.panels[pid]);
+      B.showOverlay('paste');
+      try {
+        const res = await B.injectAll(snap, onlyInSnap.length ? onlyInSnap : Object.keys(snap.panels), (m) => B.setOverlayProgress(m));
+        // v0.6.2: persist structured skipped report (all items, no cap)
+        const counts = {};
+        res.missed.forEach(m => { counts[m.panel] = (counts[m.panel] || 0) + 1; });
+        const report = {
+          at: new Date().toISOString(),
+          projectId: snap.projectId || '',
+          selection: onlyInSnap.length ? onlyInSnap : Object.keys(snap.panels),
+          applied: res.applied,
+          missed: res.missed,
+          countsByPanel: counts
+        };
+        await B.setLastPaste(report);
+        try { if (typeof this._updateSkippedBadge === 'function') this._updateSkippedBadge(report); } catch (_) {}
+        B.completeOverlay({
+          title: res.missed.length ? 'Branding pasted — review skipped fields' : 'Branding pasted!',
+          lines: [
+            res.applied + ' fields applied' + (res.missed.length ? ', ' + res.missed.length + ' skipped.' : '.'),
+            res.missed.length ? 'Skipped fields are marked in red on the panels and listed in the review report (popup → Branding tab, or the ⚠ badge in the toolbar).' : null,
+            'Review the fields and click Save in the CMS manually.'
+          ].filter(Boolean)
+        });
+        this.showToast(res.applied + ' branding fields pasted!' + (res.missed.length ? ' (' + res.missed.length + ' skipped — see ⚠ badge)' : ''), res.missed.length ? 'warn' : 'success');
+        return { success: true, appliedCount: res.applied, missedProps: res.missed, perPanel: res.perPanel };
+      } catch (e) {
+        B.failOverlay(String((e && e.message) || e));
+        throw e;
+      }
+    }
+    throw new Error('Branding module not loaded. Reload the page.');
+  },
+
+  isBrandingPage() {
+    try {
+      if (typeof window !== 'undefined' && window.Q4Branding) return window.Q4Branding.isBrandingPage();
+    } catch (_) {}
+    return false;
+  },
+
+  /** v0.6.2: navigate to a panel and highlight a skipped field with pinned tooltip. */
+  async brandingLocate(panel, id) {
+    if (typeof window !== 'undefined' && window.Q4Branding && window.Q4Branding.locateField) {
+      return await window.Q4Branding.locateField(panel, id);
+    }
+    return { ok: false, error: 'Branding module not loaded. Reload the page.' };
+  },
+
+  // --- Page properties (v0.7.0, read-only extract) ---
+  isPageEditPage() {
+    try {
+      if (typeof window !== 'undefined' && window.Q4Page) return window.Q4Page.isPageEditPage();
+    } catch (_) {}
+    return false;
+  },
+
+  async pageExtract() {
+    if (typeof window !== 'undefined' && window.Q4Page) {
+      const P = window.Q4Page;
+      if (!P.isPageEditPage()) {
+        throw new Error('This is not a page editor. Open a page in the CMS and try again.');
+      }
+      const snap = await P.extractAll();
+      await P.setSnapshot(snap);
+      const n = (snap.properties && snap.properties.count) || 0;
+      if (!n) {
+        throw new Error('Page copy captured 0 fields. Is this a page editor?');
+      }
+      this.showToast('Page copied! ' + n + ' properties.', 'success');
+      return snap;
+    }
+    throw new Error('Page module not loaded. Reload the page.');
+  },
   // --- MAIN world bridge (v0.5.0) ---
   _ensureMainBridge() {
     if (this._mainBridgeReady) return;
@@ -517,17 +637,27 @@ const Q4Cloner = {
                 const multiSelect = valueCell.querySelector('select[multiple]');
                 if (multiSelect) {
                   const targetValues = new Set(propData.values || []);
-                  const targetTexts = new Set((propData.texts || []).map(t => t.toLowerCase()));
+                  const targetTexts = new Set((propData.texts || []).map(t => (t || '').trim().toLowerCase()));
                   Array.from(multiSelect.options).forEach(opt => {
                     opt.selected = targetValues.has(opt.value) || targetTexts.has(opt.text.trim().toLowerCase());
                   });
                   this.triggerChange(multiSelect);
                   markElement(multiSelect);
                   appliedCount++;
+                  // v0.6.1: report source values that don't exist in the destination options
+                  const availVals = new Set(Array.from(multiSelect.options).map(o => o.value));
+                  const availTexts = new Set(Array.from(multiSelect.options).map(o => (o.text || '').trim().toLowerCase()));
+                  const missingVals = [];
+                  (propData.values || []).forEach((v, i) => {
+                    const t = (propData.texts || [])[i];
+                    if (!availVals.has(v) && !(t && availTexts.has(t.trim().toLowerCase()))) missingVals.push(t || v);
+                  });
+                  if (missingVals.length) missedProps.push(propName + ' (values not in destination: ' + missingVals.join(', ') + ')');
                 }
               } else if (propData.type === 'select') {
                 const select = valueCell.querySelector('select:not([multiple])');
                 if (select) {
+                  const prev = select.value;
                   let matched = Array.from(select.options).find(opt => opt.value === propData.value);
                   if (!matched && propData.text) {
                     matched = Array.from(select.options).find(opt => opt.text.trim().toLowerCase() === propData.text.toLowerCase());
@@ -537,9 +667,15 @@ const Q4Cloner = {
                   } else if (propData.value !== undefined) {
                     select.value = propData.value;
                   }
-                  this.triggerChange(select);
-                  markElement(select);
-                  appliedCount++;
+                  // v0.6.1: verify the assignment actually took (option may not exist in destination)
+                  if (select.selectedIndex === -1 || (matched && select.value !== matched.value)) {
+                    select.value = prev;
+                    missedProps.push(propName + ' (option not available in destination)');
+                  } else {
+                    this.triggerChange(select);
+                    markElement(select);
+                    appliedCount++;
+                  }
                 }
               } else if (propData.type === 'text') {
                 const textInput = valueCell.querySelector('input[type="text"], input[type="number"], textarea');
@@ -737,6 +873,29 @@ const Q4Cloner = {
     const btnPaste = panel.querySelector('#q4ClonerBtnPaste');
     const badge = panel.querySelector('#q4ClonerStatusBadge');
 
+    // v0.6.0: on Global Branding pages, append Copy/Paste Branding buttons.
+    // Panel selection lives in popup (q4_branding_selection); toolbar uses it as-is.
+    let btnCopyBranding = null, btnPasteBranding = null;
+    try {
+      const onBranding = this.isBrandingPage();
+      if (onBranding) {
+        btnCopyBranding = document.createElement('button');
+        btnCopyBranding.type = 'button';
+        btnCopyBranding.className = 'q4-cloner-btn q4-cloner-btn-copy';
+        btnCopyBranding.id = 'q4ClonerBtnCopyBranding';
+        btnCopyBranding.title = 'Copy selected Global Branding panels (selection in popup)';
+        btnCopyBranding.textContent = '🎨 Copy Branding';
+        btnPasteBranding = document.createElement('button');
+        btnPasteBranding.type = 'button';
+        btnPasteBranding.className = 'q4-cloner-btn q4-cloner-btn-paste';
+        btnPasteBranding.id = 'q4ClonerBtnPasteBranding';
+        btnPasteBranding.title = 'Paste branding snapshot (manual Save afterwards)';
+        btnPasteBranding.textContent = '🎨 Paste Branding';
+        panel.appendChild(btnCopyBranding);
+        panel.appendChild(btnPasteBranding);
+      }
+    } catch (_) {}
+
     // Collapsible state — always starts closed
     let isExpanded = false;
     const arrow = toggle.querySelector('.q4-cloner-fab-arrow');
@@ -804,6 +963,188 @@ const Q4Cloner = {
       }
       await this.injectData(savedMod);
     });
+
+    if (btnCopyBranding) {
+      btnCopyBranding.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          const snap = await this.brandingExtract();
+          const n = Object.keys(snap.panels || {}).length;
+          badge.textContent = 'Branding: ' + n + ' panels (' + (snap.totalCount || 0) + ' fields)';
+          this.showToast('Branding copied! ' + n + ' panels, ' + (snap.totalCount || 0) + ' fields.', 'success');
+        } catch (err) {
+          this.showToast(err.message || 'Branding copy failed', 'warn');
+        }
+      });
+    }
+    if (btnPasteBranding) {
+      btnPasteBranding.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          await this.brandingInject();
+        } catch (err) {
+          this.showToast(err.message || 'Branding paste failed', 'warn');
+        }
+      });
+    }
+
+    // v0.6.2: skipped-report review panel inside the FAB
+    const review = document.createElement('div');
+    review.className = 'q4-cloner-review';
+    review.hidden = true;
+    panel.appendChild(review);
+
+    function escHtml(s) {
+      return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function activeMissed(report) {
+      return ((report && report.missed) || []).filter(m => !m.dismissed);
+    }
+
+    /** Storage-only dismiss; onChanged refreshes badge/review and unmarks in-page fields. */
+    async function dismissReportItems(predicate) {
+      const snap = await Q4Cloner.getStorage('q4_branding_snapshot');
+      const rep = snap && snap.lastPaste;
+      if (!rep || !rep.missed) return 0;
+      let changed = 0;
+      rep.missed.forEach(m => { if (!m.dismissed && predicate(m)) { m.dismissed = true; changed++; } });
+      if (changed) await Q4Cloner.setStorage('q4_branding_snapshot', snap);
+      return changed;
+    }
+
+    function renderReview(report) {
+      const active = activeMissed(report);
+      if (!active.length) {
+        review.hidden = true;
+        review.innerHTML = '';
+        return;
+      }
+      review.hidden = false;
+      const byPanel = {};
+      report.missed.forEach(m => {
+        if (m.dismissed) return;
+        const k = m.panel || 'unknown';
+        if (!byPanel[k]) byPanel[k] = [];
+        byPanel[k].push(m);
+      });
+      let html = '<div class="q4-cloner-review-head">⚠ Last paste: ' + ((report && report.applied) || 0) + ' applied, ' +
+        active.length + ' skipped — review manually</div>';
+      html += '<div class="q4-cloner-review-actions"><span class="q4-cloner-review-dismiss" data-review-action="dismiss-all" title="Dismiss every remaining skipped item">Dismiss all</span></div>';
+      Object.keys(byPanel).forEach(pid => {
+        const act = byPanel[pid].filter(m => !m.dismissed);
+        if (!act.length) return;
+        html += '<div class="q4-cloner-review-panel-row"><span class="q4-cloner-review-panel">' + escHtml(pid) + ' (' + act.length + ')</span>' +
+          '<span class="q4-cloner-review-dismiss" data-review-action="dismiss-panel" data-panel="' + escHtml(pid) + '" title="Dismiss all remaining items of this panel">Dismiss</span></div>';
+        act.forEach(m => {
+          html += '<div class="q4-cloner-review-item"' +
+            (m.id ? ' data-locate-panel="' + escHtml(pid) + '" data-locate-id="' + escHtml(m.id) + '"' : '') + '>' +
+            '<span class="q4-cloner-review-label">' + escHtml(m.label || m.id || 'field') +
+              (m.wanted ? '<span class="q4-cloner-review-wanted">copied: ' + escHtml(String(m.wanted).slice(0, 40)) + '</span>' : '') +
+            '</span>' +
+            '<span class="q4-cloner-review-item-close" data-review-action="dismiss-item" data-panel="' + escHtml(pid) + '" data-label="' + escHtml(m.label || '') + '"' +
+            (m.id ? ' data-id="' + escHtml(m.id) + '"' : '') + ' title="Dismiss this item">✕</span>' +
+            '</div>';
+        });
+        const hid = byPanel[pid].length - act.length;
+        if (hid > 0) html += '<div class="q4-cloner-review-more">… ' + hid + ' dismissed (see popup)</div>';
+      });
+      review.innerHTML = html;
+
+      // Locate on item click (dismiss buttons stopPropagation)
+      review.querySelectorAll('[data-locate-id]').forEach(el => {
+        el.addEventListener('click', async (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          try {
+            const r = await Q4Cloner.brandingLocate(el.getAttribute('data-locate-panel'), el.getAttribute('data-locate-id'));
+            if (!r || !r.ok) Q4Cloner.showToast((r && r.error) || 'Field not found on this page.', 'warn');
+          } catch (e2) {
+            Q4Cloner.showToast(e2.message || 'Locate failed', 'warn');
+          }
+        });
+      });
+      // Dismiss actions (item / panel / all)
+      review.querySelectorAll('[data-review-action]').forEach(el => {
+        el.addEventListener('click', async (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const a = el.getAttribute('data-review-action');
+          if (a === 'dismiss-item') {
+            const pid = el.getAttribute('data-panel');
+            const lab = el.getAttribute('data-label');
+            const fid = el.getAttribute('data-id');
+            await dismissReportItems(m => {
+              if (m.dismissed || m.panel !== pid) return false;
+              if (fid) return m.id === fid;
+              return (m.label || '') === lab;
+            });
+          } else if (a === 'dismiss-panel') {
+            const pid = el.getAttribute('data-panel');
+            await dismissReportItems(m => !m.dismissed && m.panel === pid);
+          } else if (a === 'dismiss-all') {
+            await dismissReportItems(() => true);
+          }
+        });
+      });
+    }
+
+    /** Unmark in-page elements for items dismissed between old/new snapshots. */
+    function unmarkDismissedElements(prevSnap, nextSnap) {
+      try {
+        const prevActive = new Set(((((prevSnap || {}).lastPaste || {}).missed) || [])
+          .filter(m => !m.dismissed)
+          .map(m => (m.panel || '') + '|' + (m.id || '') + '|' + (m.label || '')));
+        ((((nextSnap || {}).lastPaste || {}).missed) || []).forEach(m => {
+          if (m.dismissed && m.id && prevActive.has((m.panel || '') + '|' + (m.id || '') + '|' + (m.label || ''))) {
+            const el = document.getElementById(m.id);
+            if (el && window.Q4Branding && window.Q4Branding.unmarkMissed) window.Q4Branding.unmarkMissed(el);
+          }
+        });
+      } catch (_) {}
+    }
+
+    function updateSkippedBadgeLocal(report) {
+      const existing = panel.querySelector('#q4ClonerSkippedBadge');
+      if (existing) existing.remove();
+      const active = activeMissed(report);
+      if (active.length) {
+        const b = document.createElement('span');
+        b.className = 'q4-cloner-badge q4-cloner-badge-warn';
+        b.id = 'q4ClonerSkippedBadge';
+        b.textContent = '⚠ ' + active.length + ' skipped';
+        b.title = 'Click to review skipped fields';
+        b.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          review.hidden = !review.hidden;
+        });
+        panel.appendChild(b);
+      }
+      renderReview(report);
+    }
+
+    // expose for brandingInject + storage.onChanged
+    this._updateSkippedBadge = updateSkippedBadgeLocal;
+
+    // initial state (report persisted by a previous paste, possibly another tab)
+    try {
+      const saved = await this.getStorage('q4_branding_snapshot');
+      if (saved && saved.lastPaste) updateSkippedBadgeLocal(saved.lastPaste);
+    } catch (_) {}
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+        chrome.storage.onChanged.addListener((changes, area) => {
+          if (area === 'local' && changes.q4_branding_snapshot) {
+            unmarkDismissedElements(changes.q4_branding_snapshot.oldValue, changes.q4_branding_snapshot.newValue);
+            const snap = changes.q4_branding_snapshot.newValue;
+            updateSkippedBadgeLocal((snap && snap.lastPaste) || null);
+          }
+        });
+      }
+    } catch (_) {}
   }
 };
 
@@ -847,6 +1188,57 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
       return true;
     } else if (request.action === 'PING') {
       sendResponse({ success: true, isEditPage: !!document.querySelector('div[id*="_divEdit"]') });
+    } else if (request.action === 'BRANDING_PING') {
+      sendResponse({ success: true, isBrandingPage: Q4Cloner.isBrandingPage() });
+    } else if (request.action === 'BRANDING_LOCATE') {
+      (async () => {
+        try {
+          if (typeof window !== 'undefined' && window.Q4Branding) {
+            const r = await window.Q4Branding.locateField(request.panel, request.id);
+            if (r && r.ok) sendResponse({ success: true });
+            else {
+              const msg = (r && r.reason) || 'Field not found.';
+              Q4Cloner.showToast(msg, 'warn');
+              sendResponse({ success: false, error: msg });
+            }
+          } else sendResponse({ success: false, error: 'Branding module not loaded.' });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true;
+    } else if (request.action === 'BRANDING_EXTRACT') {
+      (async () => {
+        try {
+          const snap = await Q4Cloner.brandingExtract(request.selection);
+          sendResponse({ success: true, data: snap });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'BRANDING_INJECT') {
+      (async () => {
+        try {
+          const result = await Q4Cloner.brandingInject(request.data, request.selection);
+          sendResponse(result);
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true;
+    } else if (request.action === 'PAGE_PING') {
+      sendResponse({ success: true, isPageEditPage: Q4Cloner.isPageEditPage() });
+    } else if (request.action === 'PAGE_EXTRACT') {
+      (async () => {
+        try {
+          const snap = await Q4Cloner.pageExtract();
+          sendResponse({ success: true, data: snap });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
     }
     return true;
   });
