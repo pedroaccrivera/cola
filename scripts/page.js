@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.7.10';
+  var VERSION = '0.7.11';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -1813,7 +1813,9 @@
 
   function doCreateOnPage(Q4Cloner, state) {
     if (!state.createQueue.length) return finalizeCreate(Q4Cloner, state);
-    // v0.7.9: NEVER create blind — refuse a foreign page outright.
+    // v0.7.9/v0.7.11: verify the MOTHER page identity here — right after a
+    // Section-tab return, right before Add. Module pages are never checked
+    // (their SectionId differs from the mother's by design).
     if (!identityMatches(state.destPageUrl)) return abortRun(Q4Cloner, state, 'wrong-page');
     var item = state.createQueue[0];
     var pos = (state.total || 1) - state.createQueue.length + 1;
@@ -1987,8 +1989,9 @@
   }
 
   function doCreateOnModule(Q4Cloner, state) {
-    // v0.7.9: module editors carry SectionId too — refuse foreign sections.
-    if (!identityMatches(state.destPageUrl)) return abortRun(Q4Cloner, state, 'wrong-page');
+    // v0.7.11: NO identity check here — module editors carry a different
+    // SectionId than their mother page by design. The check belongs to
+    // doCreateOnPage (after the 2nd save + Section return), never here.
     if (!state.current) {
       var head = state.createQueue[0];
       if (!head) return backToSection(state.destPageUrl).then(function (r) {
