@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Cola - CMS Module Duplicator",
-  "version": "0.7.9",
+  "version": "0.7.10",
   "description": "Clone, copy and paste full Q4 CMS module configurations across pages and projects with one click.",
   "permissions": [
     "storage",

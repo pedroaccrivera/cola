@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.7.9';
+  var VERSION = '0.7.10';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -969,6 +969,8 @@
         var okCount = (state.done || []).length;
         var errCount = Object.keys(state.errors || {}).length;
         return setStore(CRAWL_KEY, null).then(function () {
+          // v0.7.10: dismiss the boot overlay — finalize is silent otherwise.
+          try { hideOverlay(); } catch (_) {}
           try {
             if (Q4Cloner) Q4Cloner.showToast(
               'Module contents copied! ' + okCount + ' modules' + (errCount ? ' (' + errCount + ' failed)' : '') + '.',

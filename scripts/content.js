@@ -1235,6 +1235,7 @@ const Q4Cloner = {
             try {
               if (a === 'cancel-crawl') {
                 await window.Q4Page.cancelCrawl();
+                try { window.Q4Page.hideOverlay(); } catch (_) {}
                 Q4Cloner.showToast('Crawl cancelled. Contents already copied are kept.', 'success');
               } else if (a === 'cancel-paste') {
                 await window.Q4Page.cancelPasteState();
@@ -1507,13 +1508,20 @@ if (typeof document !== 'undefined') {
         if (window.Q4Page) {
           const P = window.Q4Page;
           const crawl = await P.getCrawlState();
-          if (crawl && crawl.queue) {
+          // v0.7.10: only with pending items — an empty queue means finalize
+          // is imminent (which hides the overlay); never orphan a spinner.
+          if (crawl && crawl.queue && crawl.queue.length) {
             const done = (crawl.done || []).length;
             P.showOverlay('Copying module contents. Please wait…',
               'Resuming — ' + done + '/' + (crawl.total || '?') + ' done. Do not close this tab.');
           } else {
             const ps = await P.getPasteState();
-            if (ps && ps.phase) {
+            // v0.7.10: only with pending work (same orphan-spinner guard).
+            const psPending = ps && ps.phase &&
+              ((ps.phase === 'inactivate' && (ps.queue || []).length) ||
+               (ps.phase === 'create' && (ps.createQueue || []).length) ||
+               (ps.phase !== 'inactivate' && ps.phase !== 'create'));
+            if (psPending) {
               const label = ps.phase === 'inactivate' ? 'Inactivating existing modules'
                 : (ps.phase === 'create' ? 'Creating modules' : ps.phase);
               const done = (ps.done || []).length;
@@ -1675,6 +1683,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
       (async () => {
         try {
           if (window.Q4Page) await window.Q4Page.cancelCrawl();
+          try { window.Q4Page.hideOverlay(); } catch (_) {}
           sendResponse({ success: true });
         } catch (e) {
           sendResponse({ success: false, error: String((e && e.message) || e) });
