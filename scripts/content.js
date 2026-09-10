@@ -271,7 +271,7 @@ const Q4Cloner = {
         lines: [
           res.applied + ' fields applied' + (realMissed.length ? ', ' + realMissed.length + ' skipped.' : '.'),
           realMissed.length ? 'Skipped fields are marked in red; review them in the popup Page tab (Locate/Dismiss).' : null,
-          res.modulesPending ? 'Modules paste lands in 0.7.5.' : null,
+          res.modulesPending ? 'Modules are provisioned via the Paste gate.' : null,
           'Review the fields and click Save in the CMS manually.'
         ].filter(Boolean)
       });

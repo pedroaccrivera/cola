@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.7.5';
+  var VERSION = '0.7.6';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -560,7 +560,7 @@
     }
     if (sel.modules !== false) {
       out.modulesPending = true;
-      out.missed.push({ panel: 'modules', id: null, kind: 'panel', label: 'Modules', wanted: null, got: null, reason: 'modules provision via Paste gate (inactivate in 0.7.5, create in 0.7.6)' });
+      out.missed.push({ panel: 'modules', id: null, kind: 'panel', label: 'Modules', wanted: null, got: null, reason: 'modules provision via the Paste gate (inactivate + create with Section-tab returns)' });
     }
     return out;
   }
@@ -1117,6 +1117,20 @@
     } catch (_) { return false; }
   }
 
+  /**
+   * After a module→page return: URL fallback reloads (resume reboots on
+   * load), but a tab-switch postback stays in this context — continue the
+   * machine inline or the queue stalls on the page.
+   */
+  function continueAfterBack(Q4Cloner, mode, backResult) {
+    if (backResult && backResult.navigated) return Promise.resolve({ resumed: true, navigated: true });
+    return getStore(PASTE_KEY).then(function (fresh) {
+      if (!fresh) return { resumed: true };
+      if (mode === 'create') return doCreateOnPage(Q4Cloner, fresh);
+      return doInactivateResume(Q4Cloner, fresh);
+    });
+  }
+
   function queueIndex(queue, itemId) {
     for (var i = 0; i < queue.length; i++) {
       if (queue[i].itemId && queue[i].itemId === itemId) return i;
@@ -1170,22 +1184,8 @@
       }
       return null;
     }).then(function () {
-      return setStore(PASTE_KEY, null);
-    }).then(function () {
-      var errCount = Object.keys(summary.errors).length;
-      try {
-        completeOverlay({
-          title: errCount ? 'Inactivation done — review errors' : 'Existing modules inactivated!',
-          lines: [
-            summary.inactivated + ' modules inactivated' + (errCount ? ', ' + errCount + ' failed.' : '.'),
-            'Module creation lands in 0.7.6 — run Paste again then.'
-          ]
-        });
-      } catch (_) {}
-      try {
-        if (Q4Cloner) Q4Cloner.showToast('Inactivated ' + summary.inactivated + ' modules' + (errCount ? ' (' + errCount + ' failed)' : '') + '.', errCount ? 'warn' : 'success');
-      } catch (_) {}
-      return { resumed: true, finished: true, summary: summary };
+      // v0.7.6: chain straight into the create phase (same paste session).
+      return transitionToCreate(Q4Cloner, state);
     });
   }
 
@@ -1214,8 +1214,8 @@
     if (!chk.checked) {
       state.done.push(itemId);
       return setStore(PASTE_KEY, state).then(function () {
-        return backToSection(state.destPageUrl).then(function () {
-          return { resumed: true, navigated: true };
+        return backToSection(state.destPageUrl).then(function (r) {
+          return continueAfterBack(Q4Cloner, 'inactivate', r);
         });
       });
     }
@@ -1245,13 +1245,13 @@
           if (nowInactive) {
             fresh.done.push(itemId);
             return setStore(PASTE_KEY, fresh).then(function () {
-              return backToSection(fresh.destPageUrl).then(function () {
-                return { resumed: true, navigated: true };
+              return backToSection(fresh.destPageUrl).then(function (r) {
+                return continueAfterBack(Q4Cloner, 'inactivate', r);
               });
             });
           }
-          return backToSection(fresh.destPageUrl).then(function () {
-            return { resumed: true, navigated: true };
+          return backToSection(fresh.destPageUrl).then(function (r) {
+            return continueAfterBack(Q4Cloner, 'inactivate', r);
           });
         });
       });
@@ -1267,9 +1267,393 @@
     });
   }
 
-  /** v0.7.6 stub: provision loop (Add → top-3 → save → full → save → Section). */
+  /** v0.7.6: provision loop (Add → top-3 → save → full → save → Section). */
   function doCreateResume(Q4Cloner, state) {
-    return Promise.resolve({ resumed: false, reason: 'create phase lands in 0.7.6' });
+    if (isPageEditPage()) return doCreateOnPage(Q4Cloner, state);
+    if (isModuleEditPage()) return doCreateOnModule(Q4Cloner, state);
+    return Promise.resolve({ resumed: false, reason: 'neither page nor module editor' });
+  }
+
+  function findAddModuleButton() {
+    try {
+      var direct = document.querySelector('input[type="submit"][id*="btnAddNewModule"]');
+      if (direct) return direct;
+      // Fallback: submit inside the h2 whose span.title is Modules.
+      var spans = document.querySelectorAll('h2.childform-title span.title');
+      for (var i = 0; i < spans.length; i++) {
+        if (norm(spans[i].textContent) !== 'Modules') continue;
+        var h2 = spans[i].closest ? spans[i].closest('h2') : null;
+        if (h2) {
+          var btn = h2.querySelector('input[type="submit"]');
+          if (btn) return btn;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function findModuleTopControls() {
+    var out = {};
+    try { out.title = document.querySelector('input[id*="txtModuleTitle"]'); } catch (_) {}
+    try { out.definition = document.querySelector('select[id*="ddlModuleDefinition"]'); } catch (_) {}
+    try { out.region = document.querySelector('select[id*="ddlRegionName"]'); } catch (_) {}
+    return out;
+  }
+
+  function isNewModulePage() {
+    if (!isModuleEditPage()) return false;
+    var c = findModuleTopControls();
+    if (!c.definition) return false;
+    return !c.definition.disabled;
+  }
+
+  function isFullEditor() {
+    if (!isModuleEditPage()) return false;
+    var c = findModuleTopControls();
+    if (c.definition && c.definition.disabled) return true;
+    try { if (document.querySelector('table.grid-list')) return true; } catch (_) {}
+    return false;
+  }
+
+  function matchSelectOption(sel, value, text) {
+    if (!sel) return null;
+    try {
+      var opts = Array.prototype.slice.call(sel.options);
+      var m = opts.filter(function (o) { return value != null && o.value === String(value); })[0] || null;
+      if (!m && text) m = opts.filter(function (o) { return norm(o.text) === norm(text); })[0] || null;
+      return m;
+    } catch (_) { return null; }
+  }
+
+  /** Step 1 of the 2-step: Title + Definition + Region on the NEW module page. */
+  function fillTopThree(entry) {
+    var errs = [];
+    var data = entry.data || {};
+    var top = data.topLevel || {};
+    var c = findModuleTopControls();
+    if (top.title !== undefined && c.title) {
+      setNativeValue(c.title, top.title);
+      highlight(c.title);
+    } else if (top.title !== undefined) errs.push('title control missing');
+    if (c.definition) {
+      if (c.definition.disabled) {
+        errs.push('definition is read-only (not a new module?)');
+      } else if (top.definition) {
+        var dm = matchSelectOption(c.definition, top.definition.value, top.definition.text);
+        if (dm) { c.definition.value = dm.value; setNativeValue(c.definition, dm.value); highlight(c.definition); }
+        else errs.push('definition not available: ' + (top.definition.text || top.definition.value));
+      }
+    } else errs.push('definition control missing');
+    if (c.region) {
+      if (top.region) {
+        var rm = matchSelectOption(c.region, top.region.value, top.region.text);
+        if (rm) { c.region.value = rm.value; setNativeValue(c.region, rm.value); highlight(c.region); }
+        else errs.push('region not available: ' + (top.region.text || top.region.value));
+      }
+    } else errs.push('region control missing');
+    return { ok: errs.length === 0, errors: errs };
+  }
+
+  function buildCreateQueue(snapshot) {
+    var meta = ((snapshot.modules || {}).meta || []).filter(function (m) { return !m.inactive; });
+    var data = (snapshot.modules || {}).data || {};
+    var queue = [];
+    meta.forEach(function (m) {
+      var key = m.itemId || m.rowId;
+      var entry = (m.itemId && data[m.itemId]) || data[key];
+      if (entry) queue.push({ key: key, name: m.name || ((entry.meta && entry.meta.name) || 'Module'), entry: entry });
+    });
+    return queue;
+  }
+
+  /** Chain from inactivate (or fresh page) into the create phase. */
+  function transitionToCreate(Q4Cloner, state) {
+    return getStore('q4_page_snapshot').then(function (snap) {
+      var queue = snap ? buildCreateQueue(snap) : [];
+      if (!queue.length) {
+        return setStore(PASTE_KEY, null).then(function () {
+          try {
+            completeOverlay({
+              title: 'Paste modules finished',
+              lines: [
+                ((state.done || []).length) + ' existing modules inactivated.',
+                'No module contents to provision (snapshot has no data).'
+              ]
+            });
+          } catch (_) {}
+          return { resumed: true, finished: true };
+        });
+      }
+      var next = {
+        phase: 'create', destPageUrl: state.destPageUrl, selection: state.selection,
+        createQueue: queue, current: null, done: [], errors: {}, attempts: {},
+        total: queue.length, startedAt: new Date().toISOString()
+      };
+      return setStore(PASTE_KEY, next).then(function () {
+        if (isPageEditPage()) return doCreateOnPage(Q4Cloner, next);
+        go(next.destPageUrl || window.location.href);
+        return { resumed: true, navigated: true };
+      });
+    });
+  }
+
+  function finalizeCreate(Q4Cloner, state) {
+    var summary = {
+      at: new Date().toISOString(),
+      created: state.done || [],
+      results: state.results || {},
+      errors: state.errors || {}
+    };
+    return getStore('q4_page_snapshot').then(function (snap) {
+      if (snap) {
+        snap.modulesPaste = summary;
+        return setStore('q4_page_snapshot', snap);
+      }
+      return null;
+    }).then(function () {
+      return setStore(PASTE_KEY, null);
+    }).then(function () {
+      var errCount = Object.keys(summary.errors).length;
+      try {
+        completeOverlay({
+          title: errCount ? 'Modules provisioned — review errors' : 'All modules provisioned!',
+          lines: [
+            summary.created.length + ' modules created' + (errCount ? ', ' + errCount + ' with errors.' : '.'),
+            'Review the new modules and click Save on the page if needed.'
+          ]
+        });
+      } catch (_) {}
+      try {
+        if (Q4Cloner) Q4Cloner.showToast(summary.created.length + ' modules provisioned' + (errCount ? ' (' + errCount + ' errors)' : '') + '!', errCount ? 'warn' : 'success');
+      } catch (_) {}
+      return { resumed: true, finished: true, summary: summary };
+    });
+  }
+
+  function doCreateOnPage(Q4Cloner, state) {
+    if (!state.createQueue.length) return finalizeCreate(Q4Cloner, state);
+    var item = state.createQueue[0];
+    var pos = (state.total || 1) - state.createQueue.length + 1;
+    try { showOverlay('Creating modules. Please wait…', 'Module ' + pos + ' of ' + (state.total || '?') + ' — ' + (item.name || item.key)); } catch (_) {}
+    var btn = findAddModuleButton();
+    if (!btn) {
+      state.errors[item.key] = 'Add-module button not found';
+      state.createQueue.shift();
+      return setStore(PASTE_KEY, state).then(function () {
+        return doCreateOnPage(Q4Cloner, state);
+      });
+    }
+    try { btn.click(); } catch (_) {}
+    return clickAddAndWait(Q4Cloner, 2);
+  }
+
+  /** Click Add, wait for the new-module editor; retry once, then skip the item. */
+  function clickAddAndWait(Q4Cloner, triesLeft) {
+    return pollFor(isNewModulePage, 15000).then(function (arrived) {
+      return getStore(PASTE_KEY).then(function (fresh) {
+        if (!fresh || fresh.phase !== 'create') return { resumed: true };
+        var head = fresh.createQueue[0];
+        if (!head) return doCreateOnPage(Q4Cloner, fresh);
+        if (arrived) {
+          fresh.current = { key: head.key, name: head.name, step: 'top3' };
+          return setStore(PASTE_KEY, fresh).then(function () {
+            return doCreateTop3(Q4Cloner, fresh);
+          });
+        }
+        if (triesLeft <= 1) {
+          fresh.errors[head.key] = 'add did not open the editor twice';
+          fresh.createQueue.shift();
+          return setStore(PASTE_KEY, fresh).then(function () {
+            return doCreateOnPage(Q4Cloner, fresh);
+          });
+        }
+        var k = head.key + ':add';
+        fresh.attempts[k] = (fresh.attempts[k] || 0) + 1;
+        return setStore(PASTE_KEY, fresh).then(function () {
+          try {
+            var b = findAddModuleButton();
+            if (b) b.click();
+          } catch (_) {}
+          return clickAddAndWait(Q4Cloner, triesLeft - 1);
+        });
+      });
+    });
+  }
+
+  function doCreateTop3(Q4Cloner, state) {
+    var cur = state.current;
+    var entry = state.createQueue[0] && state.createQueue[0].entry;
+    if (!cur || !entry) {
+      return backToSection(state.destPageUrl).then(function (r) {
+        return continueAfterBack(Q4Cloner, 'create', r);
+      });
+    }
+    var fill = fillTopThree(entry);
+    if (fill.errors.length) {
+      var k = cur.key + ':top3';
+      state.attempts[k] = (state.attempts[k] || 0) + 1;
+      if (state.attempts[k] >= 2) {
+        state.errors[cur.key] = 'top-3 failed: ' + fill.errors.join(' | ');
+        state.createQueue.shift();
+        state.current = null;
+        return setStore(PASTE_KEY, state).then(function () {
+          return backToSection(state.destPageUrl).then(function (r) {
+            return continueAfterBack(Q4Cloner, 'create', r);
+          });
+        });
+      }
+    }
+    cur.step = 'full';
+    return setStore(PASTE_KEY, state).then(function () {
+      if (!clickSaveButton()) {
+        state.errors[cur.key] = 'Save button not found (top-3)';
+        state.createQueue.shift();
+        state.current = null;
+        return setStore(PASTE_KEY, state).then(function () {
+          return backToSection(state.destPageUrl).then(function (r) {
+            return continueAfterBack(Q4Cloner, 'create', r);
+          });
+        });
+      }
+      // First save postbacks into the full editor; continue inline if it
+      // settles without a reload, otherwise resume on the reloaded page.
+      return saveTop3AndWait(Q4Cloner, 2);
+    });
+  }
+
+  /** Click Save, wait for the full editor; retry once, then give up on the item. */
+  function saveTop3AndWait(Q4Cloner, triesLeft) {
+    if (!clickSaveButton()) {
+      return getStore(PASTE_KEY).then(function (fresh) {
+        if (!fresh || !fresh.current) return { resumed: true };
+        fresh.errors[fresh.current.key] = 'Save button not found (top-3)';
+        fresh.createQueue.shift();
+        fresh.current = null;
+        return setStore(PASTE_KEY, fresh).then(function () {
+          return backToSection(fresh.destPageUrl).then(function (r) {
+            return continueAfterBack(Q4Cloner, 'create', r);
+          });
+        });
+      });
+    }
+    return pollFor(isFullEditor, 15000).then(function (full) {
+      return getStore(PASTE_KEY).then(function (fresh) {
+        if (!fresh || fresh.phase !== 'create' || !fresh.current) return { resumed: true };
+        if (full) return doCreateFull(Q4Cloner, fresh);
+        if (triesLeft <= 1) {
+          fresh.errors[fresh.current.key] = 'first save never settled';
+          fresh.createQueue.shift();
+          fresh.current = null;
+          return setStore(PASTE_KEY, fresh).then(function () {
+            return backToSection(fresh.destPageUrl).then(function (r) {
+              return continueAfterBack(Q4Cloner, 'create', r);
+            });
+          });
+        }
+        var sk = (fresh.current.key || '') + ':save1';
+        fresh.attempts[sk] = (fresh.attempts[sk] || 0) + 1;
+        return setStore(PASTE_KEY, fresh).then(function () {
+          return saveTop3AndWait(Q4Cloner, triesLeft - 1);
+        });
+      });
+    });
+  }
+
+  function doCreateFull(Q4Cloner, state) {
+    var cur = state.current;
+    var head = state.createQueue[0];
+    if (!cur || !head || !head.entry) {
+      return backToSection(state.destPageUrl).then(function (r) {
+        return continueAfterBack(Q4Cloner, 'create', r);
+      });
+    }
+    var injectP = null;
+    try {
+      injectP = (Q4Cloner && Q4Cloner.injectData) ? Q4Cloner.injectData(head.entry.data) : Promise.resolve({ success: false, appliedCount: 0, missedProps: ['injectData unavailable'] });
+    } catch (e) {
+      injectP = Promise.resolve({ success: false, appliedCount: 0, missedProps: [String((e && e.message) || e)] });
+    }
+    return Promise.resolve(injectP).then(function (res) {
+      state.results = state.results || {};
+      state.results[cur.key] = {
+        name: cur.name,
+        applied: (res && res.appliedCount) || 0,
+        missed: (res && res.missedProps) || []
+      };
+      cur.step = 'verify';
+      return setStore(PASTE_KEY, state);
+    }).then(function () {
+      if (!clickSaveButton()) {
+        state.errors[cur.key] = 'Save button not found (full)';
+        return shiftCreateAndBack(Q4Cloner, state);
+      }
+      return pollFor(function () { return false; }, 3000).then(function () {
+        // Give the postback a moment; if the context survives, verify inline.
+        return getStore(PASTE_KEY).then(function (fresh) {
+          if (!fresh || fresh.phase !== 'create' || !fresh.current) return { resumed: true };
+          return doCreateVerify(Q4Cloner, fresh);
+        });
+      });
+    }).catch(function (e) {
+      state.errors[cur.key] = 'full inject failed: ' + String((e && e.message) || e);
+      return shiftCreateAndBack(Q4Cloner, state);
+    });
+  }
+
+  function doCreateVerify(Q4Cloner, state) {
+    var cur = state.current;
+    var head = state.createQueue[0];
+    if (cur && head && head.entry && head.entry.data && head.entry.data.topLevel) {
+      try {
+        var c = findModuleTopControls();
+        var want = head.entry.data.topLevel.title;
+        if (want !== undefined && c.title && c.title.value !== want) {
+          state.errors[cur.key] = 'verify mismatch: title is "' + c.title.value + '"';
+        }
+      } catch (_) {}
+    }
+    return shiftCreateAndBack(Q4Cloner, state);
+  }
+
+  function shiftCreateAndBack(Q4Cloner, state) {
+    var cur = state.current;
+    if (cur) {
+      state.done.push({ key: cur.key, name: cur.name });
+      state.createQueue.shift();
+      state.current = null;
+    }
+    return setStore(PASTE_KEY, state).then(function () {
+      return backToSection(state.destPageUrl).then(function (r) {
+        return continueAfterBack(Q4Cloner, 'create', r);
+      });
+    });
+  }
+
+  function doCreateOnModule(Q4Cloner, state) {
+    if (!state.current) {
+      var head = state.createQueue[0];
+      if (!head) return backToSection(state.destPageUrl).then(function (r) {
+        return continueAfterBack(Q4Cloner, 'create', r);
+      });
+      // Arrived via Add click: start at top-3. Defensive fill first: if the
+      // editor already settled to full, top-3 values still get set.
+      state.current = { key: head.key, name: head.name, step: 'top3' };
+      return setStore(PASTE_KEY, state).then(function () {
+        return doCreateTop3(Q4Cloner, state);
+      });
+    }
+    if (state.current.step === 'top3') {
+      if (isFullEditor()) {
+        try { fillTopThree(state.createQueue[0].entry); } catch (_) {}
+        state.current.step = 'full';
+        return setStore(PASTE_KEY, state).then(function () {
+          return doCreateFull(Q4Cloner, state);
+        });
+      }
+      return doCreateTop3(Q4Cloner, state);
+    }
+    if (state.current.step === 'full') return doCreateFull(Q4Cloner, state);
+    return doCreateVerify(Q4Cloner, state);
   }
 
   // ---------- storage (chrome.storage with localStorage fallback) ----------

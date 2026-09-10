@@ -796,7 +796,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  // ---- Page (v0.7.1: props paste; modules land in 0.7.5) ----
+  // ---- Page (props + modules provision) ----
   const pageSummary = document.getElementById("pageSummary");
   const pagePasteReport = document.getElementById("pagePasteReport");
   const btnPageCopy = document.getElementById("btnPageCopy");
@@ -914,7 +914,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const active = real.filter(m => !m.dismissed);
     const dismissedCount = real.length - active.length;
     const when = rep.at ? new Date(rep.at).toLocaleString() : "";
-    const modsNote = pageModulesNote(rep) ? " • Modules land in 0.7.5" : "";
+    const modsNote = pageModulesNote(rep) ? " • Modules provisioned via gate" : "";
 
     if (!real.length) {
       pagePasteReport.innerHTML = `<span class="text-on-surface">✓ Last paste (${esc(when)}): ${rep.applied || 0} applied, 0 skipped.${esc(modsNote)}</span>`;
@@ -1167,8 +1167,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const propsNote = selection.props ? `paste ${snapshot.properties?.count || 0} properties, ` : "";
     pagePasteReport.innerHTML =
       `<div class="mb-1 text-on-surface font-medium">Confirm modules paste</div>` +
-      `<div class="mb-2 text-on-surface">This will ${propsNote}inactivate the existing modules on this page and provision ${modsDataCount} modules from the snapshot. ` +
-      `Phase A (inactivate) runs now; creation lands in 0.7.6.</div>` +
+      `<div class="mb-2 text-on-surface">This will ${propsNote}inactivate the existing modules on this page and provision ${modsDataCount} modules from the snapshot (2-step per module, returning via the Section tab).</div>` +
       `<div class="flex gap-2">` +
       `<button data-modules-confirm="proceed" class="flex-1 bg-primary text-on-primary h-[32px] rounded-md font-medium text-[12px]">Proceed</button>` +
       `<button data-modules-confirm="cancel" class="flex-1 bg-surface-container-high text-on-surface h-[32px] rounded-md font-medium text-[12px] border border-outline-variant">Cancel</button>` +
@@ -1204,15 +1203,22 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   async function updatePagePasteView() {
     if (!pagePasteStatus) return;
-    const { q4_page_paste } = await chrome.storage.local.get("q4_page_paste");
+    const { q4_page_paste, q4_page_snapshot } = await chrome.storage.local.get(["q4_page_paste", "q4_page_snapshot"]);
     if (!q4_page_paste || !q4_page_paste.phase) {
-      pagePasteStatus.innerHTML = "";
+      const last = q4_page_snapshot && q4_page_snapshot.modulesPaste;
+      if (last && last.created) {
+        const errs = Object.keys(last.errors || {}).length;
+        pagePasteStatus.innerHTML = `<span class="text-on-surface">Last provision: ${last.created.length} created${errs ? ` • ${errs} with errors` : ""}.</span>`;
+      } else {
+        pagePasteStatus.innerHTML = "";
+      }
       return;
     }
     const done = (q4_page_paste.done || []).length;
     const errs = Object.keys(q4_page_paste.errors || {}).length;
     const total = q4_page_paste.total || 0;
-    const phaseLabel = q4_page_paste.phase === "inactivate" ? "Inactivating existing modules" : ("Phase: " + q4_page_paste.phase);
+    const phaseLabel = q4_page_paste.phase === "inactivate" ? "Inactivating existing modules"
+      : q4_page_paste.phase === "create" ? "Creating modules" : ("Phase: " + q4_page_paste.phase);
     pagePasteStatus.innerHTML =
       `<span class="text-on-surface">${esc(phaseLabel)}: ${done}/${total} done${errs ? ` • ${errs} failed` : ""}.</span> Do not close this window; the tab navigates automatically. ` +
       `<button data-page-paste-cancel class="text-error text-[10px] font-medium hover:underline focus:outline-none rounded px-1">Cancel paste</button>`;
