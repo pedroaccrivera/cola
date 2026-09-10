@@ -822,15 +822,34 @@ document.addEventListener("DOMContentLoaded", async () => {
   async function updatePageView() {
     if (!pageSummary) return;
     const { q4_page_snapshot } = await chrome.storage.local.get("q4_page_snapshot");
+    const modsEl = document.getElementById("pageModulesList");
     if (!q4_page_snapshot || !q4_page_snapshot.properties) {
       pageSummary.textContent = "No page snapshot yet. Open a page editor in the CMS and click Copy.";
+      if (modsEl) modsEl.innerHTML = `<span class="text-on-surface-variant text-[11px]">Modules will be listed here after Copy.</span>`;
       return;
     }
     const n = q4_page_snapshot.properties.count || 0;
     const skipped = (q4_page_snapshot.properties.skipped || []).length;
     const when = q4_page_snapshot.extractedAt ? new Date(q4_page_snapshot.extractedAt).toLocaleString() : "";
     const proj = q4_page_snapshot.projectId ? ` • ${q4_page_snapshot.projectId}` : "";
-    pageSummary.textContent = `Snapshot (${n} properties${skipped ? `, ${skipped} skipped` : ""}${proj}) • ${when}`;
+    const mods = (q4_page_snapshot.modules && q4_page_snapshot.modules.meta) || [];
+    const activeMods = mods.filter(m => !m.inactive).length;
+    pageSummary.textContent = `Snapshot (${n} properties${skipped ? `, ${skipped} skipped` : ""} • ${activeMods}/${mods.length} modules${proj}) • ${when}`;
+    if (modsEl) {
+      if (!mods.length) {
+        modsEl.innerHTML = `<span class="text-on-surface-variant text-[11px]">No modules table on this page (data lands in 0.7.4).</span>`;
+      } else {
+        modsEl.innerHTML = mods.map(m => `
+          <div class="flex justify-between items-center gap-2 py-[3px] border-b border-outline-variant">
+            <div class="min-w-0">
+              <div class="truncate text-on-surface text-[12px]">${esc(m.name)}${m.inactive ? ' <span class="text-on-surface-variant">(inactive — skipped)</span>' : ""}</div>
+              <div class="text-on-surface-variant font-mono-data text-[10px] truncate">${esc(m.region || "")}${m.itemId ? " • " + esc(m.itemId.slice(0, 8)) : ""}</div>
+            </div>
+            <span class="shrink-0 text-[10px] font-medium ${m.inactive ? "text-on-surface-variant" : "text-primary"}">${m.inactive ? "skip" : (m.itemId ? "listed" : "no link")}</span>
+          </div>`).join("") +
+          `<div class="text-on-surface-variant text-[10px] mt-1">Module contents are copied in 0.7.4 (crawl).</div>`;
+      }
+    }
   }
 
   function renderPagePasteReport(res) {

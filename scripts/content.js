@@ -228,7 +228,8 @@ const Q4Cloner = {
       if (!n) {
         throw new Error('Page copy captured 0 fields. Is this a page editor?');
       }
-      this.showToast('Page copied! ' + n + ' properties.', 'success');
+      const mods = (snap.counts && snap.counts.modules) || 0;
+      this.showToast('Page copied! ' + n + ' properties' + (mods ? ' + ' + mods + ' modules listed' : '') + '.', 'success');
       return snap;
     }
     throw new Error('Page module not loaded. Reload the page.');

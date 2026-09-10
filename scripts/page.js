@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.7.2';
+  var VERSION = '0.7.3';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -288,15 +288,95 @@
 
   function extractAll() {
     var props = extractProperties();
+    var mods = listModules();
     var snap = {
       version: VERSION, scope: SCOPE, url: '', projectId: projectId(),
       extractedAt: new Date().toISOString(),
       properties: props,
-      modules: { meta: [], data: {} },
-      counts: { props: props.count || 0, skipped: (props.skipped || []).length, modules: 0 }
+      modules: { meta: mods.items, data: {} },
+      counts: { props: props.count || 0, skipped: (props.skipped || []).length, modules: mods.active, modulesTotal: mods.items.length }
     };
     try { snap.url = window.location.href; } catch (_) {}
     return snap;
+  }
+
+  // ---------- modules discovery (v0.7.3, no navigation) ----------
+  // The h2 determines the table: h2.childform-title span.title == "Modules"
+  // → table#tblModuleInstances.child-table-container in the same block.
+  // Rows: tr[id*="rtrModuleInstances"][id$="_trRow"]; skip rows containing
+  // .badge-content--inactive; link per row:
+  // a.grid-list-action-icon.grid-list-action-edit.
+
+  function findModulesTable() {
+    if (typeof document === 'undefined') return null;
+    try {
+      var spans = document.querySelectorAll('h2.childform-title span.title');
+      for (var i = 0; i < spans.length; i++) {
+        if (norm(spans[i].textContent) !== 'Modules') continue;
+        var h2 = spans[i].closest ? spans[i].closest('h2') : null;
+        var scope = (h2 && h2.parentElement) || document;
+        var tbl = scope.querySelector ? scope.querySelector('table#tblModuleInstances') : null;
+        if (tbl) return tbl;
+      }
+    } catch (_) {}
+    try { return document.getElementById('tblModuleInstances'); } catch (_) { return null; }
+  }
+
+  function parseModuleHref(href) {
+    var out = { href: href || null, itemId: null, workflowId: null, sectionId: null };
+    if (!href) return out;
+    try {
+      var u = new URL(href, window.location.href);
+      out.itemId = u.searchParams.get('ItemID');
+      out.workflowId = u.searchParams.get('ItemWorkflowId');
+      out.sectionId = u.searchParams.get('SectionId');
+    } catch (_) {
+      try {
+        var m = href.match(/[?&]ItemID=([^&]+)/);
+        if (m) out.itemId = decodeURIComponent(m[1]);
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  function listModules() {
+    var tbl = findModulesTable();
+    if (!tbl) return { items: [], active: 0, error: 'modules table not found' };
+    var items = [];
+    var rows = [];
+    try { rows = Array.prototype.slice.call(tbl.querySelectorAll('tr[id*="rtrModuleInstances"]')); } catch (_) {}
+    rows = rows.filter(function (tr) { return /_trRow$/.test(tr.id || ''); });
+    rows.forEach(function (tr, idx) {
+      var name = '';
+      try {
+        var nameEl = tr.querySelector('span[id*="lblModuleName"]');
+        if (nameEl) name = norm(nameEl.textContent);
+      } catch (_) {}
+      var region = '';
+      try {
+        var regEl = tr.querySelector('span[id*="lblRegion"]');
+        if (regEl) region = norm(regEl.textContent);
+      } catch (_) {}
+      var inactive = false;
+      try { inactive = !!tr.querySelector('.badge-content--inactive'); } catch (_) {}
+      var link = null, href = null;
+      try {
+        link = tr.querySelector('a.grid-list-action-icon.grid-list-action-edit');
+        if (link) href = link.getAttribute('href');
+      } catch (_) {}
+      var parsed = parseModuleHref(href);
+      items.push({
+        rowId: tr.id || ('row' + idx),
+        name: name || ('Module ' + (idx + 1)),
+        region: region || '',
+        inactive: inactive,
+        href: parsed.href,
+        itemId: parsed.itemId,
+        workflowId: parsed.workflowId,
+        sectionId: parsed.sectionId
+      });
+    });
+    return { items: items, active: items.filter(function (m) { return !m.inactive; }).length };
   }
 
   // ---------- inject (v0.7.1) ----------
@@ -845,6 +925,8 @@
       findPropsDL: findPropsDL,
       extractProperties: extractProperties,
       extractAll: extractAll,
+      findModulesTable: findModulesTable,
+      listModules: listModules,
       injectProperties: injectProperties,
       injectAll: injectAll,
       getSelection: getSelection,

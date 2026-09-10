@@ -128,6 +128,9 @@
           </label>
         </div>
         <div id="pageSummary" class="text-on-surface-variant text-[11px] mb-2">No page snapshot yet. Open a page editor in the CMS and click Copy.</div>
+        <div id="pageModulesList" class="flex flex-col mb-2 max-h-[160px] overflow-y-auto border border-outline-variant rounded-md p-2">
+          <span class="text-on-surface-variant text-[11px]">Modules will be listed here after Copy.</span>
+        </div>
         <div class="flex rounded-lg overflow-hidden border border-outline-variant w-full shadow-sm mb-2">
           <button id="btnPageCopy" aria-label="Copy page" class="flex-1 bg-surface-container-high text-on-surface h-[36px] flex items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest border-r border-outline-variant focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm">
             <span class="material-symbols-outlined text-[16px]">content_copy</span> Copy
@@ -161,7 +164,7 @@
 
     <!-- Footer -->
     <footer class="fixed bottom-0 w-full p-[8px] px-container-padding bg-surface-container border-t border-outline-variant flex justify-between items-center z-10">
-      <span class="font-label-caps text-on-surface-variant">v0.7.2</span>
+      <span class="font-label-caps text-on-surface-variant">v0.7.3</span>
       <div class="flex gap-4">
         <button id="btnExportJson" aria-label="Export JSON" class="text-primary text-[11px] font-medium hover:underline opacity-80 hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Export JSON</button>
         <button id="btnImportJsonTrigger" aria-label="Import JSON" class="text-primary text-[11px] font-medium hover:underline opacity-80 hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Import JSON</button>
