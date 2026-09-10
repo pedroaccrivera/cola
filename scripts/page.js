@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.7.4';
+  var VERSION = '0.7.5';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -560,7 +560,7 @@
     }
     if (sel.modules !== false) {
       out.modulesPending = true;
-      out.missed.push({ panel: 'modules', id: null, kind: 'panel', label: 'Modules', wanted: null, got: null, reason: 'modules paste lands in 0.7.5 — copy shells manually for now' });
+      out.missed.push({ panel: 'modules', id: null, kind: 'panel', label: 'Modules', wanted: null, got: null, reason: 'modules provision via Paste gate (inactivate in 0.7.5, create in 0.7.6)' });
     }
     return out;
   }
@@ -1036,6 +1036,242 @@
     });
   }
 
+  // ---------- modules paste, phase A: inactivate existing (v0.7.5) ----------
+  // Paste state survives full WebForms postbacks in q4_page_paste:
+  // { phase:'inactivate', destPageUrl, selection, queue:[{itemId,name,href}],
+  //   done:[itemId], errors:{itemId:reason}, attempts:{itemId:n}, total, startedAt }
+  // Return trips module→page ALWAYS go through the CMS-native Section tab
+  // (span.rtsTxt == "Section"), with destPageUrl navigation as fallback.
+
+  var PASTE_KEY = 'q4_page_paste';
+
+  function getPasteState() { return getStore(PASTE_KEY); }
+
+  function cancelPasteState() { return setStore(PASTE_KEY, null); }
+
+  function pollFor(condFn, timeoutMs, stepMs) {
+    timeoutMs = timeoutMs || 10000;
+    stepMs = stepMs || 250;
+    return new Promise(function (resolve) {
+      var deadline = Date.now() + timeoutMs;
+      (function tick() {
+        var ok = false;
+        try { ok = !!condFn(); } catch (_) {}
+        if (ok) { resolve(true); return; }
+        if (Date.now() >= deadline) { resolve(false); return; }
+        setTimeout(tick, stepMs);
+      })();
+    });
+  }
+
+  function findSectionTabLink() {
+    try {
+      var spans = document.querySelectorAll('span.rtsTxt');
+      for (var i = 0; i < spans.length; i++) {
+        if (norm(spans[i].textContent) !== 'Section') continue;
+        var a = spans[i].closest ? spans[i].closest('a') : null;
+        if (a) return a;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /**
+   * CMS-native return to the page editor. Tab switches are postbacks (all
+   * tab hrefs are identical), so poll for the page-editor DOM instead of
+   * watching for navigation. Falls back to destPageUrl navigation.
+   */
+  function backToSection(destPageUrl, timeoutMs) {
+    var link = findSectionTabLink();
+    if (link) {
+      try { link.click(); } catch (_) {}
+      return pollFor(isPageEditPage, timeoutMs || 12000).then(function (arrived) {
+        if (arrived) return { ok: true, via: 'tab' };
+        if (destPageUrl) { go(destPageUrl); return { ok: false, via: 'url', navigated: true }; }
+        return { ok: false, via: 'tab-timeout' };
+      });
+    }
+    if (destPageUrl) { go(destPageUrl); return Promise.resolve({ ok: false, via: 'url', navigated: true }); }
+    return Promise.resolve({ ok: false, via: 'no-tab' });
+  }
+
+  function findActiveCheckbox() {
+    try { return document.querySelector('input[type="checkbox"][id*="chkActive"]'); } catch (_) { return null; }
+  }
+
+  function clickSaveButton() {
+    try {
+      var anchors = Array.prototype.slice.call(document.querySelectorAll('.form-button-panel a[id*="btnSave"]'));
+      var save = null, i;
+      for (i = 0; i < anchors.length; i++) {
+        if (/btnSave$/.test(anchors[i].id || '') && norm(anchors[i].textContent) === 'Save') { save = anchors[i]; break; }
+      }
+      if (!save) {
+        for (i = 0; i < anchors.length; i++) {
+          if (norm(anchors[i].textContent) === 'Save') { save = anchors[i]; break; }
+        }
+      }
+      if (!save) return false;
+      save.click();
+      return true;
+    } catch (_) { return false; }
+  }
+
+  function queueIndex(queue, itemId) {
+    for (var i = 0; i < queue.length; i++) {
+      if (queue[i].itemId && queue[i].itemId === itemId) return i;
+    }
+    return -1;
+  }
+
+  function startModulesPaste(selection) {
+    return getStore('q4_page_snapshot').then(function (snap) {
+      if (!isPageEditPage()) throw new Error('Open the destination page editor first.');
+      if (!snap || !snap.modules || !snap.modules.data || !Object.keys(snap.modules.data).length) {
+        throw new Error('No module contents. Run Copy contents on the origin page first.');
+      }
+      var sel = selection || { props: true, modules: true };
+      var listed = listModules();
+      var queue = listed.items
+        .filter(function (m) { return !m.inactive && m.href; })
+        .map(function (m) { return { itemId: m.itemId, name: m.name, region: m.region, href: m.href }; });
+      var state = {
+        phase: 'inactivate', destPageUrl: '', selection: sel,
+        queue: queue, done: [], errors: {}, attempts: {},
+        total: queue.length, startedAt: new Date().toISOString()
+      };
+      try { state.destPageUrl = window.location.href; } catch (_) {}
+      return setStore(PASTE_KEY, state).then(function () { return state; });
+    });
+  }
+
+  function advanceInactivate(state, idx) {
+    state.queue.splice(idx, 1);
+    return setStore(PASTE_KEY, state).then(function () {
+      if (!state.queue.length) {
+        go(state.destPageUrl || window.location.href);
+        return { resumed: true, navigated: true };
+      }
+      go(state.queue[0].href);
+      return { resumed: true, navigated: true };
+    });
+  }
+
+  function finalizeInactivate(Q4Cloner, state) {
+    var summary = {
+      at: new Date().toISOString(),
+      inactivated: (state.done || []).length,
+      errors: state.errors || {}
+    };
+    return getStore('q4_page_snapshot').then(function (snap) {
+      if (snap) {
+        snap.inactivateSummary = summary;
+        return setStore('q4_page_snapshot', snap);
+      }
+      return null;
+    }).then(function () {
+      return setStore(PASTE_KEY, null);
+    }).then(function () {
+      var errCount = Object.keys(summary.errors).length;
+      try {
+        completeOverlay({
+          title: errCount ? 'Inactivation done — review errors' : 'Existing modules inactivated!',
+          lines: [
+            summary.inactivated + ' modules inactivated' + (errCount ? ', ' + errCount + ' failed.' : '.'),
+            'Module creation lands in 0.7.6 — run Paste again then.'
+          ]
+        });
+      } catch (_) {}
+      try {
+        if (Q4Cloner) Q4Cloner.showToast('Inactivated ' + summary.inactivated + ' modules' + (errCount ? ' (' + errCount + ' failed)' : '') + '.', errCount ? 'warn' : 'success');
+      } catch (_) {}
+      return { resumed: true, finished: true, summary: summary };
+    });
+  }
+
+  function doInactivateResume(Q4Cloner, state) {
+    if (isPageEditPage()) {
+      if (state.queue.length) {
+        var next = state.queue[0];
+        try { showOverlay('Inactivating existing modules. Please wait…', 'Next: ' + (next.name || next.itemId)); } catch (_) {}
+        go(next.href);
+        return Promise.resolve({ resumed: true, navigated: true });
+      }
+      return finalizeInactivate(Q4Cloner, state);
+    }
+    if (!isModuleEditPage()) return Promise.resolve({ resumed: false, reason: 'neither page nor module editor' });
+    var itemId = parseItemId();
+    var idx = queueIndex(state.queue, itemId);
+    if (idx < 0) return Promise.resolve({ resumed: false, reason: 'module not in queue' });
+    var item = state.queue[idx];
+    var pos = (state.total || state.queue.length) - state.queue.length + 1;
+    try { showOverlay('Inactivating existing modules. Please wait…', 'Module ' + pos + ' of ' + (state.total || '?') + ' — ' + (item.name || itemId)); } catch (_) {}
+    var chk = findActiveCheckbox();
+    if (!chk) {
+      state.errors[itemId] = 'Active checkbox not found';
+      return advanceInactivate(state, idx);
+    }
+    if (!chk.checked) {
+      state.done.push(itemId);
+      return setStore(PASTE_KEY, state).then(function () {
+        return backToSection(state.destPageUrl).then(function () {
+          return { resumed: true, navigated: true };
+        });
+      });
+    }
+    var attempts = state.attempts[itemId] || 0;
+    if (attempts >= 2) {
+      state.errors[itemId] = 'still active after 2 saves (CMS validation?)';
+      return advanceInactivate(state, idx);
+    }
+    try { chk.click(); } catch (_) { chk.checked = false; }
+    try { chk.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
+    state.attempts[itemId] = attempts + 1;
+    return setStore(PASTE_KEY, state).then(function () {
+      if (!clickSaveButton()) {
+        state.errors[itemId] = 'Save button not found';
+        return advanceInactivate(state, idx);
+      }
+      // Save postbacks (context dies on reload). If it doesn't reload,
+      // poll for the unchecked state, then head back in this context.
+      return pollFor(function () {
+        var c = findActiveCheckbox();
+        return c && !c.checked;
+      }, 12000).then(function (nowInactive) {
+        return getStore(PASTE_KEY).then(function (fresh) {
+          if (!fresh) return { resumed: true };
+          var fidx = queueIndex(fresh.queue, itemId);
+          if (fidx < 0) return { resumed: true };
+          if (nowInactive) {
+            fresh.done.push(itemId);
+            return setStore(PASTE_KEY, fresh).then(function () {
+              return backToSection(fresh.destPageUrl).then(function () {
+                return { resumed: true, navigated: true };
+              });
+            });
+          }
+          return backToSection(fresh.destPageUrl).then(function () {
+            return { resumed: true, navigated: true };
+          });
+        });
+      });
+    });
+  }
+
+  function resumePaste(Q4Cloner) {
+    return getPasteState().then(function (state) {
+      if (!state || !state.phase) return { resumed: false };
+      if (state.phase === 'inactivate') return doInactivateResume(Q4Cloner, state);
+      if (state.phase === 'create') return doCreateResume(Q4Cloner, state); // v0.7.6
+      return { resumed: false, reason: 'unknown phase' };
+    });
+  }
+
+  /** v0.7.6 stub: provision loop (Add → top-3 → save → full → save → Section). */
+  function doCreateResume(Q4Cloner, state) {
+    return Promise.resolve({ resumed: false, reason: 'create phase lands in 0.7.6' });
+  }
+
   // ---------- storage (chrome.storage with localStorage fallback) ----------
   function getStore(key) {
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
@@ -1083,6 +1319,13 @@
       cancelCrawl: cancelCrawl,
       resumeCrawl: resumeCrawl,
       saveModuleData: saveModuleData,
+      getPasteState: getPasteState,
+      cancelPasteState: cancelPasteState,
+      startModulesPaste: startModulesPaste,
+      resumePaste: resumePaste,
+      backToSection: backToSection,
+      clickSaveButton: clickSaveButton,
+      findSectionTabLink: findSectionTabLink,
       injectProperties: injectProperties,
       injectAll: injectAll,
       getSelection: getSelection,

@@ -289,7 +289,25 @@ const Q4Cloner = {
     return { ok: false, reason: 'Page module not loaded. Reload the page.' };
   },
 
-  /** v0.7.4: resume an active modules copy-crawl after each navigation. */
+  /** v0.7.5: resume an active modules paste (inactivate/create) after each navigation. */
+  async maybeResumePagePaste() {
+    try {
+      if (typeof window === 'undefined') return { resumed: false };
+      if (window.__q4pagePasteRunning) return { resumed: false, reason: 'already running' };
+      window.__q4pagePasteRunning = true;
+      try {
+        if (window.Q4Page && window.Q4Page.resumePaste) {
+          return await window.Q4Page.resumePaste(this);
+        }
+      } finally {
+        window.__q4pagePasteRunning = false;
+      }
+    } catch (e) {
+      try { this.showToast('Paste resume failed: ' + String((e && e.message) || e), 'warn'); } catch (_) {}
+      return { resumed: false, error: String((e && e.message) || e) };
+    }
+    return { resumed: false };
+  },
   async maybeResumePageCrawl() {
     try {
       if (typeof window === 'undefined') return { resumed: false };
@@ -1337,14 +1355,22 @@ if (typeof window !== 'undefined') {
 
 // Initialize Toolbar when page is ready
 if (typeof document !== 'undefined') {
-  const bootPageCrawl = () => {
-    try { Q4Cloner.maybeResumePageCrawl(); } catch (_) {}
+  const bootPageFlows = () => {
+    // Paste first (destructive ops take precedence); crawl only if paste
+    // didn't take over this load (navigated/waiting mean it did).
+    (async () => {
+      try {
+        const r = await Q4Cloner.maybeResumePagePaste();
+        if (r && (r.navigated || r.waiting)) return;
+      } catch (_) {}
+      try { await Q4Cloner.maybeResumePageCrawl(); } catch (_) {}
+    })();
   };
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => { Q4Cloner.injectToolbar(); bootPageCrawl(); });
+    document.addEventListener('DOMContentLoaded', () => { Q4Cloner.injectToolbar(); bootPageFlows(); });
   } else {
     Q4Cloner.injectToolbar();
-    bootPageCrawl();
+    bootPageFlows();
   }
 
   // Fallback observer for dynamic DOM loads
@@ -1477,6 +1503,45 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
       (async () => {
         try {
           if (window.Q4Page) await window.Q4Page.cancelCrawl();
+          sendResponse({ success: true });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PAGE_PASTE_MODULES_START') {
+      (async () => {
+        try {
+          if (!window.Q4Page) throw new Error('Page module not loaded. Reload the page.');
+          const st = await window.Q4Page.startModulesPaste(request.selection);
+          sendResponse({ success: true, phase: st.phase, total: st.total });
+          if (st.phase === 'inactivate' && st.queue.length) {
+            const first = st.queue[0];
+            setTimeout(() => { try { window.location.href = first.href; } catch (_) {} }, 400);
+          } else {
+            // Fresh page (nothing to inactivate): finalize inline.
+            try { await Q4Cloner.maybeResumePagePaste(); } catch (_) {}
+          }
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PAGE_PASTE_STATUS') {
+      (async () => {
+        try {
+          if (!window.Q4Page) throw new Error('Page module not loaded.');
+          sendResponse({ success: true, state: await window.Q4Page.getPasteState() });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PAGE_PASTE_CANCEL') {
+      (async () => {
+        try {
+          if (window.Q4Page) await window.Q4Page.cancelPasteState();
+          try { window.Q4Page.hideOverlay(); } catch (_) {}
           sendResponse({ success: true });
         } catch (e) {
           sendResponse({ success: false, error: String((e && e.message) || e) });

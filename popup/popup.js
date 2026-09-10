@@ -1031,6 +1031,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (area === "local" && (changes.q4_page_crawl || changes.q4_page_snapshot)) {
         updatePageCrawlView();
       }
+      if (area === "local" && changes.q4_page_paste) {
+        updatePagePasteView();
+      }
     });
   } catch (_) {}
 
@@ -1130,11 +1133,21 @@ document.addEventListener("DOMContentLoaded", async () => {
           showNotification("Select at least Properties or Modules.", "error");
           return;
         }
+        const modsDataCount = Object.keys((q4_page_snapshot.modules && q4_page_snapshot.modules.data) || {}).length;
+        if (selection.modules && modsDataCount > 0) {
+          // Destructive path → explicit confirmation gate (v0.7.5).
+          showModulesPasteConfirm(q4_page_snapshot, selection, tab.id);
+          return;
+        }
+        if (selection.modules && modsDataCount === 0) {
+          showNotification("Modules selected but no contents copied. Run Copy contents first (or uncheck Modules).", "error");
+          return;
+        }
         showNotification("Pasting page…");
         const res = await sendMessageToTab(tab.id, { action: "PAGE_INJECT", data: q4_page_snapshot, selection });
         if (res && res.success) {
           renderPagePasteReport(res);
-          const skipped = (res.missedProps || []).filter(m => !(m.panel === "modules" && /0\.7\.5/.test(m.reason || "")));
+          const skipped = (res.missedProps || []).filter(m => m.panel !== "modules");
           showNotification(skipped.length
             ? `${res.appliedCount} pasted, ${skipped.length} skipped. Review, then Save manually.`
             : `${res.appliedCount} page fields pasted! Review, then Save manually.`);
@@ -1145,6 +1158,81 @@ document.addEventListener("DOMContentLoaded", async () => {
         showNotification(err.message, "error");
       }
     });
+  }
+
+  // ---- Modules paste confirmation gate (v0.7.5, destructive) ----
+  async function showModulesPasteConfirm(snapshot, selection, tabId) {
+    if (!pagePasteReport) return;
+    const modsDataCount = Object.keys((snapshot.modules && snapshot.modules.data) || {}).length;
+    const propsNote = selection.props ? `paste ${snapshot.properties?.count || 0} properties, ` : "";
+    pagePasteReport.innerHTML =
+      `<div class="mb-1 text-on-surface font-medium">Confirm modules paste</div>` +
+      `<div class="mb-2 text-on-surface">This will ${propsNote}inactivate the existing modules on this page and provision ${modsDataCount} modules from the snapshot. ` +
+      `Phase A (inactivate) runs now; creation lands in 0.7.6.</div>` +
+      `<div class="flex gap-2">` +
+      `<button data-modules-confirm="proceed" class="flex-1 bg-primary text-on-primary h-[32px] rounded-md font-medium text-[12px]">Proceed</button>` +
+      `<button data-modules-confirm="cancel" class="flex-1 bg-surface-container-high text-on-surface h-[32px] rounded-md font-medium text-[12px] border border-outline-variant">Cancel</button>` +
+      `</div>`;
+    pagePasteReport.querySelector('[data-modules-confirm="cancel"]').addEventListener("click", () => updatePageReportView());
+    pagePasteReport.querySelector('[data-modules-confirm="proceed"]').addEventListener("click", async () => {
+      try {
+        if (selection.props) {
+          showNotification("Pasting properties first…");
+          const r1 = await sendMessageToTab(tabId, { action: "PAGE_INJECT", data: snapshot, selection: { props: true, modules: false } });
+          if (!r1 || !r1.success) {
+            showNotification("Properties paste failed: " + ((r1 && r1.error) || "unknown"), "error");
+            return;
+          }
+          renderPagePasteReport(r1);
+        }
+        showNotification("Starting inactivation… the tab will navigate.");
+        const r2 = await sendMessageToTab(tabId, { action: "PAGE_PASTE_MODULES_START", selection });
+        if (r2 && r2.success) {
+          showNotification(r2.total ? `Inactivating ${r2.total} modules…` : "Nothing to inactivate.");
+          window.close();
+        } else {
+          showNotification("Modules paste failed: " + ((r2 && r2.error) || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  // ---- Paste run status (v0.7.5) ----
+  const pagePasteStatus = document.getElementById("pagePasteStatus");
+
+  async function updatePagePasteView() {
+    if (!pagePasteStatus) return;
+    const { q4_page_paste } = await chrome.storage.local.get("q4_page_paste");
+    if (!q4_page_paste || !q4_page_paste.phase) {
+      pagePasteStatus.innerHTML = "";
+      return;
+    }
+    const done = (q4_page_paste.done || []).length;
+    const errs = Object.keys(q4_page_paste.errors || {}).length;
+    const total = q4_page_paste.total || 0;
+    const phaseLabel = q4_page_paste.phase === "inactivate" ? "Inactivating existing modules" : ("Phase: " + q4_page_paste.phase);
+    pagePasteStatus.innerHTML =
+      `<span class="text-on-surface">${esc(phaseLabel)}: ${done}/${total} done${errs ? ` • ${errs} failed` : ""}.</span> Do not close this window; the tab navigates automatically. ` +
+      `<button data-page-paste-cancel class="text-error text-[10px] font-medium hover:underline focus:outline-none rounded px-1">Cancel paste</button>`;
+    const btn = pagePasteStatus.querySelector("[data-page-paste-cancel]");
+    if (btn) {
+      btn.addEventListener("click", async () => {
+        try {
+          const tab = await getActiveTab();
+          if (tab?.id) {
+            try { await sendMessageToTab(tab.id, { action: "PAGE_PASTE_CANCEL" }); } catch (_) {}
+          } else {
+            await chrome.storage.local.remove("q4_page_paste");
+          }
+          await updatePagePasteView();
+          showNotification("Paste cancelled. Progress so far is kept.");
+        } catch (err) {
+          showNotification(err.message, "error");
+        }
+      });
+    }
   }
 
   // ---- Page modules crawl (v0.7.4) ----
@@ -1225,4 +1313,5 @@ document.addEventListener("DOMContentLoaded", async () => {
   await updatePageView();
   await updatePageReportView();
   await updatePageCrawlView();
+  await updatePagePasteView();
 });
