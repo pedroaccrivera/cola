@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.7.3';
+  var VERSION = '0.7.4';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -887,6 +887,155 @@
     actions.appendChild(btn);
   }
 
+  // ---------- modules copy crawl (v0.7.4) ----------
+  // Sequential same-tab navigation: origin page → each active module's
+  // edit-link → back to origin. State survives full WebForms postbacks in
+  // q4_page_crawl { origin, queue:[{itemId,name,region,href}], done:[itemId],
+  // errors:{itemId:reason}, startedAt }. Module contents land incrementally
+  // in snapshot.modules.data, so cancelling keeps partial progress.
+
+  var CRAWL_KEY = 'q4_page_crawl';
+
+  function parseItemId(url) {
+    try {
+      var u = new URL(url || window.location.href, window.location.href);
+      return u.searchParams.get('ItemID');
+    } catch (_) { return null; }
+  }
+
+  function isModuleEditPage() {
+    if (typeof document === 'undefined') return false;
+    if (isPageEditPage()) return false;
+    try {
+      return !!document.querySelector('input[id*="txtModuleTitle"]');
+    } catch (_) { return false; }
+  }
+
+  function getCrawlState() { return getStore(CRAWL_KEY); }
+
+  function cancelCrawl() { return setStore(CRAWL_KEY, null); }
+
+  function startCrawl() {
+    return getStore('q4_page_snapshot').then(function (snap) {
+      var listed = listModules();
+      var queue = listed.items
+        .filter(function (m) { return !m.inactive && m.href; })
+        .map(function (m) { return { itemId: m.itemId, name: m.name, region: m.region, href: m.href }; });
+      if (!queue.length) throw new Error('No active modules with edit links to crawl.');
+      var state = {
+        origin: '', queue: queue, done: [], errors: {},
+        total: queue.length, startedAt: new Date().toISOString()
+      };
+      try { state.origin = window.location.href; } catch (_) {}
+      return setStore(CRAWL_KEY, state).then(function () { return state; });
+    });
+  }
+
+  function saveModuleData(itemId, moduleData, meta) {
+    return getStore('q4_page_snapshot').then(function (snap) {
+      if (!snap) throw new Error('No page snapshot. Copy the page first.');
+      snap.modules = snap.modules || { meta: [], data: {} };
+      snap.modules.data = snap.modules.data || {};
+      snap.modules.data[itemId] = {
+        meta: meta || null,
+        data: moduleData,
+        copiedAt: new Date().toISOString(),
+        propCount: moduleData.propCount || Object.keys(moduleData.properties || {}).length
+      };
+      var n = Object.keys(snap.modules.data).length;
+      snap.counts = snap.counts || {};
+      snap.counts.modulesData = n;
+      return setStore('q4_page_snapshot', snap).then(function () { return snap; });
+    });
+  }
+
+  function go(url, delayMs) {
+    setTimeout(function () {
+      try { window.location.href = url; } catch (_) {}
+    }, delayMs == null ? 400 : delayMs);
+  }
+
+  /**
+   * Called on every page load from the content script. Returns a status
+   * object; navigates away when the crawl must continue elsewhere.
+   * Q4Cloner (content.js) is passed in for module extractData().
+   */
+  function resumeCrawl(Q4Cloner) {
+    return getCrawlState().then(function (state) {
+      if (!state || !state.queue) return { resumed: false };
+      // Back on the origin page with an empty queue → finalize.
+      if (isPageEditPage()) {
+        if (state.queue.length) return { resumed: false, reason: 'queue not empty on origin' };
+        var okCount = (state.done || []).length;
+        var errCount = Object.keys(state.errors || {}).length;
+        return setStore(CRAWL_KEY, null).then(function () {
+          try {
+            if (Q4Cloner) Q4Cloner.showToast(
+              'Module contents copied! ' + okCount + ' modules' + (errCount ? ' (' + errCount + ' failed)' : '') + '.',
+              errCount ? 'warn' : 'success');
+          } catch (_) {}
+          return { resumed: true, finished: true, done: okCount, errors: errCount };
+        });
+      }
+      if (!isModuleEditPage()) return { resumed: false, reason: 'neither page nor module editor' };
+      var itemId = parseItemId();
+      var idx = -1;
+      for (var i = 0; i < state.queue.length; i++) {
+        if (state.queue[i].itemId && state.queue[i].itemId === itemId) { idx = i; break; }
+      }
+      if (idx < 0) {
+        // Unknown module page while a crawl is active: leave it alone.
+        return { resumed: false, reason: 'module not in queue' };
+      }
+      if ((state.done || []).indexOf(itemId) >= 0) {
+        // Already captured (e.g. double resume): just move on.
+        state.queue.splice(idx, 1);
+        return setStore(CRAWL_KEY, state).then(function () {
+          go(state.queue.length ? state.queue[0].href : (state.origin || window.location.href));
+          return { resumed: true, finished: false, navigated: true };
+        });
+      }
+      var item = state.queue[idx];
+      var pos = (state.total || state.queue.length) - state.queue.length + 1;
+      try { showOverlay('Copying module contents. Please wait…', 'Module ' + pos + ' of ' + (state.total || '?') + ' — ' + (item.name || itemId)); } catch (_) {}
+      var extractP = null;
+      try {
+        extractP = (Q4Cloner && Q4Cloner.extractData) ? Q4Cloner.extractData() : Promise.resolve(null);
+      } catch (e) {
+        extractP = Promise.resolve(null);
+      }
+      return Promise.resolve(extractP).then(function (data) {
+        if (!data) {
+          state.errors[itemId] = 'extract returned nothing';
+        } else {
+          return saveModuleData(itemId, data, { name: item.name, region: item.region, href: item.href }).then(function () {
+            state.done.push(itemId);
+          }, function (e) {
+            state.errors[itemId] = String((e && e.message) || e);
+          });
+        }
+      }).then(function () {
+        state.queue.splice(idx, 1);
+        if (!state.queue.length) {
+          return setStore(CRAWL_KEY, state).then(function () {
+            go(state.origin || document.referrer || window.location.href);
+            return { resumed: true, finished: false, navigated: true };
+          });
+        }
+        return setStore(CRAWL_KEY, state).then(function () {
+          go(state.queue[0].href);
+          return { resumed: true, finished: false, navigated: true };
+        });
+      }).catch(function (e) {
+        try { state.errors[itemId] = String((e && e.message) || e); } catch (_) {}
+        return setStore(CRAWL_KEY, state).then(function () {
+          go(state.queue.length ? state.queue[0].href : (state.origin || window.location.href));
+          return { resumed: true, finished: false, navigated: true };
+        });
+      });
+    });
+  }
+
   // ---------- storage (chrome.storage with localStorage fallback) ----------
   function getStore(key) {
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
@@ -927,6 +1076,13 @@
       extractAll: extractAll,
       findModulesTable: findModulesTable,
       listModules: listModules,
+      parseItemId: parseItemId,
+      isModuleEditPage: isModuleEditPage,
+      startCrawl: startCrawl,
+      getCrawlState: getCrawlState,
+      cancelCrawl: cancelCrawl,
+      resumeCrawl: resumeCrawl,
+      saveModuleData: saveModuleData,
       injectProperties: injectProperties,
       injectAll: injectAll,
       getSelection: getSelection,

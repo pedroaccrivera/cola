@@ -288,6 +288,26 @@ const Q4Cloner = {
     }
     return { ok: false, reason: 'Page module not loaded. Reload the page.' };
   },
+
+  /** v0.7.4: resume an active modules copy-crawl after each navigation. */
+  async maybeResumePageCrawl() {
+    try {
+      if (typeof window === 'undefined') return { resumed: false };
+      if (window.__q4pageCrawlRunning) return { resumed: false, reason: 'already running' };
+      window.__q4pageCrawlRunning = true;
+      try {
+        if (window.Q4Page && window.Q4Page.resumeCrawl) {
+          return await window.Q4Page.resumeCrawl(this);
+        }
+      } finally {
+        window.__q4pageCrawlRunning = false;
+      }
+    } catch (e) {
+      try { this.showToast('Crawl resume failed: ' + String((e && e.message) || e), 'warn'); } catch (_) {}
+      return { resumed: false, error: String((e && e.message) || e) };
+    }
+    return { resumed: false };
+  },
   // --- MAIN world bridge (v0.5.0) ---
   _ensureMainBridge() {
     if (this._mainBridgeReady) return;
@@ -1317,10 +1337,14 @@ if (typeof window !== 'undefined') {
 
 // Initialize Toolbar when page is ready
 if (typeof document !== 'undefined') {
+  const bootPageCrawl = () => {
+    try { Q4Cloner.maybeResumePageCrawl(); } catch (_) {}
+  };
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => Q4Cloner.injectToolbar());
+    document.addEventListener('DOMContentLoaded', () => { Q4Cloner.injectToolbar(); bootPageCrawl(); });
   } else {
     Q4Cloner.injectToolbar();
+    bootPageCrawl();
   }
 
   // Fallback observer for dynamic DOM loads
@@ -1421,6 +1445,39 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
             Q4Cloner.showToast(msg, 'warn');
             sendResponse({ success: false, error: msg });
           }
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PAGE_CRAWL_START') {
+      (async () => {
+        try {
+          if (!window.Q4Page) throw new Error('Page module not loaded. Reload the page.');
+          const st = await window.Q4Page.startCrawl();
+          sendResponse({ success: true, total: st.total });
+          const first = st.queue[0];
+          setTimeout(() => { try { window.location.href = first.href; } catch (_) {} }, 400);
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PAGE_CRAWL_STATUS') {
+      (async () => {
+        try {
+          if (!window.Q4Page) throw new Error('Page module not loaded.');
+          sendResponse({ success: true, state: await window.Q4Page.getCrawlState() });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PAGE_CRAWL_CANCEL') {
+      (async () => {
+        try {
+          if (window.Q4Page) await window.Q4Page.cancelCrawl();
+          sendResponse({ success: true });
         } catch (e) {
           sendResponse({ success: false, error: String((e && e.message) || e) });
         }

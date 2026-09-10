@@ -833,21 +833,26 @@ document.addEventListener("DOMContentLoaded", async () => {
     const when = q4_page_snapshot.extractedAt ? new Date(q4_page_snapshot.extractedAt).toLocaleString() : "";
     const proj = q4_page_snapshot.projectId ? ` • ${q4_page_snapshot.projectId}` : "";
     const mods = (q4_page_snapshot.modules && q4_page_snapshot.modules.meta) || [];
+    const modsData = (q4_page_snapshot.modules && q4_page_snapshot.modules.data) || {};
     const activeMods = mods.filter(m => !m.inactive).length;
-    pageSummary.textContent = `Snapshot (${n} properties${skipped ? `, ${skipped} skipped` : ""} • ${activeMods}/${mods.length} modules${proj}) • ${when}`;
+    pageSummary.textContent = `Snapshot (${n} properties${skipped ? `, ${skipped} skipped` : ""} • ${activeMods}/${mods.length} modules • ${Object.keys(modsData).length} contents${proj}) • ${when}`;
     if (modsEl) {
       if (!mods.length) {
-        modsEl.innerHTML = `<span class="text-on-surface-variant text-[11px]">No modules table on this page (data lands in 0.7.4).</span>`;
+        modsEl.innerHTML = `<span class="text-on-surface-variant text-[11px]">No modules table on this page.</span>`;
       } else {
-        modsEl.innerHTML = mods.map(m => `
+        modsEl.innerHTML = mods.map(m => {
+          const d = (m.itemId && modsData[m.itemId]) || null;
+          const state = m.inactive ? "skip" : (d ? `${d.propCount || 0} props` : (m.href ? "listed" : "no link"));
+          const stateCls = m.inactive ? "text-on-surface-variant" : (d ? "text-primary" : "text-on-surface-variant");
+          return `
           <div class="flex justify-between items-center gap-2 py-[3px] border-b border-outline-variant">
             <div class="min-w-0">
               <div class="truncate text-on-surface text-[12px]">${esc(m.name)}${m.inactive ? ' <span class="text-on-surface-variant">(inactive — skipped)</span>' : ""}</div>
               <div class="text-on-surface-variant font-mono-data text-[10px] truncate">${esc(m.region || "")}${m.itemId ? " • " + esc(m.itemId.slice(0, 8)) : ""}</div>
             </div>
-            <span class="shrink-0 text-[10px] font-medium ${m.inactive ? "text-on-surface-variant" : "text-primary"}">${m.inactive ? "skip" : (m.itemId ? "listed" : "no link")}</span>
-          </div>`).join("") +
-          `<div class="text-on-surface-variant text-[10px] mt-1">Module contents are copied in 0.7.4 (crawl).</div>`;
+            <span class="shrink-0 text-[10px] font-medium ${stateCls}">${esc(state)}</span>
+          </div>`;
+        }).join("");
       }
     }
   }
@@ -1023,6 +1028,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         updatePageReportView();
         updatePageView();
       }
+      if (area === "local" && (changes.q4_page_crawl || changes.q4_page_snapshot)) {
+        updatePageCrawlView();
+      }
     });
   } catch (_) {}
 
@@ -1139,6 +1147,73 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
+  // ---- Page modules crawl (v0.7.4) ----
+  const pageCrawlStatus = document.getElementById("pageCrawlStatus");
+  const btnPageCrawl = document.getElementById("btnPageCrawl");
+  const btnPageCrawlCancel = document.getElementById("btnPageCrawlCancel");
+
+  async function updatePageCrawlView() {
+    if (!pageCrawlStatus) return;
+    const { q4_page_crawl } = await chrome.storage.local.get("q4_page_crawl");
+    const showCancel = (show) => {
+      if (!btnPageCrawlCancel) return;
+      btnPageCrawlCancel.classList.toggle("hidden", !show);
+      btnPageCrawlCancel.classList.toggle("flex", show);
+    };
+    if (!q4_page_crawl || !q4_page_crawl.queue) {
+      pageCrawlStatus.textContent = "No crawl running.";
+      showCancel(false);
+      return;
+    }
+    const done = (q4_page_crawl.done || []).length;
+    const errs = Object.keys(q4_page_crawl.errors || {}).length;
+    const total = q4_page_crawl.total || (done + q4_page_crawl.queue.length + errs);
+    pageCrawlStatus.innerHTML = `<span class="text-on-surface">Crawling module contents: ${done}/${total} done${errs ? ` • ${errs} failed` : ""}.</span> Do not close this window; the tab navigates automatically.`;
+    showCancel(true);
+  }
+
+  if (btnPageCrawl) {
+    btnPageCrawl.addEventListener("click", async () => {
+      try {
+        const { q4_page_snapshot } = await chrome.storage.local.get("q4_page_snapshot");
+        if (!q4_page_snapshot) {
+          showNotification("Copy the page first (Copy button above).", "error");
+          return;
+        }
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        showNotification("Starting module crawl… the tab will navigate.");
+        const res = await sendMessageToTab(tab.id, { action: "PAGE_CRAWL_START" });
+        if (res && res.success) {
+          showNotification(`Crawling ${res.total} modules…`);
+          window.close();
+        } else {
+          showNotification("Crawl failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  if (btnPageCrawlCancel) {
+    btnPageCrawlCancel.addEventListener("click", async () => {
+      try {
+        const tab = await getActiveTab();
+        if (tab?.id) {
+          try { await sendMessageToTab(tab.id, { action: "PAGE_CRAWL_CANCEL" }); } catch (_) {}
+        } else {
+          await chrome.storage.local.remove("q4_page_crawl");
+        }
+        await updatePageCrawlView();
+        await updatePageView();
+        showNotification("Crawl cancelled. Contents already copied are kept.");
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
   // Initial render
   await updateClipboardView();
   await updateHistoryView();
@@ -1149,4 +1224,5 @@ document.addEventListener("DOMContentLoaded", async () => {
   await renderPageSelection();
   await updatePageView();
   await updatePageReportView();
+  await updatePageCrawlView();
 });
