@@ -302,6 +302,8 @@ const Q4Cloner = {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const r = await this._callMain('save', null);
+        // v0.7.13: Ariadne breadcrumb for the save path.
+        try { console.log('[cola:page-paste][save] MAIN bridge -> ' + (r && r.ok ? 'CLICKED' : 'no-response')); } catch (_) {}
         if (r && r.ok) return 'main';
       } catch (_) {}
       if (attempt === 0) {
@@ -1507,6 +1509,8 @@ if (typeof document !== 'undefined') {
         window.Q4Page.setSaveImpl(() => Q4Cloner.mainWorldSave());
       }
     } catch (_) {}
+    // v0.7.13 Fio de Ariadne: boot breadcrumb (filter console by [cola:page-paste]).
+    try { console.log('[cola:page-paste][boot] ' + (window.location.href || '').slice(0, 140)); } catch (_) {}
     // Paste first (destructive ops take precedence); crawl only if paste
     // didn't take over this load (navigated/waiting mean it did).
     (async () => {

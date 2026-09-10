@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.7.12';
+  var VERSION = '0.7.13';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -951,10 +951,44 @@
     });
   }
 
+  /**
+   * v0.7.13 Fio de Ariadne: every breadcrumb goes to the console AND the
+   * persisted trace. Filter the DevTools console by [cola:page-paste].
+   */
+  function pageFingerprint() {
+    try {
+      var id = pageIdentity();
+      var kind = isPageEditPage() ? 'PAGE' : (isModuleEditPage() ? 'MOD' : '?');
+      return 'Section=' + ((id.section || '?').slice(0, 8)) +
+             ' Item=' + ((id.item || '?').slice(0, 8)) + ' ' + kind;
+    } catch (_) { return '?'; }
+  }
+
+  function alog(state, phase, msg) {
+    try {
+      console.log('[cola:page-paste][' + phase + '] ' + msg + ' @ ' + pageFingerprint());
+    } catch (_) {}
+    try {
+      if (state) {
+        state.trace = state.trace || [];
+        state.trace.push({ t: new Date().toISOString(), msg: String(msg).slice(0, 160) });
+        if (state.trace.length > 25) state.trace = state.trace.slice(-25);
+        state.updatedAt = new Date().toISOString();
+      }
+    } catch (_) {}
+  }
+
   function go(url, delayMs) {
+    // v0.7.13: refuse empty targets (navigating to "undefined" leaves the CMS).
+    if (!url) {
+      try { console.log('[cola:page-paste][go] REFUSED empty url @ ' + pageFingerprint()); } catch (_) {}
+      return false;
+    }
+    try { console.log('[cola:page-paste][go] → ' + String(url).slice(0, 140) + ' @ ' + pageFingerprint()); } catch (_) {}
     setTimeout(function () {
       try { window.location.href = url; } catch (_) {}
     }, delayMs == null ? 400 : delayMs);
+    return true;
   }
 
   /**
@@ -1087,10 +1121,16 @@
    */
   function backToSection(destPageUrl, timeoutMs) {
     var link = findSectionTabLink();
+    // v0.7.13: breadcrumb every return (this is where wrong-page trips start).
+    try { console.log('[cola:page-paste][section-return] tab=' + (!!link) + ' @ ' + pageFingerprint()); } catch (_) {}
     if (link) {
       try { link.click(); } catch (_) {}
       return pollFor(isPageEditPage, timeoutMs || 12000).then(function (arrived) {
-        if (arrived) return { ok: true, via: 'tab' };
+        if (arrived) {
+          try { console.log('[cola:page-paste][section-return] arrived via tab @ ' + pageFingerprint()); } catch (_) {}
+          return { ok: true, via: 'tab' };
+        }
+        try { console.log('[cola:page-paste][section-return] tab TIMEOUT, fallback url'); } catch (_) {}
         if (destPageUrl) { go(destPageUrl); return { ok: false, via: 'url', navigated: true }; }
         return { ok: false, via: 'tab-timeout' };
       });
@@ -1164,6 +1204,25 @@
   function saveViaSuffix() { return ' (save via: ' + saveVia + ')'; }
 
   /**
+   * v0.7.13: safety net for {waiting:true} dead-ends (beforeunload fired
+   * but no unload followed). The timer dies with the context on a real
+   * reload; if we survive, the machine re-runs once (steps are idempotent
+   * by attempt guards).
+   */
+  function armWatchdog(reason) {
+    try {
+      setTimeout(function () {
+        try {
+          var c = null;
+          try { c = window.Q4Cloner; } catch (_) {}
+          alog(null, 'watchdog', 're-running resume (' + reason + ')');
+          if (c && c.maybeResumePagePaste) c.maybeResumePagePaste();
+        } catch (_) {}
+      }, 45000);
+    } catch (_) {}
+  }
+
+  /**
    * v0.7.7: a Save only counts after a REAL reload (beforeunload flag).
    * Resolves { clicked, reloaded }. If the context reloads, this promise
    * never resolves there — the resumed context continues the machine.
@@ -1178,15 +1237,22 @@
         var onUnload = function () { reloaded = true; };
         try { window.addEventListener('beforeunload', onUnload); } catch (_) {}
         var deadline = Date.now() + (timeoutMs || 15000);
-        (function tick() {
-          if (reloaded) { resolve({ clicked: true, reloaded: true }); return; }
-          if (Date.now() >= deadline) {
-            try { window.removeEventListener('beforeunload', onUnload); } catch (_) {}
-            resolve({ clicked: true, reloaded: false });
-            return;
-          }
-          setTimeout(tick, 300);
-        })();
+      (function tick() {
+        if (reloaded) {
+          // v0.7.13: arm the watchdog — if no unload follows, we re-run.
+          try { armWatchdog('save-no-unload'); } catch (_) {}
+          try { console.log('[cola:page-paste][save] RELOADED, resume continues @ ' + pageFingerprint()); } catch (_) {}
+          resolve({ clicked: true, reloaded: true });
+          return;
+        }
+        if (Date.now() >= deadline) {
+          try { window.removeEventListener('beforeunload', onUnload); } catch (_) {}
+          try { console.log('[cola:page-paste][save] TIMEOUT no reload (save via: ' + saveVia + ') @ ' + pageFingerprint()); } catch (_) {}
+          resolve({ clicked: true, reloaded: false });
+          return;
+        }
+        setTimeout(tick, 300);
+      })();
       });
     });
   }
@@ -1212,8 +1278,12 @@
   /**
    * v0.7.7: append a timestamped step to the persisted trace ring (cap 25)
    * and mirror it on the overlay. The popup renders the tail as "last trace".
+   * v0.7.13: also mirrors to the console (Fio de Ariadne).
    */
   function mark(state, msg) {
+    try {
+      console.log('[cola:page-paste][trace] ' + msg + ' @ ' + pageFingerprint());
+    } catch (_) {}
     try {
       state.trace = state.trace || [];
       state.trace.push({ t: new Date().toISOString(), msg: String(msg).slice(0, 160) });
@@ -1340,6 +1410,29 @@
   }
 
   /**
+   * v0.7.13: strict mother-page identity — SectionId + workflow (as before)
+   * PLUS ItemID when present on both sides. Creating on any page other
+   * than the mother is wrong by definition.
+   */
+  function identityMatchesStrict(destPageUrl) {
+    if (!identityMatches(destPageUrl)) return false;
+    try {
+      var a = pageIdentity(destPageUrl);
+      var b = pageIdentity();
+      if (a.item && b.item && a.item.toLowerCase() !== b.item.toLowerCase()) return false;
+    } catch (_) {}
+    return true;
+  }
+
+  function identityTriple(url) {
+    try {
+      var id = pageIdentity(url);
+      return 'Section=' + ((id.section || '?').slice(0, 8)) +
+             ' Item=' + ((id.item || '?').slice(0, 8));
+    } catch (_) { return '?'; }
+  }
+
+  /**
    * v0.7.9: abort the WHOLE run (user decision): discard the queue, persist
    * the abort record, fail the overlay and warn. No resume remains.
    */
@@ -1349,6 +1442,7 @@
       abort.expected = pageIdentity(state.destPageUrl);
       abort.actual = pageIdentity();
     } catch (_) {}
+    alog(state, 'abort', reason + ' expected=' + identityTriple(state.destPageUrl));
     var exp = (abort.expected && abort.expected.section) || '?';
     var act = (abort.actual && abort.actual.section) || '?';
     return getStore('q4_page_snapshot').then(function (snap) {
@@ -1404,16 +1498,21 @@
   function advanceInactivate(state, idx) {
     state.queue.splice(idx, 1);
     return setStore(PASTE_KEY, state).then(function () {
+      // v0.7.13: go() refuses empty targets — never leave the CMS blindly.
       if (!state.queue.length) {
-        go(state.destPageUrl || window.location.href);
+        if (!go(state.destPageUrl || window.location.href)) return abortRun(null, state, 'missing-url');
         return { resumed: true, navigated: true };
       }
-      go(state.queue[0].href);
+      if (!go(state.queue[0].href)) {
+        state.errors[state.queue[0].itemId] = 'missing edit link';
+        return advanceInactivate(state, 0);
+      }
       return { resumed: true, navigated: true };
     });
   }
 
   function finalizeInactivate(Q4Cloner, state) {
+    alog(state, 'finalize', 'inactivate complete: ' + (state.done || []).length + ' done, ' + Object.keys(state.errors || {}).length + ' errors');
     var summary = {
       at: new Date().toISOString(),
       inactivated: (state.done || []).length,
@@ -1436,7 +1535,8 @@
       if (state.queue.length) {
         var next = state.queue[0];
         try { showOverlay('Inactivating existing modules. Please wait…', 'Next: ' + (next.name || next.itemId)); } catch (_) {}
-        go(next.href);
+        alog(state, 'nav', 'inactivate next: ' + (next.name || next.itemId));
+        if (!go(next.href)) return abortRun(Q4Cloner, state, 'missing-url');
         return Promise.resolve({ resumed: true, navigated: true });
       }
       return finalizeInactivate(Q4Cloner, state);
@@ -1539,6 +1639,12 @@
   function resumePaste(Q4Cloner) {
     return getPasteState().then(function (state) {
       if (!state || !state.phase) return { resumed: false };
+      try {
+        var extra = state.phase === 'inactivate'
+          ? ('queue=' + (state.queue || []).length)
+          : ('createQueue=' + ((state.createQueue || []).length) + ' step=' + ((state.current && state.current.step) || '-'));
+        console.log('[cola:page-paste][resume] phase=' + state.phase + ' ' + extra + ' @ ' + pageFingerprint());
+      } catch (_) {}
       if (state.phase === 'inactivate') return doInactivateResume(Q4Cloner, state);
       if (state.phase === 'create') return doCreateResume(Q4Cloner, state); // v0.7.6
       return { resumed: false, reason: 'unknown phase' };
@@ -1554,7 +1660,8 @@
   function returnToMother(Q4Cloner, state) {
     return backToSection(state.destPageUrl).then(function (r) {
       if (r && r.navigated) return { resumed: true, navigated: true };
-      if (!identityMatches(state.destPageUrl)) return abortRun(Q4Cloner, state, 'wrong-page-after-section');
+      alog(state, 'guard', 'mother-check after Section: expected=' + identityTriple(state.destPageUrl));
+      if (!identityMatchesStrict(state.destPageUrl)) return abortRun(Q4Cloner, state, 'wrong-page-after-section');
       return continueAfterBack(Q4Cloner, 'create', r);
     });
   }
@@ -1803,15 +1910,17 @@
         createQueue: queue, current: null, done: [], errors: {}, attempts: {},
         total: queue.length, startedAt: new Date().toISOString()
       };
+      alog(next, 'transition', 'inactivate → create (' + next.total + ' to provision)');
       return setStore(PASTE_KEY, next).then(function () {
         if (isPageEditPage()) return doCreateOnPage(Q4Cloner, next);
-        go(next.destPageUrl || window.location.href);
+        if (!go(next.destPageUrl || window.location.href)) return abortRun(Q4Cloner, next, 'missing-url');
         return { resumed: true, navigated: true };
       });
     });
   }
 
   function finalizeCreate(Q4Cloner, state) {
+    alog(state, 'finalize', 'create complete: ' + (state.done || []).length + ' done, ' + Object.keys(state.errors || {}).length + ' errors');
     var summary = {
       at: new Date().toISOString(),
       created: state.done || [],
@@ -1849,7 +1958,8 @@
     // v0.7.9/v0.7.11: verify the MOTHER page identity here — right after a
     // Section-tab return, right before Add. Module pages are never checked
     // (their SectionId differs from the mother's by design).
-    if (!identityMatches(state.destPageUrl)) return abortRun(Q4Cloner, state, 'wrong-page');
+    alog(state, 'guard', 'mother-check before Add: expected=' + identityTriple(state.destPageUrl));
+    if (!identityMatchesStrict(state.destPageUrl)) return abortRun(Q4Cloner, state, 'wrong-page');
     var item = state.createQueue[0];
     var pos = (state.total || 1) - state.createQueue.length + 1;
     try { showOverlay('Creating modules. Please wait…', 'Module ' + pos + ' of ' + (state.total || '?') + ' — ' + (item.name || item.key)); } catch (_) {}

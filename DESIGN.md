@@ -727,6 +727,7 @@ themeToggle.addEventListener('click', () => {
 | v0.7.10 | 2026-09-10 | Fix orphaned crawl overlay at 7/7: finalize now hides the overlay (it only toasted), and the boot overlay only appears with pending items (empty queue = finalize imminent). Cancel crawl/paste also dismiss the overlay |
 | v0.7.11 | 2026-09-10 | Fix false wrong-page abort: module editors carry a different SectionId than their mother page by design, so the identity guard no longer runs on module pages — only on the page editor, after the 2nd save + Section return, right before Add |
 | v0.7.12 | 2026-09-10 | Fix CSP save failures + wrong-page endings: isolated world now refuses `javascript:` hrefs (clean error instead of CSP violation), MAIN save retries the bridge once, save path (`main`/`isolated`/`none`) recorded in errors/trace; every Section return in create flow verifies the mother page (`returnToMother`) and aborts on divergence; `parseItemId` tolerates ItemID/ItemId casing
+| v0.7.13 | 2026-09-10 | Fio de Ariadne + wrong-page hardening: `[cola:page-paste]` console breadcrumbs on boot/nav/save/returns/guards (mirroring the persisted trace); strict mother identity (+ItemID) with abort; `go()` refuses empty targets; watchdog re-runs resume after save-without-unload; MAIN save path logged
 
 ---
 
