@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.7.14';
+  var VERSION = '0.7.15';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -453,6 +453,7 @@
     var fields = (snapshot && snapshot.properties && snapshot.properties.fields) || {};
     var keys = Object.keys(fields);
     var applied = 0, missed = [], okKeys = [];
+    var fuzzyApplied = {}; // v0.7.15: key → resolved option text for fuzzy matches
     function recordMissed(id, kind, label, wanted, got, reason) {
       missed.push({ panel: 'properties', id: id || null, kind: kind || 'other', label: label || id || 'field', wanted: wanted == null ? null : String(wanted), got: got == null ? null : String(got), reason: reason || '' });
     }
@@ -473,18 +474,22 @@
         if (!sel || sel.tagName !== 'SELECT') { recordMissed(key, 'select', label, f.text || f.value, null, 'control not in destination'); return; }
         if (sel.disabled) { recordMissed(key, 'select', label, f.text || f.value, selectedOptionText(sel), 'disabled in destination'); return; }
         var prev = sel.value;
-        var matched = null;
-        try {
-          matched = Array.prototype.slice.call(sel.options).filter(function (o) { return o.value === f.value; })[0] || null;
-          if (!matched && f.text) {
-            matched = Array.prototype.slice.call(sel.options).filter(function (o) { return norm(o.text) === norm(f.text); })[0] || null;
+        // v0.7.15: shared matcher (exact → loose → closest-token).
+        var sm = matchSelectOption(sel, f.value, f.text, false);
+        var matched = sm.el;
+        if (matched) {
+          sel.value = matched.value;
+          // Remember fuzzy resolutions: verify compares against what we set.
+          if (sm.rule && sm.rule !== 'exact-value' && sm.rule !== 'exact-text') {
+            fuzzyApplied[key] = norm(matched.text);
           }
-        } catch (_) {}
-        if (matched) sel.value = matched.value;
-        else if (f.value !== undefined) sel.value = f.value;
+        } else if (f.value !== undefined) {
+          sel.value = f.value;
+        }
         if (sel.selectedIndex === -1 || (matched && sel.value !== matched.value)) {
           try { sel.value = prev; } catch (_) {}
-          recordMissed(key, 'select', label, f.text || f.value, selectedOptionText(sel), 'option not available in destination');
+          recordMissed(key, 'select', label, f.text || f.value, selectedOptionText(sel),
+            'option not available in destination (options: ' + moduleOptionSample(sel, 8).join(' | ') + ')');
         } else {
           setNativeValue(sel, sel.value);
           highlight(sel);
@@ -527,7 +532,9 @@
         return;
       }
       if (f.k === 'select') {
-        if (f.text && norm(cur.text) !== norm(f.text)) {
+        // v0.7.15: fuzzy resolutions verify against what was actually set.
+        var wantText = fuzzyApplied[key] || f.text;
+        if (wantText && norm(cur.text) !== norm(wantText)) {
           recordMissed(key, 'select', f.label || key, f.text, cur.text, 'value did not stick (verify)');
         }
       } else if (f.k === 'radio') {
@@ -1386,6 +1393,61 @@
   }
 
   /**
+   * v0.7.15: is the mother page saveable? Checks every required dt whose
+   * control is empty. External URL only counts for external pages.
+   * Returns { ok, missing:[labels] }.
+   */
+  function motherReady() {
+    var dl = findPropsDL();
+    if (!dl) return { ok: false, missing: ['properties form not found'] };
+    var missing = [];
+    try {
+      var external = false;
+      Array.prototype.forEach.call(dl.querySelectorAll('input[type="radio"]:checked'), function (r) {
+        var s = ((r.value || '') + ' ' + (r.id || '')).toLowerCase();
+        if (s.indexOf('external') >= 0) external = true;
+      });
+      Array.prototype.forEach.call(dl.querySelectorAll('dt'), function (dt) {
+        if (!dt.classList || !dt.classList.contains('required')) return;
+        var label = norm(dt.textContent).slice(0, 80);
+        if (!label) return;
+        if (/external url/i.test(label) && !external) return; // conditional
+        var dd = null, n = dt.nextElementSibling, guard = 0;
+        while (n && guard++ < 4) {
+          if (n.tagName === 'DD') { dd = n; break; }
+          if (n.tagName === 'DT') break;
+          n = n.nextElementSibling;
+        }
+        // dt wrapped in div/span (Parent Section, Page Layout): search the wrapper.
+        if (!dd && dt.parentElement && dt.parentElement !== dl) {
+          try { dd = dt.parentElement.querySelector('dd'); } catch (_) {}
+        }
+        if (!dd) return;
+        var ctrls = [];
+        try {
+          ctrls = Array.prototype.slice.call(dd.querySelectorAll('input, select, textarea')).filter(function (el) {
+            var t = String((el.getAttribute && el.getAttribute('type')) || el.type || '').toLowerCase();
+            if (t === 'submit' || t === 'button' || t === 'image' || t === 'hidden') return false;
+            try { if (el.readOnly || el.disabled) return false; } catch (_) {}
+            return true;
+          });
+        } catch (_) {}
+        if (!ctrls.length) return;
+        var empty = ctrls.some(function (el) {
+          try {
+            var tag = (el.tagName || '').toLowerCase();
+            if (tag === 'select') return selectedIsEmpty(el);
+            if (el.type === 'checkbox' || el.type === 'radio') return false;
+            return norm(el.value) === '';
+          } catch (_) { return false; }
+        });
+        if (empty) missing.push(label);
+      });
+    } catch (_) {}
+    return { ok: missing.length === 0, missing: missing };
+  }
+
+  /**
    * v0.7.9: page identity guard. Compares SectionId (+workflow) of the
    * current URL against destPageUrl. Missing params (file:// tests) never
    * block — only an explicit mismatch does.
@@ -1444,8 +1506,8 @@
    * v0.7.9: abort the WHOLE run (user decision): discard the queue, persist
    * the abort record, fail the overlay and warn. No resume remains.
    */
-  function abortRun(Q4Cloner, state, reason) {
-    var abort = { at: new Date().toISOString(), reason: reason, expected: null, actual: null };
+  function abortRun(Q4Cloner, state, reason, detail) {
+    var abort = { at: new Date().toISOString(), reason: reason, detail: detail || null, expected: null, actual: null };
     try {
       abort.expected = pageIdentity(state.destPageUrl);
       abort.actual = pageIdentity();
@@ -1462,8 +1524,18 @@
     }).then(function () {
       return setStore(PASTE_KEY, null);
     }).then(function () {
-      var msg = 'Run aborted — wrong page (expected Section ' + exp + ', now on ' + act + '). ' +
-        'This is an extension error: no further modules were touched. Dismiss/Cancel to reset.';
+      var msg;
+      if (reason === 'mother-invalid') {
+        msg = 'Run aborted — destination page is not valid (' + (detail || 'missing required fields') + '). ' +
+          'Fill them, Save the page manually, then Paste again.';
+      } else if (reason === 'mother-save-timeout' || reason === 'mother-save-missing') {
+        var v = readValidationSummary();
+        msg = 'Run aborted — mother page would not save' + (v ? ' (CMS says: ' + v + ')' : '') + '. ' +
+          'Fix the page, Save manually, then Paste again.';
+      } else {
+        msg = 'Run aborted — wrong page (expected Section ' + exp + ', now on ' + act + '). ' +
+          'This is an extension error: no further modules were touched. Dismiss/Cancel to reset.';
+      }
       try { failOverlay(msg); } catch (_) {}
       try { if (Q4Cloner) Q4Cloner.showToast(msg, 'warn'); } catch (_) {}
       return { resumed: true, finished: true, aborted: true };
@@ -1482,6 +1554,13 @@
       if (!isPageEditPage()) throw new Error('Open the destination page editor first.');
       if (!snap || !snap.modules || !snap.modules.data || !Object.keys(snap.modules.data).length) {
         throw new Error('No module contents. Run Copy contents on the origin page first.');
+      }
+      // v0.7.15: fail fast — an invalid mother (e.g. required Page Layout
+      // not pasted) can never be saved; say so before touching anything.
+      var ready = motherReady();
+      if (!ready.ok) {
+        throw new Error('Destination page is not valid yet — missing: ' + ready.missing.join(' | ') +
+          '. Fill them (e.g. pick a Page Layout), Save the page manually, then Paste again.');
       }
       var sel = selection || { props: true, modules: true };
       // v0.7.9: fresh run clears any previous abort record.
@@ -1769,7 +1848,7 @@
    * v0.7.9 match chain: exact value → exact text → loose text → GLOBAL_1
    * (text-or-value substring, case-insensitive). Returns { el, rule }.
    */
-  function matchSelectOption(sel, value, text) {
+  function matchSelectOption(sel, value, text, allowGlobal1) {
     if (!sel) return { el: null, rule: '' };
     try {
       var opts = Array.prototype.slice.call(sel.options);
@@ -1784,14 +1863,61 @@
           m = opts.filter(function (o) { return normLoose(o.text) === lt; })[0] || null;
           if (m) return { el: m, rule: 'loose-text' };
         }
+        // v0.7.15: closest-token — common tokens confirm the relation
+        // ("Home Page Layout" → "Home Page (Evergreen)").
+        m = closestTokenMatch(opts, text);
+        if (m) return { el: m, rule: 'closest-token' };
       }
-      m = opts.filter(function (o) {
-        return norm(o.text).toLowerCase().indexOf('global_1') >= 0 ||
-               String(o.value || '').toLowerCase().indexOf('global_1') >= 0;
-      })[0] || null;
-      if (m) return { el: m, rule: 'global_1-fallback' };
+      // v0.7.15: GLOBAL_1 fallback is opt-in (Module Type only, never Region).
+      if (allowGlobal1) {
+        m = opts.filter(function (o) {
+          return norm(o.text).toLowerCase().indexOf('global_1') >= 0 ||
+                 String(o.value || '').toLowerCase().indexOf('global_1') >= 0;
+        })[0] || null;
+        if (m) return { el: m, rule: 'global_1-fallback' };
+      }
       return { el: null, rule: '' };
     } catch (_) { return { el: null, rule: '' }; }
+  }
+
+  function looseTokens(s) {
+    return normLoose(s).split(' ').filter(function (t) { return t; });
+  }
+
+  function isPlaceholderOption(o) {
+    try {
+      if (String(o.value || '') === '') return true;
+      var t = norm(o.text).toLowerCase();
+      return t === '' || t === 'select' || t.indexOf('inherit') === 0;
+    } catch (_) { return true; }
+  }
+
+  /**
+   * v0.7.15: best token-recall match. score = shared/target tokens;
+   * tie-break = fewer extra option tokens, then shorter text.
+   * Requires recall >= 0.5 with at least one shared token.
+   */
+  function closestTokenMatch(opts, text) {
+    try {
+      var target = looseTokens(text);
+      if (!target.length) return null;
+      var best = null, bestRecall = 0, bestExtra = Infinity, bestLen = Infinity;
+      opts.forEach(function (o) {
+        if (isPlaceholderOption(o)) return;
+        var ot = looseTokens(o.text);
+        if (!ot.length) return;
+        var shared = 0;
+        target.forEach(function (t) { if (ot.indexOf(t) >= 0) shared++; });
+        var recall = shared / target.length;
+        var extra = ot.filter(function (t) { return target.indexOf(t) < 0; }).length;
+        var len = String(o.text || '').length;
+        if (shared >= 1 && recall >= 0.5 &&
+            (recall > bestRecall || (recall === bestRecall && (extra < bestExtra || (extra === bestExtra && len < bestLen))))) {
+          best = o; bestRecall = recall; bestExtra = extra; bestLen = len;
+        }
+      });
+      return best;
+    } catch (_) { return null; }
   }
 
   function setSelectValue(sel, optEl) {
@@ -1835,7 +1961,7 @@
       if (c.definition.disabled) { errs.push('definition is read-only (not a new module?)'); return Promise.resolve(); }
       return waitSelectOptions(c.definition, 8000).then(function () {
         if (!top.definition) return;
-        var dm = matchSelectOption(c.definition, top.definition.value, top.definition.text);
+        var dm = matchSelectOption(c.definition, top.definition.value, top.definition.text, true);
         if (dm.el && setSelectValue(c.definition, dm.el)) {
           applied.definition = dm.rule;
         } else {
@@ -1854,7 +1980,7 @@
       if (!c.region) { errs.push('region control missing'); return Promise.resolve(); }
       return waitSelectOptions(c.region, 8000).then(function () {
         if (!top.region) return;
-        var rm = matchSelectOption(c.region, top.region.value, top.region.text);
+        var rm = matchSelectOption(c.region, top.region.value, top.region.text, false);
         if (rm.el && setSelectValue(c.region, rm.el)) {
           applied.region = rm.rule;
         } else {
@@ -1897,6 +2023,12 @@
 
   /** Chain from inactivate (or fresh page) into the create phase. */
   function transitionToCreate(Q4Cloner, state) {
+    // v0.7.15: re-verify (covers resumed/stale runs, not just fresh starts).
+    var ready = motherReady();
+    if (isPageEditPage() && !ready.ok) {
+      return abortRun(Q4Cloner, state, 'mother-invalid',
+        'missing: ' + ready.missing.join(' | ') + ' — fill them, Save manually, Paste again');
+    }
     return getStore('q4_page_snapshot').then(function (snap) {
       var queue = snap ? buildCreateQueue(snap) : [];
       if (!queue.length) {
@@ -2310,6 +2442,6 @@
 
   // Export pure helpers for node-based fixture tests.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { VERSION: VERSION, SCOPE: SCOPE, DL_SELECTORS: DL_SELECTORS, norm: norm };
+    module.exports = { VERSION: VERSION, SCOPE: SCOPE, DL_SELECTORS: DL_SELECTORS, norm: norm, normLoose: normLoose, matchSelectOption: matchSelectOption, closestTokenMatch: closestTokenMatch };
   }
 })();
