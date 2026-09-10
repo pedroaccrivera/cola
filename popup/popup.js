@@ -1219,12 +1219,37 @@ document.addEventListener("DOMContentLoaded", async () => {
     const total = q4_page_paste.total || 0;
     const phaseLabel = q4_page_paste.phase === "inactivate" ? "Inactivating existing modules"
       : q4_page_paste.phase === "create" ? "Creating modules" : ("Phase: " + q4_page_paste.phase);
+    // v0.7.7: last trace + stalled indicator + manual Resume lever.
+    const trace = q4_page_paste.trace || [];
+    const lastTrace = trace.length ? trace[trace.length - 1] : null;
+    let stalled = "";
+    try {
+      if (q4_page_paste.updatedAt && (Date.now() - new Date(q4_page_paste.updatedAt).getTime() > 60000)) {
+        stalled = ` • stalled since ${new Date(q4_page_paste.updatedAt).toLocaleTimeString()}`;
+      }
+    } catch (_) {}
     pagePasteStatus.innerHTML =
-      `<span class="text-on-surface">${esc(phaseLabel)}: ${done}/${total} done${errs ? ` • ${errs} failed` : ""}.</span> Do not close this window; the tab navigates automatically. ` +
-      `<button data-page-paste-cancel class="text-error text-[10px] font-medium hover:underline focus:outline-none rounded px-1">Cancel paste</button>`;
-    const btn = pagePasteStatus.querySelector("[data-page-paste-cancel]");
-    if (btn) {
-      btn.addEventListener("click", async () => {
+      `<span class="text-on-surface">${esc(phaseLabel)}: ${done}/${total} done${errs ? ` • ${errs} failed` : ""}${esc(stalled)}.</span> Do not close this window; the tab navigates automatically. ` +
+      `${lastTrace ? `<div class="text-on-surface-variant font-mono-data text-[10px] truncate">last: ${esc(lastTrace.msg)}</div>` : ""}` +
+      `<div class="flex gap-3 mt-1"><button data-page-paste-resume class="text-primary text-[10px] font-medium hover:underline focus:outline-none rounded px-1">Resume</button>` +
+      `<button data-page-paste-cancel class="text-error text-[10px] font-medium hover:underline focus:outline-none rounded px-1">Cancel paste</button></div>`;
+    const resumeBtn = pagePasteStatus.querySelector("[data-page-paste-resume]");
+    if (resumeBtn) {
+      resumeBtn.addEventListener("click", async () => {
+        try {
+          const tab = await getActiveTab();
+          if (!tab?.id) return;
+          const res = await sendMessageToTab(tab.id, { action: "PAGE_PASTE_RESUME" });
+          showNotification(res && res.success ? `Resume requested${res.detail ? ": " + res.detail : "."}` : "Resume failed: " + ((res && res.error) || "unknown"), res && res.success ? "success" : "error");
+          await updatePagePasteView();
+        } catch (err) {
+          showNotification(err.message, "error");
+        }
+      });
+    }
+    const cancelBtn = pagePasteStatus.querySelector("[data-page-paste-cancel]");
+    if (cancelBtn) {
+      cancelBtn.addEventListener("click", async () => {
         try {
           const tab = await getActiveTab();
           if (tab?.id) {

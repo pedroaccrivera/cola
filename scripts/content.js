@@ -1548,6 +1548,18 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
         }
       })();
       return true; // async
+    } else if (request.action === 'PAGE_PASTE_RESUME') {
+      // v0.7.7: manual recovery lever — re-run the paste machine now.
+      (async () => {
+        try {
+          try { window.__q4pagePasteRunning = false; } catch (_) {}
+          const r = await Q4Cloner.maybeResumePagePaste();
+          sendResponse({ success: true, resumed: !!(r && r.resumed), detail: (r && (r.reason || (r.finished ? 'finished' : ''))) || '' });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
     }
     return true;
   });

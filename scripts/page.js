@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.7.6';
+  var VERSION = '0.7.7';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -1099,7 +1099,7 @@
     try { return document.querySelector('input[type="checkbox"][id*="chkActive"]'); } catch (_) { return null; }
   }
 
-  function clickSaveButton() {
+  function findSaveButton() {
     try {
       var anchors = Array.prototype.slice.call(document.querySelectorAll('.form-button-panel a[id*="btnSave"]'));
       var save = null, i;
@@ -1111,10 +1111,157 @@
           if (norm(anchors[i].textContent) === 'Save') { save = anchors[i]; break; }
         }
       }
+      return save;
+    } catch (_) { return null; }
+  }
+
+  /** Single click on Save. Call ONCE per save (v0.7.7: no check-then-click double submit). */
+  function clickSaveButton() {
+    try {
+      var save = findSaveButton();
       if (!save) return false;
       save.click();
       return true;
     } catch (_) { return false; }
+  }
+
+  /**
+   * v0.7.7: a Save only counts after a REAL reload (beforeunload flag).
+   * Resolves { clicked, reloaded }. If the context reloads, this promise
+   * never resolves there — the resumed context continues the machine.
+   */
+  function saveAndAwaitReload(timeoutMs) {
+    return new Promise(function (resolve) {
+      var reloaded = false;
+      var onUnload = function () { reloaded = true; };
+      try { window.addEventListener('beforeunload', onUnload); } catch (_) {}
+      var clicked = clickSaveButton();
+      if (!clicked) {
+        try { window.removeEventListener('beforeunload', onUnload); } catch (_) {}
+        resolve({ clicked: false, reloaded: false });
+        return;
+      }
+      var deadline = Date.now() + (timeoutMs || 15000);
+      (function tick() {
+        if (reloaded) { resolve({ clicked: true, reloaded: true }); return; }
+        if (Date.now() >= deadline) {
+          try { window.removeEventListener('beforeunload', onUnload); } catch (_) {}
+          resolve({ clicked: true, reloaded: false });
+          return;
+        }
+        setTimeout(tick, 300);
+      })();
+    });
+  }
+
+  /** CMS validation summary text (why a Save may not have taken). */
+  function readValidationSummary() {
+    try {
+      var el = document.querySelector('[id*="validationsummary"]');
+      if (!el) return '';
+      var t = norm(el.textContent);
+      if (!t) return '';
+      if (el.style && el.style.display === 'none' && !el.querySelector('li')) return '';
+      return t.slice(0, 200);
+    } catch (_) { return ''; }
+  }
+
+  function setOverlaySub(msg) {
+    try {
+      if (overlay.root) overlay.root.querySelector('.q4-cloner-overlay-sub').textContent = msg;
+    } catch (_) {}
+  }
+
+  /**
+   * v0.7.7: append a timestamped step to the persisted trace ring (cap 25)
+   * and mirror it on the overlay. The popup renders the tail as "last trace".
+   */
+  function mark(state, msg) {
+    try {
+      state.trace = state.trace || [];
+      state.trace.push({ t: new Date().toISOString(), msg: String(msg).slice(0, 160) });
+      if (state.trace.length > 25) state.trace = state.trace.slice(-25);
+      state.updatedAt = new Date().toISOString();
+    } catch (_) {}
+    try { setOverlaySub(String(msg).slice(0, 160)); } catch (_) {}
+    return setStore(PASTE_KEY, state).then(function () { return state; });
+  }
+
+  /** v0.7.7: single source of queue completion (splice + deduped done). */
+  function completeQueueItem(state, itemId) {
+    try {
+      state.queue = (state.queue || []).filter(function (q) { return q.itemId !== itemId; });
+      state.done = state.done || [];
+      if (state.done.indexOf(itemId) < 0) state.done.push(itemId);
+      state.updatedAt = new Date().toISOString();
+    } catch (_) {}
+    return state;
+  }
+
+  /** v0.7.7: same for the create queue (keys are origin itemIds). */
+  function completeCreateItem(state) {
+    try {
+      var cur = state.current;
+      if (cur) {
+        var seen = {};
+        (state.done || []).forEach(function (d) { seen[d.key] = true; });
+        if (!seen[cur.key]) {
+          state.done = state.done || [];
+          state.done.push({ key: cur.key, name: cur.name });
+        }
+      }
+    } catch (_) {}
+    return shiftCreateItem(state);
+  }
+
+  /** v0.7.7: drop the head item WITHOUT recording success (error paths). */
+  function shiftCreateItem(state) {
+    try {
+      state.createQueue.shift();
+      state.current = null;
+      state.updatedAt = new Date().toISOString();
+    } catch (_) {}
+    return state;
+  }
+
+  /**
+   * v0.7.7: click Save ONCE, require a real reload; retry once, else record
+   * the error and shift the item. Resolves 'reloaded' | 'failed'. (When the
+   * reload happens this context dies; the resumed context continues.)
+   */
+  function saveOnceWithRetry(Q4Cloner, attemptKey, failReason) {
+    return saveAndAwaitReload(15000).then(function (res) {
+      if (!res.clicked) {
+        return getStore(PASTE_KEY).then(function (fresh) {
+          if (!fresh || !fresh.current) return 'failed';
+          fresh.errors[fresh.current.key] = 'Save button not found';
+          shiftCreateItem(fresh);
+          return setStore(PASTE_KEY, fresh).then(function () { return 'failed'; });
+        });
+      }
+      if (res.reloaded) return 'reloaded';
+      return getStore(PASTE_KEY).then(function (fresh) {
+        if (!fresh || !fresh.current) return 'failed';
+        var att = (fresh.attempts[attemptKey] || 0) + 1;
+        fresh.attempts[attemptKey] = att;
+        if (att >= 2) {
+          fresh.errors[fresh.current.key] = failReason + validationSuffix();
+          shiftCreateItem(fresh);
+          return setStore(PASTE_KEY, fresh).then(function () { return 'failed'; });
+        }
+        return setStore(PASTE_KEY, fresh).then(function () {
+          return saveAndAwaitReload(15000);
+        }).then(function (res2) {
+          if (res2.clicked && res2.reloaded) return 'reloaded';
+          return getStore(PASTE_KEY).then(function (fresh2) {
+            if (!fresh2 || !fresh2.current) return 'failed';
+            fresh2.errors[fresh2.current.key] = res2.clicked ? (failReason + validationSuffix()) : 'Save button not found';
+            shiftCreateItem(fresh2);
+            return setStore(PASTE_KEY, fresh2).then(function () { return 'failed'; });
+          });
+        });
+      });
+    });
   }
 
   /**
@@ -1202,8 +1349,20 @@
     if (!isModuleEditPage()) return Promise.resolve({ resumed: false, reason: 'neither page nor module editor' });
     var itemId = parseItemId();
     var idx = queueIndex(state.queue, itemId);
-    if (idx < 0) return Promise.resolve({ resumed: false, reason: 'module not in queue' });
+    if (idx < 0) {
+      // Already completed (or unknown): never revisit (v0.7.7 loop fix).
+      return Promise.resolve({ resumed: false, reason: 'module not in queue' });
+    }
     var item = state.queue[idx];
+    // Defensive dedupe: completed before but still queued (pre-0.7.7 state).
+    if ((state.done || []).indexOf(itemId) >= 0) {
+      completeQueueItem(state, itemId);
+      return setStore(PASTE_KEY, state).then(function () {
+        return backToSection(state.destPageUrl).then(function (r) {
+          return continueAfterBack(Q4Cloner, 'inactivate', r);
+        });
+      });
+    }
     var pos = (state.total || state.queue.length) - state.queue.length + 1;
     try { showOverlay('Inactivating existing modules. Please wait…', 'Module ' + pos + ' of ' + (state.total || '?') + ' — ' + (item.name || itemId)); } catch (_) {}
     var chk = findActiveCheckbox();
@@ -1212,8 +1371,11 @@
       return advanceInactivate(state, idx);
     }
     if (!chk.checked) {
-      state.done.push(itemId);
-      return setStore(PASTE_KEY, state).then(function () {
+      // Fresh server render shows inactive → verified done (v0.7.7: splice!).
+      return mark(state, 'verified inactive: ' + (item.name || itemId)).then(function () {
+        completeQueueItem(state, itemId);
+        return setStore(PASTE_KEY, state);
+      }).then(function () {
         return backToSection(state.destPageUrl).then(function (r) {
           return continueAfterBack(Q4Cloner, 'inactivate', r);
         });
@@ -1221,41 +1383,62 @@
     }
     var attempts = state.attempts[itemId] || 0;
     if (attempts >= 2) {
-      state.errors[itemId] = 'still active after 2 saves (CMS validation?)';
+      state.errors[itemId] = 'still active after 2 confirmed saves' + validationSuffix();
       return advanceInactivate(state, idx);
     }
     try { chk.click(); } catch (_) { chk.checked = false; }
     try { chk.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
     state.attempts[itemId] = attempts + 1;
-    return setStore(PASTE_KEY, state).then(function () {
-      if (!clickSaveButton()) {
-        state.errors[itemId] = 'Save button not found';
-        return advanceInactivate(state, idx);
-      }
-      // Save postbacks (context dies on reload). If it doesn't reload,
-      // poll for the unchecked state, then head back in this context.
-      return pollFor(function () {
-        var c = findActiveCheckbox();
-        return c && !c.checked;
-      }, 12000).then(function (nowInactive) {
+    return mark(state, 'save #' + state.attempts[itemId] + ' for ' + (item.name || itemId)).then(function () {
+      return saveAndAwaitReload(15000);
+    }).then(function (res) {
+      if (!res.clicked) {
         return getStore(PASTE_KEY).then(function (fresh) {
           if (!fresh) return { resumed: true };
-          var fidx = queueIndex(fresh.queue, itemId);
-          if (fidx < 0) return { resumed: true };
-          if (nowInactive) {
-            fresh.done.push(itemId);
-            return setStore(PASTE_KEY, fresh).then(function () {
-              return backToSection(fresh.destPageUrl).then(function (r) {
-                return continueAfterBack(Q4Cloner, 'inactivate', r);
-              });
-            });
-          }
-          return backToSection(fresh.destPageUrl).then(function (r) {
-            return continueAfterBack(Q4Cloner, 'inactivate', r);
+          fresh.errors[itemId] = 'Save button not found';
+          return advanceFreshInactivate(fresh, itemId, Q4Cloner);
+        });
+      }
+      if (res.reloaded) return { resumed: true, waiting: true }; // resume continues on the reloaded page
+      // No reload: retry once, then record (never mark done unconfirmed).
+      return getStore(PASTE_KEY).then(function (fresh) {
+        if (!fresh) return { resumed: true };
+        var att = (fresh.attempts[itemId] || 0) + 1;
+        fresh.attempts[itemId] = att;
+        if (att >= 3) {
+          fresh.errors[itemId] = 'save produced no reload twice' + validationSuffix();
+          return advanceFreshInactivate(fresh, itemId, Q4Cloner);
+        }
+        return setStore(PASTE_KEY, fresh).then(function () {
+          return saveAndAwaitReload(15000);
+        }).then(function (res2) {
+          if (res2.clicked && res2.reloaded) return { resumed: true, waiting: true };
+          return getStore(PASTE_KEY).then(function (fresh2) {
+            if (!fresh2) return { resumed: true };
+            if (!res2.clicked) fresh2.errors[itemId] = 'Save button not found';
+            else fresh2.errors[itemId] = 'save produced no reload twice' + validationSuffix();
+            return advanceFreshInactivate(fresh2, itemId, Q4Cloner);
           });
         });
       });
     });
+  }
+
+  function validationSuffix() {
+    var v = readValidationSummary();
+    return v ? ' — CMS says: ' + v : '';
+  }
+
+  /** advanceInactivate variant that re-resolves the index in fresh state. */
+  function advanceFreshInactivate(fresh, itemId, Q4Cloner) {
+    var fidx = queueIndex(fresh.queue, itemId);
+    if (fidx < 0) {
+      // Already gone (e.g. completed elsewhere): head back and continue.
+      return backToSection(fresh.destPageUrl).then(function (r) {
+        return continueAfterBack(Q4Cloner, 'inactivate', r);
+      });
+    }
+    return advanceInactivate(fresh, fidx);
   }
 
   function resumePaste(Q4Cloner) {
@@ -1505,57 +1688,19 @@
     }
     cur.step = 'full';
     return setStore(PASTE_KEY, state).then(function () {
-      if (!clickSaveButton()) {
-        state.errors[cur.key] = 'Save button not found (top-3)';
-        state.createQueue.shift();
-        state.current = null;
-        return setStore(PASTE_KEY, state).then(function () {
-          return backToSection(state.destPageUrl).then(function (r) {
-            return continueAfterBack(Q4Cloner, 'create', r);
-          });
-        });
-      }
-      // First save postbacks into the full editor; continue inline if it
-      // settles without a reload, otherwise resume on the reloaded page.
-      return saveTop3AndWait(Q4Cloner, 2);
-    });
-  }
-
-  /** Click Save, wait for the full editor; retry once, then give up on the item. */
-  function saveTop3AndWait(Q4Cloner, triesLeft) {
-    if (!clickSaveButton()) {
-      return getStore(PASTE_KEY).then(function (fresh) {
-        if (!fresh || !fresh.current) return { resumed: true };
-        fresh.errors[fresh.current.key] = 'Save button not found (top-3)';
-        fresh.createQueue.shift();
-        fresh.current = null;
-        return setStore(PASTE_KEY, fresh).then(function () {
+      return mark(state, 'top-3 saved (awaiting reload): ' + (cur.name || cur.key));
+    }).then(function () {
+      return saveOnceWithRetry(Q4Cloner, cur.key + ':save1', 'first save produced no reload twice');
+    }).then(function (outcome) {
+      if (outcome === 'failed') {
+        return getStore(PASTE_KEY).then(function (fresh) {
+          if (!fresh) return { resumed: true };
           return backToSection(fresh.destPageUrl).then(function (r) {
             return continueAfterBack(Q4Cloner, 'create', r);
           });
         });
-      });
-    }
-    return pollFor(isFullEditor, 15000).then(function (full) {
-      return getStore(PASTE_KEY).then(function (fresh) {
-        if (!fresh || fresh.phase !== 'create' || !fresh.current) return { resumed: true };
-        if (full) return doCreateFull(Q4Cloner, fresh);
-        if (triesLeft <= 1) {
-          fresh.errors[fresh.current.key] = 'first save never settled';
-          fresh.createQueue.shift();
-          fresh.current = null;
-          return setStore(PASTE_KEY, fresh).then(function () {
-            return backToSection(fresh.destPageUrl).then(function (r) {
-              return continueAfterBack(Q4Cloner, 'create', r);
-            });
-          });
-        }
-        var sk = (fresh.current.key || '') + ':save1';
-        fresh.attempts[sk] = (fresh.attempts[sk] || 0) + 1;
-        return setStore(PASTE_KEY, fresh).then(function () {
-          return saveTop3AndWait(Q4Cloner, triesLeft - 1);
-        });
-      });
+      }
+      return { resumed: true, waiting: true }; // reload resumes at step 'full'
     });
   }
 
@@ -1583,20 +1728,27 @@
       cur.step = 'verify';
       return setStore(PASTE_KEY, state);
     }).then(function () {
-      if (!clickSaveButton()) {
-        state.errors[cur.key] = 'Save button not found (full)';
-        return shiftCreateAndBack(Q4Cloner, state);
-      }
-      return pollFor(function () { return false; }, 3000).then(function () {
-        // Give the postback a moment; if the context survives, verify inline.
+      return mark(state, 'full pasted, saving: ' + (cur.name || cur.key));
+    }).then(function () {
+      return saveOnceWithRetry(Q4Cloner, cur.key + ':save2', 'second save produced no reload twice');
+    }).then(function (outcome) {
+      if (outcome === 'failed') {
         return getStore(PASTE_KEY).then(function (fresh) {
-          if (!fresh || fresh.phase !== 'create' || !fresh.current) return { resumed: true };
-          return doCreateVerify(Q4Cloner, fresh);
+          if (!fresh) return { resumed: true };
+          return backToSection(fresh.destPageUrl).then(function (r) {
+            return continueAfterBack(Q4Cloner, 'create', r);
+          });
         });
-      });
+      }
+      return { resumed: true, waiting: true }; // reload resumes at step 'verify'
     }).catch(function (e) {
       state.errors[cur.key] = 'full inject failed: ' + String((e && e.message) || e);
-      return shiftCreateAndBack(Q4Cloner, state);
+      completeCreateItem(state);
+      return setStore(PASTE_KEY, state).then(function () {
+        return backToSection(state.destPageUrl).then(function (r) {
+          return continueAfterBack(Q4Cloner, 'create', r);
+        });
+      });
     });
   }
 
@@ -1616,12 +1768,7 @@
   }
 
   function shiftCreateAndBack(Q4Cloner, state) {
-    var cur = state.current;
-    if (cur) {
-      state.done.push({ key: cur.key, name: cur.name });
-      state.createQueue.shift();
-      state.current = null;
-    }
+    completeCreateItem(state);
     return setStore(PASTE_KEY, state).then(function () {
       return backToSection(state.destPageUrl).then(function (r) {
         return continueAfterBack(Q4Cloner, 'create', r);
@@ -1652,7 +1799,28 @@
       }
       return doCreateTop3(Q4Cloner, state);
     }
-    if (state.current.step === 'full') return doCreateFull(Q4Cloner, state);
+    if (state.current.step === 'full') {
+      // v0.7.7: first save may not have taken (CMS validation) — the editor
+      // is still new. Redo top-3 once instead of injecting into the wrong DOM.
+      if (!isFullEditor()) {
+        var rk = state.current.key + ':refill';
+        state.attempts[rk] = (state.attempts[rk] || 0) + 1;
+        if (state.attempts[rk] >= 2) {
+          state.errors[state.current.key] = 'first save did not take (still new editor)' + validationSuffix();
+          shiftCreateItem(state);
+          return setStore(PASTE_KEY, state).then(function () {
+            return backToSection(state.destPageUrl).then(function (r) {
+              return continueAfterBack(Q4Cloner, 'create', r);
+            });
+          });
+        }
+        state.current.step = 'top3';
+        return setStore(PASTE_KEY, state).then(function () {
+          return doCreateTop3(Q4Cloner, state);
+        });
+      }
+      return doCreateFull(Q4Cloner, state);
+    }
     return doCreateVerify(Q4Cloner, state);
   }
 
