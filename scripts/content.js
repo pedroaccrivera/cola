@@ -1106,7 +1106,7 @@ const Q4Cloner = {
 
     // v0.7.1: on page-editor pages, append Copy/Paste Page buttons.
     // The props/modules selection lives in the popup (q4_page_selection); toolbar uses it as-is.
-    let btnCopyPage = null, btnPastePage = null;
+    let btnCopyPage = null, btnPastePage = null, btnPageContents = null;
     try {
       if (this.isPageEditPage()) {
         btnCopyPage = document.createElement('button');
@@ -1121,8 +1121,15 @@ const Q4Cloner = {
         btnPastePage.id = 'q4ClonerBtnPastePage';
         btnPastePage.title = 'Paste page snapshot (manual Save afterwards)';
         btnPastePage.textContent = '📄 Paste Page';
+        btnPageContents = document.createElement('button');
+        btnPageContents.type = 'button';
+        btnPageContents.className = 'q4-cloner-btn q4-cloner-btn-copy';
+        btnPageContents.id = 'q4ClonerBtnPageContents';
+        btnPageContents.title = 'Copy all module contents (crawl; tab navigates automatically)';
+        btnPageContents.textContent = '📄 Copy contents';
         panel.appendChild(btnCopyPage);
         panel.appendChild(btnPastePage);
+        panel.appendChild(btnPageContents);
       }
     } catch (_) {}
 
@@ -1151,6 +1158,114 @@ const Q4Cloner = {
         }
       });
     }
+    if (btnPageContents) {
+      btnPageContents.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          if (!window.Q4Page) throw new Error('Page module not loaded. Reload the page.');
+          const snap = await window.Q4Page.getSnapshot();
+          if (!snap) throw new Error('Copy the page first (Copy Page button).');
+          const st = await window.Q4Page.startCrawl();
+          this.showToast('Crawling ' + st.total + ' modules… the tab will navigate.', 'success');
+          const first = st.queue[0];
+          setTimeout(() => { try { window.location.href = first.href; } catch (_) {} }, 400);
+        } catch (err) {
+          this.showToast(err.message || 'Crawl failed', 'warn');
+        }
+      });
+    }
+
+    // v0.7.9: FAB page-run progress (crawl/paste/abort/provision) + Cancel/Resume.
+    const pageProgress = document.createElement('div');
+    pageProgress.className = 'q4-cloner-review';
+    pageProgress.id = 'q4ClonerPageProgress';
+    pageProgress.hidden = true;
+    panel.appendChild(pageProgress);
+
+    function escFab(s) {
+      return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    async function updatePageProgressLocal() {
+      try {
+        if (!window.Q4Page) return;
+        const P = window.Q4Page;
+        const crawl = await P.getCrawlState();
+        const paste = await P.getPasteState();
+        const snap = await P.getSnapshot();
+        let html = '';
+        if (crawl && crawl.queue) {
+          const done = (crawl.done || []).length;
+          const errs = Object.keys(crawl.errors || {}).length;
+          html += '<div class="q4-cloner-review-head">Crawl: ' + done + '/' + (crawl.total || '?') + ' contents' + (errs ? ' • ' + errs + ' failed' : '') + '</div>';
+          html += '<div class="q4-cloner-review-actions"><span class="q4-cloner-review-dismiss" data-fab-page="cancel-crawl">Cancel crawl</span></div>';
+        }
+        if (paste && paste.phase) {
+          const label = paste.phase === 'inactivate' ? 'Inactivating' : (paste.phase === 'create' ? 'Creating' : paste.phase);
+          const done = (paste.done || []).length;
+          const errs = Object.keys(paste.errors || {}).length;
+          const last = (paste.trace || []).length ? paste.trace[paste.trace.length - 1].msg : '';
+          html += '<div class="q4-cloner-review-head">' + escFab(label) + ': ' + done + '/' + (paste.total || '?') + (errs ? ' • ' + errs + ' failed' : '') + '</div>';
+          if (last) html += '<div class="q4-cloner-review-more">' + escFab(String(last).slice(0, 90)) + '</div>';
+          html += '<div class="q4-cloner-review-actions"><span class="q4-cloner-review-dismiss" data-fab-page="resume-paste">Resume</span>' +
+            '<span class="q4-cloner-review-dismiss" data-fab-page="cancel-paste">Cancel paste</span></div>';
+        }
+        const abort = snap && snap.pasteAbort;
+        if (abort) {
+          html += '<div class="q4-cloner-review-head">⚠ Last run aborted — wrong page (extension error, nothing else touched)</div>';
+        }
+        const prov = snap && snap.modulesPaste;
+        if (prov && prov.created) {
+          const perrs = Object.keys(prov.errors || {}).length;
+          html += '<div class="q4-cloner-review-more">Last provision: ' + prov.created.length + ' created' + (perrs ? ' • ' + perrs + ' errors' : '') + '</div>';
+        }
+        if (!html) {
+          pageProgress.hidden = true;
+          pageProgress.innerHTML = '';
+          return;
+        }
+        pageProgress.hidden = false;
+        pageProgress.innerHTML = html;
+        pageProgress.querySelectorAll('[data-fab-page]').forEach(el => {
+          el.addEventListener('click', async (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            const a = el.getAttribute('data-fab-page');
+            try {
+              if (a === 'cancel-crawl') {
+                await window.Q4Page.cancelCrawl();
+                Q4Cloner.showToast('Crawl cancelled. Contents already copied are kept.', 'success');
+              } else if (a === 'cancel-paste') {
+                await window.Q4Page.cancelPasteState();
+                try { window.Q4Page.hideOverlay(); } catch (_) {}
+                Q4Cloner.showToast('Paste cancelled. Progress so far is kept.', 'success');
+              } else if (a === 'resume-paste') {
+                const r = await Q4Cloner.maybeResumePagePaste();
+                if (!r || !r.resumed) Q4Cloner.showToast('Nothing to resume.', 'warn');
+              }
+              await updatePageProgressLocal();
+            } catch (e2) {
+              Q4Cloner.showToast(e2.message || 'Action failed', 'warn');
+            }
+          });
+        });
+      } catch (_) {}
+    }
+    this._updatePageProgress = updatePageProgressLocal;
+    try { updatePageProgressLocal(); } catch (_) {}
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+        if (!this._pageProgressListenerInstalled) {
+          this._pageProgressListenerInstalled = true;
+          chrome.storage.onChanged.addListener((changes, area) => {
+            if (area === 'local' && (changes.q4_page_crawl || changes.q4_page_snapshot || changes.q4_page_paste)) {
+              try { updatePageProgressLocal(); } catch (_) {}
+            }
+          });
+        }
+      }
+    } catch (_) {}
 
     // v0.7.2: page skipped badge (⚠ N) — click locates the first pending field.
     function pageActiveMissed(report) {
@@ -1386,6 +1501,36 @@ if (typeof document !== 'undefined') {
     // Paste first (destructive ops take precedence); crawl only if paste
     // didn't take over this load (navigated/waiting mean it did).
     (async () => {
+      // v0.7.9: no more silent gaps — re-show the overlay immediately while
+      // a crawl/paste run is active; step handlers overwrite the sub text.
+      try {
+        if (window.Q4Page) {
+          const P = window.Q4Page;
+          const crawl = await P.getCrawlState();
+          if (crawl && crawl.queue) {
+            const done = (crawl.done || []).length;
+            P.showOverlay('Copying module contents. Please wait…',
+              'Resuming — ' + done + '/' + (crawl.total || '?') + ' done. Do not close this tab.');
+          } else {
+            const ps = await P.getPasteState();
+            if (ps && ps.phase) {
+              const label = ps.phase === 'inactivate' ? 'Inactivating existing modules'
+                : (ps.phase === 'create' ? 'Creating modules' : ps.phase);
+              const done = (ps.done || []).length;
+              const last = (ps.trace || []).length ? ps.trace[ps.trace.length - 1].msg : '';
+              let elapsed = '';
+              try {
+                if (ps.startedAt) {
+                  const s = Math.max(0, Math.round((Date.now() - new Date(ps.startedAt).getTime()) / 1000));
+                  elapsed = ' • ' + Math.floor(s / 60) + 'm' + String(s % 60).padStart(2, '0');
+                }
+              } catch (_) {}
+              P.showOverlay(label + '. Please wait…',
+                'Resuming — ' + done + '/' + (ps.total || '?') + ' done' + (last ? ' — ' + String(last).slice(0, 90) : '') + elapsed + '. Do not close this tab.');
+            }
+          }
+        }
+      } catch (_) {}
       try {
         const r = await Q4Cloner.maybeResumePagePaste();
         if (r && (r.navigated || r.waiting)) return;

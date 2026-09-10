@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.7.8';
+  var VERSION = '0.7.9';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -1294,6 +1294,59 @@
     });
   }
 
+  /**
+   * v0.7.9: page identity guard. Compares SectionId (+workflow) of the
+   * current URL against destPageUrl. Missing params (file:// tests) never
+   * block — only an explicit mismatch does.
+   */
+  function pageIdentity(url) {
+    try {
+      var u = new URL(url || window.location.href, window.location.href);
+      return {
+        section: u.searchParams.get('SectionId'),
+        workflow: u.searchParams.get('ItemWorkflowId'),
+        item: u.searchParams.get('ItemID')
+      };
+    } catch (_) { return { section: null, workflow: null, item: null }; }
+  }
+
+  function identityMatches(destPageUrl) {
+    if (!destPageUrl) return true;
+    var a = pageIdentity(destPageUrl);
+    var b = pageIdentity();
+    if (!a.section || !b.section) return true;
+    return a.section === b.section && (a.workflow || '') === (b.workflow || '');
+  }
+
+  /**
+   * v0.7.9: abort the WHOLE run (user decision): discard the queue, persist
+   * the abort record, fail the overlay and warn. No resume remains.
+   */
+  function abortRun(Q4Cloner, state, reason) {
+    var abort = { at: new Date().toISOString(), reason: reason, expected: null, actual: null };
+    try {
+      abort.expected = pageIdentity(state.destPageUrl);
+      abort.actual = pageIdentity();
+    } catch (_) {}
+    var exp = (abort.expected && abort.expected.section) || '?';
+    var act = (abort.actual && abort.actual.section) || '?';
+    return getStore('q4_page_snapshot').then(function (snap) {
+      if (snap) {
+        snap.pasteAbort = abort;
+        return setStore('q4_page_snapshot', snap);
+      }
+      return null;
+    }).then(function () {
+      return setStore(PASTE_KEY, null);
+    }).then(function () {
+      var msg = 'Run aborted — wrong page (expected Section ' + exp + ', now on ' + act + '). ' +
+        'This is an extension error: no further modules were touched. Dismiss/Cancel to reset.';
+      try { failOverlay(msg); } catch (_) {}
+      try { if (Q4Cloner) Q4Cloner.showToast(msg, 'warn'); } catch (_) {}
+      return { resumed: true, finished: true, aborted: true };
+    });
+  }
+
   function queueIndex(queue, itemId) {
     for (var i = 0; i < queue.length; i++) {
       if (queue[i].itemId && queue[i].itemId === itemId) return i;
@@ -1308,6 +1361,11 @@
         throw new Error('No module contents. Run Copy contents on the origin page first.');
       }
       var sel = selection || { props: true, modules: true };
+      // v0.7.9: fresh run clears any previous abort record.
+      if (snap.pasteAbort) {
+        delete snap.pasteAbort;
+        try { setStore('q4_page_snapshot', snap); } catch (_) {}
+      }
       var listed = listModules();
       var queue = listed.items
         .filter(function (m) { return !m.inactive && m.href; })
@@ -1492,11 +1550,172 @@
   }
 
   function findModuleTopControls() {
-    var out = {};
+    // v0.7.9: label-first (the new-module page may use other ids/markup),
+    // id-pattern as fallback.
+    var out = { title: null, definition: null, region: null };
     try { out.title = document.querySelector('input[id*="txtModuleTitle"]'); } catch (_) {}
-    try { out.definition = document.querySelector('select[id*="ddlModuleDefinition"]'); } catch (_) {}
-    try { out.region = document.querySelector('select[id*="ddlRegionName"]'); } catch (_) {}
+    out.definition = findLabeledSelect(['module type', 'module definition'], 'ddlModuleDefinition');
+    out.region = findLabeledSelect(['region name'], 'ddlRegionName');
     return out;
+  }
+
+  function findLabeledSelect(labels, idFrag) {
+    try {
+      var dts = document.querySelectorAll('dt');
+      for (var i = 0; i < dts.length; i++) {
+        var t = norm(dts[i].textContent).toLowerCase();
+        var hit = false;
+        for (var j = 0; j < labels.length; j++) {
+          if (t === labels[j] || t.indexOf(labels[j]) === 0) { hit = true; break; }
+        }
+        if (!hit) continue;
+        var n = dts[i].nextElementSibling;
+        var guard = 0;
+        while (n && guard++ < 4) {
+          if (n.tagName === 'DD') {
+            var sel = n.querySelector ? n.querySelector('select') : null;
+            if (sel) return sel;
+            break;
+          }
+          if (n.tagName === 'DT') break;
+          n = n.nextElementSibling;
+        }
+      }
+    } catch (_) {}
+    try { return document.querySelector('select[id*="' + idFrag + '"]'); } catch (_) { return null; }
+  }
+
+  /** Loose compare: lowercase, strip version qualifiers like (evergreen)/4.3.0. */
+  function normLoose(s) {
+    return norm(s).toLowerCase()
+      .replace(/\s*\([^)]*\)\s*/g, ' ')
+      .replace(/\s*\d+\.\d+(\.\d+)*\s*/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+  }
+
+  function moduleOptionSample(sel, n) {
+    var out = [];
+    try {
+      var opts = Array.prototype.slice.call(sel.options);
+      for (var i = 0; i < opts.length && out.length < (n || 8); i++) {
+        var t = norm(opts[i].text);
+        if (t && t.toLowerCase() !== 'select') out.push(t);
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  function waitSelectOptions(sel, timeoutMs) {
+    if (!sel) return Promise.resolve(false);
+    try {
+      if (sel.options && sel.options.length > 1) return Promise.resolve(true);
+    } catch (_) {}
+    return pollFor(function () {
+      try { return sel.options && sel.options.length > 1; } catch (_) { return false; }
+    }, timeoutMs || 8000).then(function (ok) { return !!ok; });
+  }
+
+  /**
+   * v0.7.9 match chain: exact value → exact text → loose text → GLOBAL_1
+   * (text-or-value substring, case-insensitive). Returns { el, rule }.
+   */
+  function matchSelectOption(sel, value, text) {
+    if (!sel) return { el: null, rule: '' };
+    try {
+      var opts = Array.prototype.slice.call(sel.options);
+      var m = (value != null && value !== '')
+        ? (opts.filter(function (o) { return o.value === String(value); })[0] || null) : null;
+      if (m) return { el: m, rule: 'exact-value' };
+      if (text) {
+        m = opts.filter(function (o) { return norm(o.text) === norm(text); })[0] || null;
+        if (m) return { el: m, rule: 'exact-text' };
+        var lt = normLoose(text);
+        if (lt) {
+          m = opts.filter(function (o) { return normLoose(o.text) === lt; })[0] || null;
+          if (m) return { el: m, rule: 'loose-text' };
+        }
+      }
+      m = opts.filter(function (o) {
+        return norm(o.text).toLowerCase().indexOf('global_1') >= 0 ||
+               String(o.value || '').toLowerCase().indexOf('global_1') >= 0;
+      })[0] || null;
+      if (m) return { el: m, rule: 'global_1-fallback' };
+      return { el: null, rule: '' };
+    } catch (_) { return { el: null, rule: '' }; }
+  }
+
+  function setSelectValue(sel, optEl) {
+    try {
+      sel.value = optEl.value;
+      setNativeValue(sel, optEl.value);
+      highlight(sel);
+      return true;
+    } catch (_) { return false; }
+  }
+
+  function selectedIsEmpty(sel) {
+    try {
+      if (!sel || sel.selectedIndex < 0) return true;
+      var o = sel.options[sel.selectedIndex];
+      if (!o) return true;
+      if (String(o.value || '') !== '') return false;
+      var t = norm(o.text).toLowerCase();
+      return t === '' || t === 'select' || t.indexOf('inherit') === 0;
+    } catch (_) { return true; }
+  }
+
+  /**
+   * Step 1 of the 2-step (async in v0.7.9: waits for select options).
+   * Resolves { ok, errors[], applied:{title,definition,region} }.
+   */
+  function fillTopThree(entry) {
+    var errs = [];
+    var applied = { title: false, definition: '', region: '' };
+    var data = (entry && entry.data) || {};
+    var top = data.topLevel || {};
+    var c = findModuleTopControls();
+    if (!entry) return Promise.resolve({ ok: false, errors: ['no snapshot entry'], applied: applied });
+    if (top.title !== undefined && c.title) {
+      setNativeValue(c.title, top.title);
+      highlight(c.title);
+      applied.title = true;
+    } else if (top.title !== undefined) errs.push('title control missing');
+    function fillDefinition() {
+      if (!c.definition) { errs.push('definition control missing'); return Promise.resolve(); }
+      if (c.definition.disabled) { errs.push('definition is read-only (not a new module?)'); return Promise.resolve(); }
+      return waitSelectOptions(c.definition, 8000).then(function () {
+        if (!top.definition) return;
+        var dm = matchSelectOption(c.definition, top.definition.value, top.definition.text);
+        if (dm.el && setSelectValue(c.definition, dm.el)) {
+          applied.definition = dm.rule;
+        } else {
+          errs.push('definition not available for "' + (top.definition.text || top.definition.value) + '"' +
+            ' (options: ' + moduleOptionSample(c.definition, 8).join(' | ') + ')');
+          return;
+        }
+        // v0.7.9 pre-check: required field must not stay empty → no wasted Save.
+        if (selectedIsEmpty(c.definition)) {
+          applied.definition = '';
+          errs.push('definition stayed empty after set (required)');
+        }
+      });
+    }
+    function fillRegion() {
+      if (!c.region) { errs.push('region control missing'); return Promise.resolve(); }
+      return waitSelectOptions(c.region, 8000).then(function () {
+        if (!top.region) return;
+        var rm = matchSelectOption(c.region, top.region.value, top.region.text);
+        if (rm.el && setSelectValue(c.region, rm.el)) {
+          applied.region = rm.rule;
+        } else {
+          errs.push('region not available for "' + (top.region.text || top.region.value) + '"' +
+            ' (options: ' + moduleOptionSample(c.region, 8).join(' | ') + ')');
+        }
+      });
+    }
+    return fillDefinition().then(fillRegion).then(function () {
+      return { ok: errs.length === 0, errors: errs, applied: applied };
+    });
   }
 
   function isNewModulePage() {
@@ -1512,45 +1731,6 @@
     if (c.definition && c.definition.disabled) return true;
     try { if (document.querySelector('table.grid-list')) return true; } catch (_) {}
     return false;
-  }
-
-  function matchSelectOption(sel, value, text) {
-    if (!sel) return null;
-    try {
-      var opts = Array.prototype.slice.call(sel.options);
-      var m = opts.filter(function (o) { return value != null && o.value === String(value); })[0] || null;
-      if (!m && text) m = opts.filter(function (o) { return norm(o.text) === norm(text); })[0] || null;
-      return m;
-    } catch (_) { return null; }
-  }
-
-  /** Step 1 of the 2-step: Title + Definition + Region on the NEW module page. */
-  function fillTopThree(entry) {
-    var errs = [];
-    var data = entry.data || {};
-    var top = data.topLevel || {};
-    var c = findModuleTopControls();
-    if (top.title !== undefined && c.title) {
-      setNativeValue(c.title, top.title);
-      highlight(c.title);
-    } else if (top.title !== undefined) errs.push('title control missing');
-    if (c.definition) {
-      if (c.definition.disabled) {
-        errs.push('definition is read-only (not a new module?)');
-      } else if (top.definition) {
-        var dm = matchSelectOption(c.definition, top.definition.value, top.definition.text);
-        if (dm) { c.definition.value = dm.value; setNativeValue(c.definition, dm.value); highlight(c.definition); }
-        else errs.push('definition not available: ' + (top.definition.text || top.definition.value));
-      }
-    } else errs.push('definition control missing');
-    if (c.region) {
-      if (top.region) {
-        var rm = matchSelectOption(c.region, top.region.value, top.region.text);
-        if (rm) { c.region.value = rm.value; setNativeValue(c.region, rm.value); highlight(c.region); }
-        else errs.push('region not available: ' + (top.region.text || top.region.value));
-      }
-    } else errs.push('region control missing');
-    return { ok: errs.length === 0, errors: errs };
   }
 
   function buildCreateQueue(snapshot) {
@@ -1631,6 +1811,8 @@
 
   function doCreateOnPage(Q4Cloner, state) {
     if (!state.createQueue.length) return finalizeCreate(Q4Cloner, state);
+    // v0.7.9: NEVER create blind — refuse a foreign page outright.
+    if (!identityMatches(state.destPageUrl)) return abortRun(Q4Cloner, state, 'wrong-page');
     var item = state.createQueue[0];
     var pos = (state.total || 1) - state.createQueue.length + 1;
     try { showOverlay('Creating modules. Please wait…', 'Module ' + pos + ' of ' + (state.total || '?') + ' — ' + (item.name || item.key)); } catch (_) {}
@@ -1687,36 +1869,46 @@
         return continueAfterBack(Q4Cloner, 'create', r);
       });
     }
-    var fill = fillTopThree(entry);
-    if (fill.errors.length) {
-      var k = cur.key + ':top3';
-      state.attempts[k] = (state.attempts[k] || 0) + 1;
-      if (state.attempts[k] >= 2) {
-        state.errors[cur.key] = 'top-3 failed: ' + fill.errors.join(' | ');
-        state.createQueue.shift();
-        state.current = null;
+    var fillP = null;
+    try { fillP = Promise.resolve(fillTopThree(entry)); }
+    catch (e) { fillP = Promise.resolve({ ok: false, errors: [String((e && e.message) || e)], applied: {} }); }
+    return fillP.then(function (fill) {
+      if (fill.errors.length) {
+        var k = cur.key + ':top3';
+        state.attempts[k] = (state.attempts[k] || 0) + 1;
+        if (state.attempts[k] >= 2) {
+          state.errors[cur.key] = 'top-3 failed: ' + fill.errors.join(' | ');
+          shiftCreateItem(state);
+          return setStore(PASTE_KEY, state).then(function () {
+            return mark(state, 'top-3 given up: ' + (cur.name || cur.key));
+          }).then(function () {
+            return backToSection(state.destPageUrl).then(function (r) {
+              return continueAfterBack(Q4Cloner, 'create', r);
+            });
+          });
+        }
+        // Refill once (select options may still be settling) — no Save while required is empty.
         return setStore(PASTE_KEY, state).then(function () {
-          return backToSection(state.destPageUrl).then(function (r) {
-            return continueAfterBack(Q4Cloner, 'create', r);
-          });
+          return doCreateTop3(Q4Cloner, state);
         });
       }
-    }
-    cur.step = 'full';
-    return setStore(PASTE_KEY, state).then(function () {
-      return mark(state, 'top-3 saved (awaiting reload): ' + (cur.name || cur.key));
-    }).then(function () {
-      return saveOnceWithRetry(Q4Cloner, cur.key + ':save1', 'first save produced no reload twice');
-    }).then(function (outcome) {
-      if (outcome === 'failed') {
-        return getStore(PASTE_KEY).then(function (fresh) {
-          if (!fresh) return { resumed: true };
-          return backToSection(fresh.destPageUrl).then(function (r) {
-            return continueAfterBack(Q4Cloner, 'create', r);
+      cur.step = 'full';
+      var rule = (fill.applied && fill.applied.definition) || '?';
+      return setStore(PASTE_KEY, state).then(function () {
+        return mark(state, 'top-3 filled (def:' + rule + '), saving: ' + (cur.name || cur.key));
+      }).then(function () {
+        return saveOnceWithRetry(Q4Cloner, cur.key + ':save1', 'first save produced no reload twice');
+      }).then(function (outcome) {
+        if (outcome === 'failed') {
+          return getStore(PASTE_KEY).then(function (fresh) {
+            if (!fresh) return { resumed: true };
+            return backToSection(fresh.destPageUrl).then(function (r) {
+              return continueAfterBack(Q4Cloner, 'create', r);
+            });
           });
-        });
-      }
-      return { resumed: true, waiting: true }; // reload resumes at step 'full'
+        }
+        return { resumed: true, waiting: true }; // reload resumes at step 'full'
+      });
     });
   }
 
@@ -1793,6 +1985,8 @@
   }
 
   function doCreateOnModule(Q4Cloner, state) {
+    // v0.7.9: module editors carry SectionId too — refuse foreign sections.
+    if (!identityMatches(state.destPageUrl)) return abortRun(Q4Cloner, state, 'wrong-page');
     if (!state.current) {
       var head = state.createQueue[0];
       if (!head) return backToSection(state.destPageUrl).then(function (r) {
@@ -1807,9 +2001,14 @@
     }
     if (state.current.step === 'top3') {
       if (isFullEditor()) {
-        try { fillTopThree(state.createQueue[0].entry); } catch (_) {}
-        state.current.step = 'full';
-        return setStore(PASTE_KEY, state).then(function () {
+        var dent = state.createQueue[0] && state.createQueue[0].entry;
+        var dfill = null;
+        try { dfill = dent ? Promise.resolve(fillTopThree(dent)) : Promise.resolve(null); }
+        catch (_) { dfill = Promise.resolve(null); }
+        return dfill.then(function () {
+          state.current.step = 'full';
+          return setStore(PASTE_KEY, state);
+        }).then(function () {
           return doCreateFull(Q4Cloner, state);
         });
       }

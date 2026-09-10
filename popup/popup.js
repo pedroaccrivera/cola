@@ -1206,7 +1206,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     const { q4_page_paste, q4_page_snapshot } = await chrome.storage.local.get(["q4_page_paste", "q4_page_snapshot"]);
     if (!q4_page_paste || !q4_page_paste.phase) {
       const last = q4_page_snapshot && q4_page_snapshot.modulesPaste;
-      if (last && last.created) {
+      const abort = q4_page_snapshot && q4_page_snapshot.pasteAbort;
+      if (abort) {
+        const exp = (abort.expected && abort.expected.section) || "?";
+        const act = (abort.actual && abort.actual.section) || "?";
+        pagePasteStatus.innerHTML = `<span class="text-error">⚠ Last run aborted — wrong page (expected Section ${esc(exp.slice(0, 8))}, now on ${esc(act.slice(0, 8))}). Extension error; nothing else was touched. Start a new Paste to retry.</span>`;
+      } else if (last && last.created) {
         const errs = Object.keys(last.errors || {}).length;
         pagePasteStatus.innerHTML = `<span class="text-on-surface">Last provision: ${last.created.length} created${errs ? ` • ${errs} with errors` : ""}.</span>`;
       } else {
