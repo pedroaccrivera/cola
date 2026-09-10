@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.7.13';
+  var VERSION = '0.7.14';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -1391,12 +1391,20 @@
    * block — only an explicit mismatch does.
    */
   function pageIdentity(url) {
+    // v0.7.14: fully case-insensitive (new modules use ItemId; be safe everywhere).
+    function g(u, names) {
+      for (var i = 0; i < names.length; i++) {
+        var v = u.searchParams.get(names[i]);
+        if (v != null) return v;
+      }
+      return null;
+    }
     try {
       var u = new URL(url || window.location.href, window.location.href);
       return {
-        section: u.searchParams.get('SectionId'),
-        workflow: u.searchParams.get('ItemWorkflowId'),
-        item: u.searchParams.get('ItemID')
+        section: g(u, ['SectionId', 'SectionID', 'sectionId', 'sectionid']),
+        workflow: g(u, ['ItemWorkflowId', 'ItemWorkflowID', 'itemWorkflowId', 'itemworkflowid']),
+        item: g(u, ['ItemID', 'ItemId', 'itemId', 'itemid'])
       };
     } catch (_) { return { section: null, workflow: null, item: null }; }
   }
@@ -1960,6 +1968,9 @@
     // (their SectionId differs from the mother's by design).
     alog(state, 'guard', 'mother-check before Add: expected=' + identityTriple(state.destPageUrl));
     if (!identityMatchesStrict(state.destPageUrl)) return abortRun(Q4Cloner, state, 'wrong-page');
+    // v0.7.14: save the (dirty) mother before Add — except the very first
+    // module, when she is still clean.
+    if (state.pageDirty) return doMotherSave(Q4Cloner, state);
     var item = state.createQueue[0];
     var pos = (state.total || 1) - state.createQueue.length + 1;
     try { showOverlay('Creating modules. Please wait…', 'Module ' + pos + ' of ' + (state.total || '?') + ' — ' + (item.name || item.key)); } catch (_) {}
@@ -2112,12 +2123,44 @@
 
   function shiftCreateAndBack(Q4Cloner, state) {
     completeCreateItem(state);
+    // v0.7.14: mother is dirty after a creation — save her before next Add.
+    state.pageDirty = true;
     return setStore(PASTE_KEY, state).then(function () {
       return returnToMother(Q4Cloner, state);
     });
   }
 
+  /**
+   * v0.7.14: save the MOTHER page before the next Add (the CMS requires a
+   * saved page before adding modules; stale state creates elsewhere).
+   * Reload resumes the run (flag already cleared). No reload after one
+   * retry, or missing button → abort the whole run (user decision).
+   */
+  function doMotherSave(Q4Cloner, state) {
+    state.pageDirty = false;
+    return setStore(PASTE_KEY, state).then(function () {
+      return mark(state, 'mother saving before Add');
+    }).then(function () {
+      return saveAndAwaitReload(20000);
+    }).then(function (res) {
+      if (res.reloaded) return { resumed: true, waiting: true };
+      return mark(state, 'mother save retry (no reload)').then(function () {
+        return saveAndAwaitReload(20000);
+      }).then(function (res2) {
+        if (res2.reloaded) return { resumed: true, waiting: true };
+        return abortRun(Q4Cloner, state, res2.clicked ? 'mother-save-timeout' : 'mother-save-missing');
+      });
+    });
+  }
+
   function doCreateOnModule(Q4Cloner, state) {
+    // v0.7.14: step-resolution breadcrumb (closes the gap after save CLICKED).
+    try {
+      alog(state, 'module-step',
+        'step=' + ((state.current && state.current.step) || '(new)') +
+        ' fullEditor=' + isFullEditor() +
+        ' head=' + ((state.createQueue[0] && state.createQueue[0].key) || '-'));
+    } catch (_) {}
     // v0.7.11: NO identity check here — module editors carry a different
     // SectionId than their mother page by design. The check belongs to
     // doCreateOnPage (after the 2nd save + Section return), never here.
