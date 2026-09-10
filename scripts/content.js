@@ -289,8 +289,27 @@ const Q4Cloner = {
     return { ok: false, reason: 'Page module not loaded. Reload the page.' };
   },
 
-  /** v0.7.5: resume an active modules paste (inactivate/create) after each navigation. */
-  async maybeResumePagePaste() {
+  /**
+   * v0.7.8: click Save in the page's MAIN world. The Save anchor uses
+   * href="javascript:..." which the isolated world is CSP-forbidden from
+   * running; a page-context click behaves exactly like the user's.
+   * Falls back to the isolated click (fine for non-javascript: buttons).
+   */
+  async mainWorldSave() {
+    this._ensureMainBridge();
+    try {
+      const r = await this._callMain('save', null);
+      if (r && r.ok) return true;
+    } catch (_) {}
+    try {
+      if (typeof window !== 'undefined' && window.Q4Page && window.Q4Page.clickSaveButton) {
+        return !!window.Q4Page.clickSaveButton();
+      }
+    } catch (_) {}
+    return false;
+  },
+
+  /** v0.7.5: resume an active modules paste (inactivate/create) after each navigation. */  async maybeResumePagePaste() {
     try {
       if (typeof window === 'undefined') return { resumed: false };
       if (window.__q4pagePasteRunning) return { resumed: false, reason: 'already running' };
@@ -344,8 +363,10 @@ const Q4Cloner = {
   _callMain(action, payload) {
     this._ensureMainBridge();
     const id = Math.random().toString(36).slice(2);
-    const reqType = action === 'extract' ? 'q4cloner:extract:request' : 'q4cloner:inject:request';
-    const resType = action === 'extract' ? 'q4cloner:extract:response' : 'q4cloner:inject:response';
+    const reqType = action === 'extract' ? 'q4cloner:extract:request'
+      : action === 'save' ? 'q4cloner:save:request' : 'q4cloner:inject:request';
+    const resType = action === 'extract' ? 'q4cloner:extract:response'
+      : action === 'save' ? 'q4cloner:save:response' : 'q4cloner:inject:response';
     return new Promise((resolve) => {
       let done = false;
       const handler = (e) => {
@@ -1356,6 +1377,12 @@ if (typeof window !== 'undefined') {
 // Initialize Toolbar when page is ready
 if (typeof document !== 'undefined') {
   const bootPageFlows = () => {
+    // v0.7.8: route Save clicks through the MAIN world (javascript: hrefs).
+    try {
+      if (window.Q4Page && window.Q4Page.setSaveImpl) {
+        window.Q4Page.setSaveImpl(() => Q4Cloner.mainWorldSave());
+      }
+    } catch (_) {}
     // Paste first (destructive ops take precedence); crawl only if paste
     // didn't take over this load (navigated/waiting mean it did).
     (async () => {

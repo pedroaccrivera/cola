@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.7.7';
+  var VERSION = '0.7.8';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -1126,31 +1126,47 @@
   }
 
   /**
+   * v0.7.8: async Save implementation hook. The content script installs a
+   * MAIN-world click (page context runs javascript: hrefs; the isolated
+   * world is CSP-blocked). Falls back to the isolated click.
+   */
+  var saveImpl = null;
+  function setSaveImpl(fn) {
+    try { saveImpl = (typeof fn === 'function') ? fn : null; } catch (_) {}
+  }
+  function performSave() {
+    try {
+      if (saveImpl) return Promise.resolve(saveImpl());
+    } catch (_) {}
+    try { return Promise.resolve(clickSaveButton()); } catch (_) {}
+    return Promise.resolve(false);
+  }
+
+  /**
    * v0.7.7: a Save only counts after a REAL reload (beforeunload flag).
    * Resolves { clicked, reloaded }. If the context reloads, this promise
    * never resolves there — the resumed context continues the machine.
    */
   function saveAndAwaitReload(timeoutMs) {
-    return new Promise(function (resolve) {
-      var reloaded = false;
-      var onUnload = function () { reloaded = true; };
-      try { window.addEventListener('beforeunload', onUnload); } catch (_) {}
-      var clicked = clickSaveButton();
-      if (!clicked) {
-        try { window.removeEventListener('beforeunload', onUnload); } catch (_) {}
-        resolve({ clicked: false, reloaded: false });
-        return;
-      }
-      var deadline = Date.now() + (timeoutMs || 15000);
-      (function tick() {
-        if (reloaded) { resolve({ clicked: true, reloaded: true }); return; }
-        if (Date.now() >= deadline) {
-          try { window.removeEventListener('beforeunload', onUnload); } catch (_) {}
-          resolve({ clicked: true, reloaded: false });
-          return;
-        }
-        setTimeout(tick, 300);
-      })();
+    return Promise.resolve().then(function () {
+      return performSave();
+    }).then(function (clicked) {
+      if (!clicked) return { clicked: false, reloaded: false };
+      return new Promise(function (resolve) {
+        var reloaded = false;
+        var onUnload = function () { reloaded = true; };
+        try { window.addEventListener('beforeunload', onUnload); } catch (_) {}
+        var deadline = Date.now() + (timeoutMs || 15000);
+        (function tick() {
+          if (reloaded) { resolve({ clicked: true, reloaded: true }); return; }
+          if (Date.now() >= deadline) {
+            try { window.removeEventListener('beforeunload', onUnload); } catch (_) {}
+            resolve({ clicked: true, reloaded: false });
+            return;
+          }
+          setTimeout(tick, 300);
+        })();
+      });
     });
   }
 
@@ -1878,6 +1894,7 @@
       backToSection: backToSection,
       clickSaveButton: clickSaveButton,
       findSectionTabLink: findSectionTabLink,
+      setSaveImpl: setSaveImpl,
       injectProperties: injectProperties,
       injectAll: injectAll,
       getSelection: getSelection,
