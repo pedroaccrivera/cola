@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.7.11';
+  var VERSION = '0.7.12';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -899,7 +899,9 @@
   function parseItemId(url) {
     try {
       var u = new URL(url || window.location.href, window.location.href);
-      return u.searchParams.get('ItemID');
+      // v0.7.12: CMS mixes ItemID/ItemId casing (new modules use ItemId).
+      return u.searchParams.get('ItemID') || u.searchParams.get('ItemId') ||
+             u.searchParams.get('itemId') || u.searchParams.get('itemid');
     } catch (_) { return null; }
   }
 
@@ -1122,6 +1124,11 @@
     try {
       var save = findSaveButton();
       if (!save) return false;
+      // v0.7.12: the isolated world is CSP-blocked from running
+      // href="javascript:..." — refuse so callers surface a clean error
+      // (MAIN world handles it). Non-js buttons still work isolated.
+      var href = save.getAttribute ? (save.getAttribute('href') || '') : '';
+      if (/^\s*javascript:/i.test(href)) return false;
       save.click();
       return true;
     } catch (_) { return false; }
@@ -1133,16 +1140,28 @@
    * world is CSP-blocked). Falls back to the isolated click.
    */
   var saveImpl = null;
+  var saveVia = 'none'; // v0.7.12: 'main' | 'isolated' | 'none' (diagnosis)
   function setSaveImpl(fn) {
     try { saveImpl = (typeof fn === 'function') ? fn : null; } catch (_) {}
   }
   function performSave() {
     try {
-      if (saveImpl) return Promise.resolve(saveImpl());
+      if (saveImpl) {
+        return Promise.resolve(saveImpl()).then(function (res) {
+          saveVia = res || 'none';
+          return !!res;
+        });
+      }
     } catch (_) {}
-    try { return Promise.resolve(clickSaveButton()); } catch (_) {}
+    try {
+      var ok = clickSaveButton();
+      saveVia = ok ? 'isolated' : 'none';
+      return Promise.resolve(ok);
+    } catch (_) {}
+    saveVia = 'none';
     return Promise.resolve(false);
   }
+  function saveViaSuffix() { return ' (save via: ' + saveVia + ')'; }
 
   /**
    * v0.7.7: a Save only counts after a REAL reload (beforeunload flag).
@@ -1263,7 +1282,7 @@
         var att = (fresh.attempts[attemptKey] || 0) + 1;
         fresh.attempts[attemptKey] = att;
         if (att >= 2) {
-          fresh.errors[fresh.current.key] = failReason + validationSuffix();
+          fresh.errors[fresh.current.key] = failReason + validationSuffix() + saveViaSuffix();
           shiftCreateItem(fresh);
           return setStore(PASTE_KEY, fresh).then(function () { return 'failed'; });
         }
@@ -1273,7 +1292,7 @@
           if (res2.clicked && res2.reloaded) return 'reloaded';
           return getStore(PASTE_KEY).then(function (fresh2) {
             if (!fresh2 || !fresh2.current) return 'failed';
-            fresh2.errors[fresh2.current.key] = res2.clicked ? (failReason + validationSuffix()) : 'Save button not found';
+            fresh2.errors[fresh2.current.key] = res2.clicked ? (failReason + validationSuffix() + saveViaSuffix()) : 'Save button not found';
             shiftCreateItem(fresh2);
             return setStore(PASTE_KEY, fresh2).then(function () { return 'failed'; });
           });
@@ -1459,7 +1478,7 @@
     }
     var attempts = state.attempts[itemId] || 0;
     if (attempts >= 2) {
-      state.errors[itemId] = 'still active after 2 confirmed saves' + validationSuffix();
+      state.errors[itemId] = 'still active after 2 confirmed saves' + validationSuffix() + saveViaSuffix();
       return advanceInactivate(state, idx);
     }
     try { chk.click(); } catch (_) { chk.checked = false; }
@@ -1482,7 +1501,7 @@
         var att = (fresh.attempts[itemId] || 0) + 1;
         fresh.attempts[itemId] = att;
         if (att >= 3) {
-          fresh.errors[itemId] = 'save produced no reload twice' + validationSuffix();
+          fresh.errors[itemId] = 'save produced no reload twice' + validationSuffix() + saveViaSuffix();
           return advanceFreshInactivate(fresh, itemId, Q4Cloner);
         }
         return setStore(PASTE_KEY, fresh).then(function () {
@@ -1492,7 +1511,7 @@
           return getStore(PASTE_KEY).then(function (fresh2) {
             if (!fresh2) return { resumed: true };
             if (!res2.clicked) fresh2.errors[itemId] = 'Save button not found';
-            else fresh2.errors[itemId] = 'save produced no reload twice' + validationSuffix();
+            else fresh2.errors[itemId] = 'save produced no reload twice' + validationSuffix() + saveViaSuffix();
             return advanceFreshInactivate(fresh2, itemId, Q4Cloner);
           });
         });
@@ -1523,6 +1542,20 @@
       if (state.phase === 'inactivate') return doInactivateResume(Q4Cloner, state);
       if (state.phase === 'create') return doCreateResume(Q4Cloner, state); // v0.7.6
       return { resumed: false, reason: 'unknown phase' };
+    });
+  }
+
+  /**
+   * v0.7.12: return to the MOTHER page and prove it. backToSection's tab
+   * click may land elsewhere; a same-context arrival on a foreign page
+   * aborts the whole run instead of creating there. URL-fallback reloads
+   * re-verify at doCreateOnPage.
+   */
+  function returnToMother(Q4Cloner, state) {
+    return backToSection(state.destPageUrl).then(function (r) {
+      if (r && r.navigated) return { resumed: true, navigated: true };
+      if (!identityMatches(state.destPageUrl)) return abortRun(Q4Cloner, state, 'wrong-page-after-section');
+      return continueAfterBack(Q4Cloner, 'create', r);
     });
   }
 
@@ -1869,9 +1902,7 @@
     var cur = state.current;
     var entry = state.createQueue[0] && state.createQueue[0].entry;
     if (!cur || !entry) {
-      return backToSection(state.destPageUrl).then(function (r) {
-        return continueAfterBack(Q4Cloner, 'create', r);
-      });
+      return returnToMother(Q4Cloner, state);
     }
     var fillP = null;
     try { fillP = Promise.resolve(fillTopThree(entry)); }
@@ -1886,9 +1917,7 @@
           return setStore(PASTE_KEY, state).then(function () {
             return mark(state, 'top-3 given up: ' + (cur.name || cur.key));
           }).then(function () {
-            return backToSection(state.destPageUrl).then(function (r) {
-              return continueAfterBack(Q4Cloner, 'create', r);
-            });
+            return returnToMother(Q4Cloner, state);
           });
         }
         // Refill once (select options may still be settling) — no Save while required is empty.
@@ -1906,9 +1935,7 @@
         if (outcome === 'failed') {
           return getStore(PASTE_KEY).then(function (fresh) {
             if (!fresh) return { resumed: true };
-            return backToSection(fresh.destPageUrl).then(function (r) {
-              return continueAfterBack(Q4Cloner, 'create', r);
-            });
+            return returnToMother(Q4Cloner, fresh);
           });
         }
         return { resumed: true, waiting: true }; // reload resumes at step 'full'
@@ -1920,9 +1947,7 @@
     var cur = state.current;
     var head = state.createQueue[0];
     if (!cur || !head || !head.entry) {
-      return backToSection(state.destPageUrl).then(function (r) {
-        return continueAfterBack(Q4Cloner, 'create', r);
-      });
+      return returnToMother(Q4Cloner, state);
     }
     var injectP = null;
     try {
@@ -1947,9 +1972,7 @@
       if (outcome === 'failed') {
         return getStore(PASTE_KEY).then(function (fresh) {
           if (!fresh) return { resumed: true };
-          return backToSection(fresh.destPageUrl).then(function (r) {
-            return continueAfterBack(Q4Cloner, 'create', r);
-          });
+          return returnToMother(Q4Cloner, fresh);
         });
       }
       return { resumed: true, waiting: true }; // reload resumes at step 'verify'
@@ -1957,9 +1980,7 @@
       state.errors[cur.key] = 'full inject failed: ' + String((e && e.message) || e);
       completeCreateItem(state);
       return setStore(PASTE_KEY, state).then(function () {
-        return backToSection(state.destPageUrl).then(function (r) {
-          return continueAfterBack(Q4Cloner, 'create', r);
-        });
+        return returnToMother(Q4Cloner, state);
       });
     });
   }
@@ -1982,9 +2003,7 @@
   function shiftCreateAndBack(Q4Cloner, state) {
     completeCreateItem(state);
     return setStore(PASTE_KEY, state).then(function () {
-      return backToSection(state.destPageUrl).then(function (r) {
-        return continueAfterBack(Q4Cloner, 'create', r);
-      });
+      return returnToMother(Q4Cloner, state);
     });
   }
 
@@ -1994,9 +2013,7 @@
     // doCreateOnPage (after the 2nd save + Section return), never here.
     if (!state.current) {
       var head = state.createQueue[0];
-      if (!head) return backToSection(state.destPageUrl).then(function (r) {
-        return continueAfterBack(Q4Cloner, 'create', r);
-      });
+      if (!head) return returnToMother(Q4Cloner, state);
       // Arrived via Add click: start at top-3. Defensive fill first: if the
       // editor already settled to full, top-3 values still get set.
       state.current = { key: head.key, name: head.name, step: 'top3' };
@@ -2029,9 +2046,7 @@
           state.errors[state.current.key] = 'first save did not take (still new editor)' + validationSuffix();
           shiftCreateItem(state);
           return setStore(PASTE_KEY, state).then(function () {
-            return backToSection(state.destPageUrl).then(function (r) {
-              return continueAfterBack(Q4Cloner, 'create', r);
-            });
+            return returnToMother(Q4Cloner, state);
           });
         }
         state.current.step = 'top3';
@@ -2099,6 +2114,7 @@
       clickSaveButton: clickSaveButton,
       findSectionTabLink: findSectionTabLink,
       setSaveImpl: setSaveImpl,
+      lastSaveVia: function () { try { return saveVia; } catch (_) { return 'none'; } },
       injectProperties: injectProperties,
       injectAll: injectAll,
       getSelection: getSelection,

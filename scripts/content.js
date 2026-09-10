@@ -293,17 +293,25 @@ const Q4Cloner = {
    * v0.7.8: click Save in the page's MAIN world. The Save anchor uses
    * href="javascript:..." which the isolated world is CSP-forbidden from
    * running; a page-context click behaves exactly like the user's.
-   * Falls back to the isolated click (fine for non-javascript: buttons).
+   * v0.7.12: returns 'main' | 'isolated' | false; retries the bridge once
+   * (slow injection), then falls back (isolated refuses javascript: hrefs,
+   * so a stale bridge yields a clean error instead of a CSP violation).
    */
   async mainWorldSave() {
     this._ensureMainBridge();
-    try {
-      const r = await this._callMain('save', null);
-      if (r && r.ok) return true;
-    } catch (_) {}
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const r = await this._callMain('save', null);
+        if (r && r.ok) return 'main';
+      } catch (_) {}
+      if (attempt === 0) {
+        try { await new Promise(res => setTimeout(res, 400)); } catch (_) {}
+        try { this._ensureMainBridge(); } catch (_) {}
+      }
+    }
     try {
       if (typeof window !== 'undefined' && window.Q4Page && window.Q4Page.clickSaveButton) {
-        return !!window.Q4Page.clickSaveButton();
+        return window.Q4Page.clickSaveButton() ? 'isolated' : false;
       }
     } catch (_) {}
     return false;

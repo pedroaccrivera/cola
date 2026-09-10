@@ -726,6 +726,7 @@ themeToggle.addEventListener('click', () => {
 | v0.7.9 | 2026-09-10 | Module Type always resolves: label-first locate, wait-for-options, match chain exact-value→exact-text→loose-text→GLOBAL_1 (substring, approved), required pre-check (no wasted Save), applied rule in trace. Wrong-page guard: SectionId/workflow identity verified before every Add and on module pages — mismatch aborts the WHOLE run (`pasteAbort` record, error overlay, warn toast). FAB runs the full cycle (Copy/Copy-contents/Paste + progress + Cancel/Resume). Overlay re-shown on every boot while a run is active (no silent gaps) |
 | v0.7.10 | 2026-09-10 | Fix orphaned crawl overlay at 7/7: finalize now hides the overlay (it only toasted), and the boot overlay only appears with pending items (empty queue = finalize imminent). Cancel crawl/paste also dismiss the overlay |
 | v0.7.11 | 2026-09-10 | Fix false wrong-page abort: module editors carry a different SectionId than their mother page by design, so the identity guard no longer runs on module pages — only on the page editor, after the 2nd save + Section return, right before Add |
+| v0.7.12 | 2026-09-10 | Fix CSP save failures + wrong-page endings: isolated world now refuses `javascript:` hrefs (clean error instead of CSP violation), MAIN save retries the bridge once, save path (`main`/`isolated`/`none`) recorded in errors/trace; every Section return in create flow verifies the mother page (`returnToMother`) and aborts on divergence; `parseItemId` tolerates ItemID/ItemId casing
 
 ---
 
