@@ -243,15 +243,49 @@ const Q4Cloner = {
       const snap = snapshot || await P.getSnapshot();
       if (!snap || !snap.properties) throw new Error('No page snapshot. Copy a page first.');
       const sel = selection || await P.getSelection();
-      const res = await P.injectAll(snap, sel);
-      const realMissed = res.missed.filter(m => !(m.panel === 'modules' && /0\.7\.5/.test(m.reason || '')));
-      const msg = res.applied + ' page fields pasted!' +
-        (realMissed.length ? ' (' + realMissed.length + ' skipped)' : '') +
-        (res.modulesPending ? ' Modules paste lands in 0.7.5.' : '');
-      this.showToast(msg, realMissed.length ? 'warn' : 'success');
+      P.showOverlay('Pasting page properties. Please wait…', 'Applying fields…');
+      let res;
+      try {
+        res = await P.injectAll(snap, sel);
+      } catch (e) {
+        P.failOverlay(String((e && e.message) || e));
+        throw e;
+      }
+      const report = {
+        at: new Date().toISOString(),
+        projectId: snap.projectId || '',
+        selection: sel,
+        applied: res.applied,
+        missed: res.missed
+      };
+      await P.setLastPaste(report);
+      res.missed.forEach(m => {
+        if (m.panel === 'modules') return;
+        try { P.markMissedByKey(m.id, m); } catch (_) {}
+      });
+      try { if (typeof this._updatePageSkippedBadge === 'function') this._updatePageSkippedBadge(report); } catch (_) {}
+      const realMissed = res.missed.filter(m => m.panel !== 'modules');
+      P.completeOverlay({
+        title: realMissed.length ? 'Page pasted — review skipped fields' : 'Page pasted!',
+        lines: [
+          res.applied + ' fields applied' + (realMissed.length ? ', ' + realMissed.length + ' skipped.' : '.'),
+          realMissed.length ? 'Skipped fields are marked in red; review them in the popup Page tab (Locate/Dismiss).' : null,
+          res.modulesPending ? 'Modules paste lands in 0.7.5.' : null,
+          'Review the fields and click Save in the CMS manually.'
+        ].filter(Boolean)
+      });
+      this.showToast(res.applied + ' page fields pasted!' + (realMissed.length ? ' (' + realMissed.length + ' skipped)' : ''), realMissed.length ? 'warn' : 'success');
       return { success: true, appliedCount: res.applied, missedProps: res.missed, modulesPending: res.modulesPending };
     }
     throw new Error('Page module not loaded. Reload the page.');
+  },
+
+  /** v0.7.2: scroll to a skipped page field and pin its tooltip. */
+  async pageLocate(key) {
+    if (typeof window !== 'undefined' && window.Q4Page && window.Q4Page.locateField) {
+      return await window.Q4Page.locateField(key);
+    }
+    return { ok: false, reason: 'Page module not loaded. Reload the page.' };
   },
   // --- MAIN world bridge (v0.5.0) ---
   _ensureMainBridge() {
@@ -1058,6 +1092,65 @@ const Q4Cloner = {
       });
     }
 
+    // v0.7.2: page skipped badge (⚠ N) — click locates the first pending field.
+    function pageActiveMissed(report) {
+      return ((report && report.missed) || []).filter(m => !m.dismissed && m.panel !== 'modules');
+    }
+    function updatePageSkippedBadgeLocal(report) {
+      const existing = panel.querySelector('#q4ClonerPageSkippedBadge');
+      if (existing) existing.remove();
+      const active = pageActiveMissed(report);
+      if (!active.length || !btnPastePage) return;
+      const b = document.createElement('span');
+      b.className = 'q4-cloner-badge q4-cloner-badge-warn';
+      b.id = 'q4ClonerPageSkippedBadge';
+      b.textContent = '⚠ ' + active.length + ' page skipped';
+      b.title = 'Click to locate the first skipped page field (full list in popup Page tab)';
+      b.addEventListener('click', async (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const first = active[0];
+        if (first && first.id) {
+          try {
+            const r = await Q4Cloner.pageLocate(first.id);
+            if (!r || !r.ok) Q4Cloner.showToast((r && r.reason) || 'Field not found on this page.', 'warn');
+          } catch (e2) {
+            Q4Cloner.showToast(e2.message || 'Locate failed', 'warn');
+          }
+        }
+      });
+      panel.appendChild(b);
+    }
+    this._updatePageSkippedBadge = updatePageSkippedBadgeLocal;
+    try {
+      const savedPage = await this.getStorage('q4_page_snapshot');
+      if (savedPage && savedPage.lastPaste) updatePageSkippedBadgeLocal(savedPage.lastPaste);
+    } catch (_) {}
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+        if (!this._pageSnapshotListenerInstalled) {
+          this._pageSnapshotListenerInstalled = true;
+          chrome.storage.onChanged.addListener((changes, area) => {
+            if (area === 'local' && changes.q4_page_snapshot) {
+              const snap = changes.q4_page_snapshot.newValue;
+              // Unmark controls dismissed elsewhere (popup/tooltip).
+              try {
+                const prevMissed = (((changes.q4_page_snapshot.oldValue || {}).lastPaste || {}).missed) || [];
+                const prevActive = new Set(prevMissed.filter(m => !m.dismissed).map(m => m.id));
+                (((snap || {}).lastPaste || {}).missed || []).forEach(m => {
+                  if (m.dismissed && m.id && prevActive.has(m.id) && window.Q4Page) {
+                    const el = document.getElementById(m.id) || (document.getElementsByName(m.id) || [])[0];
+                    if (el) window.Q4Page.unmarkMissed(el.parentElement && m.kind === 'radio' ? el.parentElement : el);
+                  }
+                });
+              } catch (_) {}
+              updatePageSkippedBadgeLocal((snap && snap.lastPaste) || null);
+            }
+          });
+        }
+      }
+    } catch (_) {}
+
     // v0.6.2: skipped-report review panel inside the FAB
     const review = document.createElement('div');
     review.className = 'q4-cloner-review';
@@ -1312,6 +1405,21 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
         try {
           const result = await Q4Cloner.pageInject(request.data, request.selection);
           sendResponse(result);
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PAGE_LOCATE') {
+      (async () => {
+        try {
+          const r = await Q4Cloner.pageLocate(request.id);
+          if (r && r.ok) sendResponse({ success: true });
+          else {
+            const msg = (r && r.reason) || 'Field not found.';
+            Q4Cloner.showToast(msg, 'warn');
+            sendResponse({ success: false, error: msg });
+          }
         } catch (e) {
           sendResponse({ success: false, error: String((e && e.message) || e) });
         }

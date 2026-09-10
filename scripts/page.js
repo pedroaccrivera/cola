@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.7.1';
+  var VERSION = '0.7.2';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -238,11 +238,11 @@
     if (!dl) return { label: 'Page properties', fields: {}, skipped: [], count: 0, error: 'properties dl not found' };
     var fields = {};
     var skipped = [];
+    // NOTE: pairs may be wrapped in div/span groups inside the dl
+    // (e.g. document pickers, Page Layout, Parent Section), so query ALL
+    // descendant dt — never :scope > dt (v0.7.2 fix: nested selects missed).
     var dts = [];
-    try { dts = Array.prototype.slice.call(dl.querySelectorAll(':scope > dt')); } catch (_) {}
-    if (!dts.length) {
-      try { dts = Array.prototype.slice.call(dl.querySelectorAll('dt')); } catch (_) {}
-    }
+    try { dts = Array.prototype.slice.call(dl.querySelectorAll('dt')); } catch (_) {}
     dts.forEach(function (dt) {
       var dd = null;
       try {
@@ -256,6 +256,33 @@
       if (!dd) { skipped.push({ key: null, label: norm(dt.textContent).slice(0, 120), reason: 'no dd' }); return; }
       extractPair(dt, dd, fields, skipped);
     });
+    // Radios living outside any dd (e.g. table.page-type between pairs).
+    // Grouped by name; label from the nearest .control-label, fallback name.
+    try {
+      var seenRadio = {};
+      Array.prototype.forEach.call(dl.querySelectorAll('input[type="radio"][name]'), function (r) {
+        var gname = r.name;
+        if (!gname || seenRadio[gname] || fields[gname]) return;
+        seenRadio[gname] = true;
+        var group = [];
+        try { group = Array.prototype.slice.call(dl.querySelectorAll('input[type="radio"][name="' + gname.replace(/"/g, '') + '"]')); } catch (_) { group = [r]; }
+        if (!group.length) group = [r];
+        var glabel = gname;
+        try {
+          var scope = r.closest ? (r.closest('table') || r.closest('div') || dl) : dl;
+          var lab = scope ? scope.querySelector('.control-label') : null;
+          if (lab && norm(lab.textContent)) glabel = norm(lab.textContent).slice(0, 120);
+        } catch (_) {}
+        var checked = null;
+        var opts = group.map(function (g) {
+          var v = g.value != null ? String(g.value) : '';
+          var c = !!g.checked;
+          if (c) checked = v;
+          return { value: v, checked: c };
+        });
+        fields[gname] = { k: 'radio', label: glabel, name: gname, value: checked, options: opts };
+      });
+    } catch (_) {}
     return { label: 'Page properties', fields: fields, skipped: skipped, count: Object.keys(fields).length };
   }
 
@@ -458,6 +485,328 @@
     return out;
   }
 
+  // ---------- missed-field marking + tooltip + overlay (v0.7.2) ----------
+  // Reuses the .q4-cloner-missed / .q4-cloner-missed-tip / .q4-cloner-overlay
+  // CSS (shared with branding); behavior mirrors Q4Branding slimmed to one panel.
+
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function truncated(s, n) {
+    s = String(s == null ? '' : s);
+    return s.length > n ? s.slice(0, n - 1) + '…' : s;
+  }
+
+  function markMissed(el, info) {
+    if (!el || !el.classList) return;
+    try {
+      el.classList.add('q4-cloner-missed');
+      if (info) {
+        el.setAttribute('data-q4-missed-wanted', info.wanted == null ? '' : String(info.wanted));
+        el.setAttribute('data-q4-missed-got', info.got == null ? '' : String(info.got));
+        el.setAttribute('data-q4-missed-reason', info.reason || '');
+        el.setAttribute('data-q4-missed-label', info.label || el.id || el.name || '');
+      }
+      ensureMissedTooltip();
+    } catch (_) {}
+  }
+
+  function markMissedByKey(key, info) {
+    var el = findControl(key);
+    if (!el) return false;
+    // For radios the visible control is the group container.
+    if (info && info.kind === 'radio' && el.parentElement) el = el.parentElement;
+    markMissed(el, info);
+    return true;
+  }
+
+  function unmarkMissed(el) {
+    if (!el || !el.classList) return;
+    try {
+      el.classList.remove('q4-cloner-missed', 'q4-cloner-missed-pulse');
+      ['wanted', 'got', 'reason', 'label'].forEach(function (k) {
+        el.removeAttribute('data-q4-missed-' + k);
+      });
+    } catch (_) {}
+  }
+
+  function findReportItem(key) {
+    return getStore('q4_page_snapshot').then(function (snap) {
+      var missed = (snap && snap.lastPaste && snap.lastPaste.missed) || [];
+      for (var i = 0; i < missed.length; i++) {
+        var m = missed[i];
+        if (m.dismissed || m.panel === 'modules') continue;
+        if (key != null && m.id === key) return m;
+      }
+      return null;
+    });
+  }
+
+  function dismissReportItems(predicate) {
+    return getStore('q4_page_snapshot').then(function (snap) {
+      var rep = snap && snap.lastPaste;
+      if (!rep || !rep.missed) return 0;
+      var changed = 0;
+      rep.missed.forEach(function (m) {
+        if (!m.dismissed && predicate(m)) { m.dismissed = true; changed++; }
+      });
+      if (changed) return setStore('q4_page_snapshot', snap).then(function () { return changed; });
+      return 0;
+    });
+  }
+
+  var missedTip = { el: null, hideTimer: null, pinnedEl: null, pinnedItem: null };
+  var tooltipDelegated = false;
+
+  function hideMissedTip() {
+    if (missedTip.el) missedTip.el.style.display = 'none';
+    missedTip.pinnedEl = null;
+    missedTip.pinnedItem = null;
+    try { document.removeEventListener('mousedown', missedTipOutside, true); } catch (_) {}
+    try { document.removeEventListener('keydown', missedTipEscape, true); } catch (_) {}
+  }
+
+  function missedTipOutside(e) {
+    if (missedTip.el && missedTip.el.contains(e.target)) return;
+    hideMissedTip();
+  }
+
+  function missedTipEscape(e) {
+    if (e.key === 'Escape') { try { e.stopPropagation(); } catch (_) {} hideMissedTip(); }
+  }
+
+  function ensureMissedTooltip() {
+    if (typeof document === 'undefined') return null;
+    if (missedTip.el && document.body.contains(missedTip.el)) return missedTip.el;
+    var tip = document.createElement('div');
+    tip.className = 'q4-cloner-missed-tip';
+    tip.setAttribute('role', 'dialog');
+    tip.setAttribute('aria-live', 'polite');
+    tip.style.display = 'none';
+    document.body.appendChild(tip);
+    missedTip.el = tip;
+    installMissedTooltipDelegation();
+    return tip;
+  }
+
+  function installMissedTooltipDelegation() {
+    if (tooltipDelegated) return;
+    tooltipDelegated = true;
+    document.addEventListener('mouseover', function (e) {
+      if (missedTip.pinnedEl) return;
+      var t = e.target && e.target.closest ? e.target.closest('.q4-cloner-missed') : null;
+      if (t) showMissedTipFor(t, false, null);
+    });
+    document.addEventListener('mouseout', function (e) {
+      if (!missedTip.el || missedTip.pinnedEl) return;
+      var t = e.target && e.target.closest ? e.target.closest('.q4-cloner-missed') : null;
+      if (t) scheduleMissedTipHide();
+    });
+    document.addEventListener('click', function (e) {
+      if (!missedTip.el || !missedTip.el.contains(e.target)) return;
+      var btn = e.target.closest ? e.target.closest('[data-q4-tip-action]') : null;
+      if (!btn) return;
+      try { e.stopPropagation(); } catch (_) {}
+      var action = btn.getAttribute('data-q4-tip-action');
+      if (action === 'copy') {
+        try { navigator.clipboard.writeText(btn.getAttribute('data-q4-tip-copy') || ''); } catch (_) {}
+        try { btn.textContent = 'Copied!'; } catch (_) {}
+        setTimeout(function () { try { btn.textContent = 'Copy value'; } catch (_) {} }, 1200);
+      } else if (action === 'dismiss') {
+        var key = (missedTip.pinnedItem && missedTip.pinnedItem.id) || null;
+        var el = missedTip.pinnedEl;
+        dismissReportItems(function (m) { return key != null ? m.id === key : false; }).then(function (n) {
+          if (el && n) unmarkMissed(el);
+          // radios were marked on the container: also clear the inputs
+          if (el && key) {
+            try {
+              Array.prototype.forEach.call(document.getElementsByName(key), function (r) { unmarkMissed(r); });
+              var direct = findControl(key);
+              if (direct) unmarkMissed(direct);
+            } catch (_) {}
+          }
+          hideMissedTip();
+        });
+      } else if (action === 'close') {
+        hideMissedTip();
+      }
+    }, true);
+  }
+
+  function renderMissedTip(el, item) {
+    item = item || {};
+    var label = item.label || el.getAttribute('data-q4-missed-label') || '';
+    var id = (item.id != null && item.id !== '') ? item.id : (el.id || el.name || '');
+    var wanted = (item.wanted != null && item.wanted !== '') ? String(item.wanted)
+      : (el.getAttribute('data-q4-missed-wanted') || '');
+    var got = (item.got != null && item.got !== '') ? String(item.got)
+      : (el.getAttribute('data-q4-missed-got') || '');
+    var reason = item.reason || el.getAttribute('data-q4-missed-reason') || '';
+    var html = '<button type="button" class="q4-missed-tip-close" data-q4-tip-action="close" aria-label="Close" title="Close (Esc)">✕</button>';
+    html += '<div class="q4-missed-tip-title">' + escHtml(label || id || 'Skipped field') + '</div>';
+    if (id && id !== label) html += '<div class="q4-missed-tip-id">' + escHtml(truncated(id, 64)) + '</div>';
+    if (wanted) {
+      html += '<div class="q4-missed-tip-row"><span class="q4-missed-tip-key">Copied value</span>' +
+        '<span class="q4-missed-tip-value">' + escHtml(truncated(wanted, 120)) + '</span></div>';
+    }
+    if (got) html += '<div class="q4-missed-tip-row"><span class="q4-missed-tip-key">Current value</span><span class="q4-missed-tip-value">' + escHtml(truncated(got, 60)) + '</span></div>';
+    if (reason) html += '<div class="q4-missed-tip-row"><span class="q4-missed-tip-key">Reason</span>' + escHtml(truncated(reason, 140)) + '</div>';
+    html += '<div class="q4-missed-tip-panel">Source — Page properties</div>';
+    html += '<div class="q4-missed-tip-actions">' +
+      (wanted ? '<button type="button" class="q4-missed-tip-copy" data-q4-tip-action="copy" data-q4-tip-copy="' + escHtml(wanted) + '">Copy value</button>' : '') +
+      '<button type="button" class="q4-missed-tip-dismiss" data-q4-tip-action="dismiss" title="Remove from the review list">Dismiss</button>' +
+      '</div>';
+    return html;
+  }
+
+  function positionMissedTip(el, tip) {
+    var r = el.getBoundingClientRect();
+    tip.style.visibility = 'hidden';
+    tip.style.display = 'block';
+    var tw = tip.offsetWidth, th = tip.offsetHeight;
+    var left = Math.max(8, Math.min(r.left, window.innerWidth - tw - 8));
+    var top = r.bottom + 8;
+    if (top + th > window.innerHeight - 8) top = Math.max(8, r.top - th - 8);
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+    tip.style.visibility = 'visible';
+  }
+
+  function showMissedTipFor(el, pin, item) {
+    var tip = ensureMissedTooltip();
+    if (!tip) return;
+    if (missedTip.hideTimer) { clearTimeout(missedTip.hideTimer); missedTip.hideTimer = null; }
+    tip.innerHTML = renderMissedTip(el, item);
+    positionMissedTip(el, tip);
+    if (pin) {
+      missedTip.pinnedEl = el;
+      missedTip.pinnedItem = item || null;
+      tip.classList.add('is-pinned');
+      tip.style.display = 'block';
+      el.classList.add('q4-cloner-missed-pulse');
+      setTimeout(function () { try { el.classList.remove('q4-cloner-missed-pulse'); } catch (_) {} }, 1800);
+      try { document.addEventListener('mousedown', missedTipOutside, true); } catch (_) {}
+      try { document.addEventListener('keydown', missedTipEscape, true); } catch (_) {}
+    } else {
+      tip.classList.remove('is-pinned');
+      tip.style.display = 'block';
+    }
+  }
+
+  function scheduleMissedTipHide() {
+    if (missedTip.hideTimer) clearTimeout(missedTip.hideTimer);
+    missedTip.hideTimer = setTimeout(function () {
+      if (missedTip.el && !missedTip.pinnedEl) missedTip.el.style.display = 'none';
+    }, 150);
+  }
+
+  /** Scroll to a skipped control and pin its sticky card (report is source of truth). */
+  function locateField(key) {
+    var el = findControl(key);
+    if (!el) return Promise.resolve({ ok: false, reason: 'control not present in this destination (report only)' });
+    if (el.type === 'radio' && el.parentElement) el = el.parentElement;
+    try { el.scrollIntoView({ block: 'center' }); } catch (_) {}
+    return findReportItem(key).then(function (item) {
+      var info = item || {
+        id: key, label: el.getAttribute('data-q4-missed-label') || key,
+        wanted: el.getAttribute('data-q4-missed-wanted') || '',
+        got: el.getAttribute('data-q4-missed-got') || '',
+        reason: el.getAttribute('data-q4-missed-reason') || ''
+      };
+      markMissed(el, info);
+      showMissedTipFor(el, true, info);
+      return { ok: true };
+    });
+  }
+
+  // ---------- blocking overlay (v0.7.2, generic wording) ----------
+
+  var overlay = { root: null, spinAnim: null };
+
+  function ensureOverlay() {
+    if (overlay.root && document.body.contains(overlay.root)) return overlay.root;
+    var root = document.createElement('div');
+    root.className = 'q4-cloner-overlay';
+    root.innerHTML =
+      '<div class="q4-cloner-overlay-card" role="dialog" aria-modal="true" aria-live="polite">' +
+        '<div class="q4-cloner-overlay-spinner" aria-hidden="true"></div>' +
+        '<div class="q4-cloner-overlay-icon" aria-hidden="true"></div>' +
+        '<div class="q4-cloner-overlay-title"></div>' +
+        '<div class="q4-cloner-overlay-sub"></div>' +
+        '<div class="q4-cloner-overlay-actions"></div>' +
+      '</div>';
+    document.body.appendChild(root);
+    overlay.root = root;
+    try {
+      var sp = root.querySelector('.q4-cloner-overlay-spinner');
+      if (sp && typeof sp.animate === 'function') {
+        overlay.spinAnim = sp.animate(
+          [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }],
+          { duration: 800, iterations: Infinity, easing: 'linear' }
+        );
+      }
+    } catch (_) {}
+    return root;
+  }
+
+  function hideOverlay() {
+    try { if (overlay.spinAnim) { overlay.spinAnim.cancel(); overlay.spinAnim = null; } } catch (_) {}
+    if (overlay.root && overlay.root.parentNode) overlay.root.parentNode.removeChild(overlay.root);
+    overlay.root = null;
+  }
+
+  function showOverlay(title, sub) {
+    var root = ensureOverlay();
+    var card = root.querySelector('.q4-cloner-overlay-card');
+    card.classList.remove('is-done', 'is-error');
+    root.querySelector('.q4-cloner-overlay-spinner').style.display = '';
+    root.querySelector('.q4-cloner-overlay-icon').textContent = '';
+    root.querySelector('.q4-cloner-overlay-title').textContent = title || 'Working. Please wait…';
+    root.querySelector('.q4-cloner-overlay-sub').textContent = sub || '';
+    root.querySelector('.q4-cloner-overlay-actions').innerHTML = '';
+  }
+
+  /** Done state: summary + manual Close only (paste never auto-saves). */
+  function completeOverlay(opts) {
+    opts = opts || {};
+    var root = ensureOverlay();
+    var card = root.querySelector('.q4-cloner-overlay-card');
+    card.classList.add('is-done');
+    card.classList.remove('is-error');
+    root.querySelector('.q4-cloner-overlay-spinner').style.display = 'none';
+    root.querySelector('.q4-cloner-overlay-icon').textContent = '✓';
+    root.querySelector('.q4-cloner-overlay-title').textContent = opts.title || 'Done!';
+    root.querySelector('.q4-cloner-overlay-sub').textContent = (opts.lines || []).join('\n');
+    var actions = root.querySelector('.q4-cloner-overlay-actions');
+    actions.innerHTML = '';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'q4-cloner-overlay-btn';
+    btn.textContent = 'Close';
+    btn.addEventListener('click', hideOverlay);
+    actions.appendChild(btn);
+  }
+
+  function failOverlay(message) {
+    var root = ensureOverlay();
+    var card = root.querySelector('.q4-cloner-overlay-card');
+    card.classList.add('is-error');
+    card.classList.remove('is-done');
+    root.querySelector('.q4-cloner-overlay-spinner').style.display = 'none';
+    root.querySelector('.q4-cloner-overlay-icon').textContent = '✕';
+    root.querySelector('.q4-cloner-overlay-title').textContent = 'Page operation failed';
+    root.querySelector('.q4-cloner-overlay-sub').textContent = String(message || 'Unknown error');
+    var actions = root.querySelector('.q4-cloner-overlay-actions');
+    actions.innerHTML = '';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'q4-cloner-overlay-btn';
+    btn.textContent = 'Close';
+    btn.addEventListener('click', hideOverlay);
+    actions.appendChild(btn);
+  }
+
   // ---------- storage (chrome.storage with localStorage fallback) ----------
   function getStore(key) {
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
@@ -502,7 +851,37 @@
       setSelection: function (sel) { return setStore('q4_page_selection', sel); },
       defaultSelection: defaultSelection,
       getSnapshot: function () { return getStore('q4_page_snapshot'); },
-      setSnapshot: function (snap) { return setStore('q4_page_snapshot', snap); }
+      setSnapshot: function (snap) { return setStore('q4_page_snapshot', snap); },
+      getLastPaste: function () {
+        return getStore('q4_page_snapshot').then(function (snap) {
+          return (snap && snap.lastPaste) || null;
+        });
+      },
+      setLastPaste: function (report) {
+        return getStore('q4_page_snapshot').then(function (snap) {
+          if (!snap) return null;
+          snap.lastPaste = report;
+          return setStore('q4_page_snapshot', snap).then(function () { return snap; });
+        });
+      },
+      clearLastPaste: function () {
+        return getStore('q4_page_snapshot').then(function (snap) {
+          if (snap && snap.lastPaste) {
+            delete snap.lastPaste;
+            return setStore('q4_page_snapshot', snap);
+          }
+          return null;
+        });
+      },
+      locateField: locateField,
+      markMissed: markMissed,
+      markMissedByKey: markMissedByKey,
+      unmarkMissed: unmarkMissed,
+      dismissReportItems: dismissReportItems,
+      showOverlay: showOverlay,
+      completeOverlay: completeOverlay,
+      failOverlay: failOverlay,
+      hideOverlay: hideOverlay
     };
   }
 
