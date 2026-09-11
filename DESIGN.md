@@ -715,6 +715,7 @@ themeToggle.addEventListener('click', () => {
 | v0.8.4 | 2026-09-10 | Bulk item deletion: gate (scan-done + pending + initials + native confirm), per-item fill-Comments + MAIN Delete click (confirm stubbed, javascript: href safe) + reload proof + badge verification with retry/skip, pager walk reuse, verify sweep with straggler re-queue, last-run report, Cancel keeps progress
 | v0.8.5 | 2026-09-10 | Fix pager stall after page 1: single `pagerNavigate` path (ping + 6s call + one retry + diagnosis) shared by scan/delete/verify, `pagerSettle` shared, bridge failures route to verify/finalize instead of stranding; `q4cloner:ping` liveness op; loud pause on unexpected pages; `BULK_RESUME` + popup Resume buttons
 | v0.8.6 | 2026-09-10 | Run observability + control + efficiency: per-page census in log/overlay (`rows/pending/badged/done/skipped/noLink`), unactionable rows reported not skipped silently, overlay updated on every decision; FAB bulk row (status + Cancel/Resume, popup closed); directed `gotoPage` jumps (`lastPendingPage`/`retryPages`/`gotoTarget`, 50-hop cap) replace forced page-1 returns
+| v0.8.7 | 2026-09-10 | FAB loads open while a bulk run (scan/delete) is active, so Cancel/Resume/progress are visible on every run navigation; still loads closed otherwise
 
 ---
 

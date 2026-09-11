@@ -836,11 +836,13 @@ const Q4Cloner = {
         }
         if (!label) {
           bulkRow.hidden = true;
-          return;
+          return false;
         }
         bulkStatus.textContent = 'Bulk: ' + label;
         bulkRow.hidden = false;
+        return true;
       } catch (_) {}
+      return false;
     }
 
     bulkCancel.addEventListener('click', async (e) => {
@@ -885,7 +887,14 @@ const Q4Cloner = {
           Q4Cloner._bulkRowListenerInstalled = true;
           chrome.storage.onChanged.addListener((changes, area) => {
             if (area === 'local' && (changes.q4_bulk_state || changes.q4_bulk_scan || changes.q4_bulk_last)) {
-              try { refreshBulkRow(); } catch (_) {}
+    try { refreshBulkRow(); } catch (_) {}
+    // v0.8.7: with a bulk run active, load OPEN so Cancel/Resume/progress
+    // are visible on every run navigation (default stays closed otherwise).
+    try {
+      refreshBulkRow().then((active) => {
+        if (active && !isExpanded) openPanel();
+      }).catch(() => {});
+    } catch (_) {}
             }
           });
         }
