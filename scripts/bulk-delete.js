@@ -20,7 +20,7 @@
 (function () {
   if (typeof window !== 'undefined' && window.Q4Bulk) return;
 
-  var VERSION = '0.8.1';
+  var VERSION = '0.8.2';
   var SCAN_KEY = 'q4_bulk_scan';
 
   function norm(s) {
@@ -331,15 +331,28 @@
       else pending++;
     });
     scan.pages[page] = { pending: pending, deleted: deleted };
-    if (scan.visited.indexOf(page) < 0) scan.visited.push(page);
+    if (scan.visited.indexOf(page) < 0) {
+      scan.visited.push(page);
+      scan.staleArrivals = 0;
+    } else {
+      // v0.8.2: arrival with no novelty — cycle detector input.
+      scan.staleArrivals = (scan.staleArrivals || 0) + 1;
+    }
     summarizeScan(scan);
     trace(scan, 'page ' + page + ': ' + pending + ' pending, ' + deleted + ' deleted');
     return { scan: scan, pager: pager, page: page };
   }
 
-  /** Next unvisited step: {kind:'page', page, target} | {kind:'ellipsis', target} | null. */
-  function nextScanStep(scan, pager) {
+  /**
+   * v0.8.2: guaranteed termination. Numbered pages are one-shot (visited
+   * grows, bounded by page count); every `...` is keyed (fromPage:target)
+   * and never re-clicked from the same page — a repeated (page,target)
+   * always yields the same result, so re-clicking is pure loop.
+   * Null (→ finalize) when nothing new remains anywhere.
+   */
+  function nextScanStep(scan, pager, currentPage) {
     var visited = scan.visited || [];
+    scan.ellipsisUsed = scan.ellipsisUsed || {};
     var numbered = (pager.links || []).filter(function (l) { return l.page != null; });
     for (var i = 0; i < numbered.length; i++) {
       if (visited.indexOf(numbered[i].page) < 0) {
@@ -347,18 +360,24 @@
       }
     }
     var ell = (pager.links || []).filter(function (l) { return l.page == null; });
-    if (ell.length) return { kind: 'ellipsis', target: ell[ell.length - 1].target };
+    for (var j = ell.length - 1; j >= 0; j--) {
+      var key = currentPage + ':' + ell[j].target;
+      if (!scan.ellipsisUsed[key]) {
+        return { kind: 'ellipsis', target: ell[j].target, key: key };
+      }
+    }
     return null;
   }
 
   function finalizeScan(scan) {
     scan.done = true;
     summarizeScan(scan);
-    trace(scan, 'scan done: ' + scan.totals.pending + ' pending, ' + scan.totals.deleted + ' deleted across ' + scan.visited.length + ' pages');
+    var note = scan.finishNote ? ' (' + scan.finishNote + ')' : '';
+    trace(scan, 'scan done: ' + scan.totals.pending + ' pending, ' + scan.totals.deleted + ' deleted across ' + scan.visited.length + ' pages' + note);
     return setStore(SCAN_KEY, scan).then(function () {
       completeOverlay('Scan complete',
-        scan.totals.pending + ' pending, ' + scan.totals.deleted + ' already deleted, across ' + scan.visited.length + ' page(s).');
-      toast('Scan complete: ' + scan.totals.pending + ' pending items.', 'success');
+        scan.totals.pending + ' pending, ' + scan.totals.deleted + ' already deleted, across ' + scan.visited.length + ' page(s).' + note);
+      toast('Scan complete: ' + scan.totals.pending + ' pending items.' + note, 'success');
       return { finished: true, scan: scan };
     });
   }
@@ -375,11 +394,22 @@
           throw new Error(String((e && e.message) || e));
         });
       }
-      var step = nextScanStep(scan, counted.pager);
+      var step = nextScanStep(scan, counted.pager, counted.page);
       if (!step) return finalizeScan(scan);
-      // v0.8.0: step cap — a pathological pager (ellipsis loop) ends here, not never.
+      // v0.8.2: cycle backstop — arrivals with no novelty end the run.
+      if ((scan.staleArrivals || 0) >= 4) {
+        scan.finishNote = 'stopped: pager cycled with no new pages';
+        trace(scan, 'cycle detected — finalizing');
+        return finalizeScan(scan);
+      }
+      if (step.kind === 'ellipsis' && step.key) {
+        scan.ellipsisUsed = scan.ellipsisUsed || {};
+        scan.ellipsisUsed[step.key] = 1;
+      }
+      // Step cap is a pure backstop now (termination is structural);
+      // sized for hundreds of pages (v0.8.2: 200 → 5000).
       scan.steps = (scan.steps || 0) + 1;
-      if (scan.steps > 200) {
+      if (scan.steps > 5000) {
         trace(scan, 'step cap reached — finalizing with partial coverage');
         return finalizeScan(scan);
       }
@@ -476,7 +506,8 @@
       VERSION: VERSION,
       parsePagerHref: parsePagerHref,
       parsePagerRow: parsePagerRow,
-      parseItemId: parseItemId
+      parseItemId: parseItemId,
+      nextScanStep: nextScanStep
     };
   }
 

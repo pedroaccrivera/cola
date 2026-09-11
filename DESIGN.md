@@ -710,6 +710,7 @@ themeToggle.addEventListener('click', () => {
 | v0.5.1 | 2026-09-09 | Floating toolbar collapsible FAB [icon]+[panel]+[arrow], inline SVG chevron, button/badge styles preserved |
 | v0.8.0 | 2026-09-10 | Bulk delete scan (branch `feat/bulk-delete` from main): `scripts/bulk-delete.js` (`window.Q4Bulk`) detects `table.grid-list[id$="_dataGrid"]` (refuses 0/>1 grids with diagnosis), read-only pager walk via MAIN `__doPostBack` (numbered + `...` blocks, visited set, 200-step cap), per-page pending/deleted counts in `q4_bulk_scan`, own overlay CSS, popup Bulk tab (initials + Scan + live status). Item deletion lands in 0.8.1
 | v0.8.1 | 2026-09-10 | Fix scan dying on page 2: resume ownership moved to `bulk-delete.js` self-boot (`content.js` executes first, when `Q4Bulk` is still undefined) + reentrancy guard + boot breadcrumb; removed the dead resume block from `content.js`. Deletion still lands in 0.8.2
+| v0.8.2 | 2026-09-10 | Fix 19↔21 pager loop: `...` keyed `(fromPage:target)` and never re-clicked (guaranteed termination), null-step + stale-arrivals (≥4) finalize rules, step cap 200→5000 for hundreds of pages; node walk simulation proves termination with full coverage at 29 and 201 pages. Deletion still lands in 0.8.3
 
 ---
 
