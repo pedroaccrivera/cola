@@ -20,7 +20,7 @@
 (function () {
   if (typeof window !== 'undefined' && window.Q4Bulk) return;
 
-  var VERSION = '0.8.4';
+  var VERSION = '0.8.5';
   var SCAN_KEY = 'q4_bulk_scan';
 
   function norm(s) {
@@ -270,6 +270,83 @@
 
   // ---------- MAIN-world pager (postMessage bridge, like content-main) ----------
 
+  function bulkPing(timeoutMs) {
+    return new Promise(function (resolve) {
+      var id = Math.random().toString(36).slice(2);
+      var done = false;
+      function handler(e) {
+        if (!e.data || e.data.type !== 'q4cloner:ping:response' || e.data.id !== id) return;
+        done = true;
+        try { window.removeEventListener('message', handler); } catch (_) {}
+        try { clearTimeout(timer); } catch (_) {}
+        resolve(e.data.result || null);
+      }
+      try { window.addEventListener('message', handler); } catch (_) {}
+      var timer = setTimeout(function () {
+        if (!done) {
+          try { window.removeEventListener('message', handler); } catch (_) {}
+          resolve(null);
+        }
+      }, timeoutMs || 2000);
+      try {
+        window.postMessage({ type: 'q4cloner:ping:request', id: id }, '*');
+      } catch (_) {
+        try { clearTimeout(timer); } catch (_) {}
+        try { window.removeEventListener('message', handler); } catch (_) {}
+        resolve(null);
+      }
+    });
+  }
+
+  /**
+   * v0.8.5: THE single pager path for scan/delete/verify (identical
+   * navigation everywhere). Ping (bridge liveness) → call (6s) → one
+   * retry → throw with diagnosis. Resolves { ok:true } once the postback
+   * was ACCEPTED; callers then poll settle (partial postback) or die on
+   * reload (boot resume continues).
+   */
+  function pagerNavigate(step, traceState) {
+    var t0 = Date.now();
+    function bread(msg) {
+      try { console.log('[cola:bulk-delete][pager] ' + msg); } catch (_) {}
+      if (traceState) trace(traceState, msg);
+    }
+    bread('postback target=' + step.target + ' (' + step.kind + ')');
+    return bulkPing(2000).then(function (ping) {
+      if (!ping || !ping.ok) {
+        bread('bridge ping FAILED — content-main may be stale (reload the extension?)');
+      }
+      function attempt(n) {
+        return callMainPager(step.target, 6000).then(function (res) {
+          if (res && res.ok) {
+            bread('accepted in ' + (Date.now() - t0) + 'ms' + (n > 1 ? ' (retry #' + n + ')' : ''));
+            return { ok: true };
+          }
+          if (res && !res.ok) {
+            bread('explicit failure: ' + (res.reason || '?'));
+            throw new Error('Pager postback refused: ' + (res.reason || 'unknown') + '. Progress kept — Cancel or retry.');
+          }
+          bread('attempt #' + n + ': no MAIN response');
+          if (n >= 2) {
+            throw new Error('Pager postback got no MAIN response twice (bridge stale? reload the extension). Progress kept — Cancel or retry.');
+          }
+          return new Promise(function (r) { setTimeout(r, 500); }).then(function () { return attempt(n + 1); });
+        });
+      }
+      return attempt(1);
+    });
+  }
+
+  /** Settle poll shared by all flows: true = grid reached the target state. */
+  function pagerSettle(step, beforeFp, timeoutMs) {
+    return pollFor(function () {
+      var f = findListGrid();
+      if (!f.table) return false;
+      if (step.kind === 'page') return parsePagerRow(findPager(f.table)).current === step.page;
+      return gridFingerprint(f.table) !== beforeFp;
+    }, timeoutMs || 12000);
+  }
+
   function callMainPager(eventTarget, timeoutMs) {
     return new Promise(function (resolve) {
       var id = Math.random().toString(36).slice(2);
@@ -447,35 +524,28 @@
         showOverlay('Scanning list. Please wait…',
           'Page ' + counted.page + ' done — going to ' + (step.kind === 'page' ? ('page ' + step.page) : 'next block') + '…');
         var before = gridFingerprint(findListGrid().table);
-        return callMainPager(step.target).then(function (res) {
-          if (!res || !res.ok) {
-            // MAIN bridge unavailable (or stale content-main): clean error, keep progress.
-            trace(scan, 'pager postback failed: ' + ((res && res.reason) || 'no MAIN response (reload the extension?)'));
-            return setStore(SCAN_KEY, scan).then(function () {
-              throw new Error('Pager postback failed (' + ((res && res.reason) || 'no MAIN response') + '). Progress kept — Cancel or retry.');
+        // v0.8.5: unified pager path; bridge failure finalizes with note
+        // (never strands the run with state but no driver).
+        return pagerNavigate(step, scan).then(function () {
+          // Postback may reload fully (resume reboots) or settle in place.
+          return pagerSettle(step, before, 12000);
+        }).then(function (settled) {
+          if (!settled) {
+            return getScan().then(function (fresh) {
+              var st = fresh || scan;
+              st.finishNote = 'stopped: pager settled nowhere';
+              trace(st, 'pager settled nowhere (timeout) — finalizing with coverage so far');
+              return finalizeScan(st);
             });
           }
-          // Postback may reload fully (resume reboots) or settle in place.
-          return pollFor(function () {
-            var f = findListGrid();
-            if (!f.table) return false;
-            if (step.kind === 'page') {
-              var p = parsePagerRow(findPager(f.table));
-              return p.current === step.page;
-            }
-            return gridFingerprint(f.table) !== before;
-          }, 12000).then(function (settled) {
-            if (!settled) {
-              return getScan().then(function (fresh) {
-                var st = fresh || scan;
-                trace(st, 'pager settled nowhere (timeout) — stopping, progress kept');
-                return setStore(SCAN_KEY, st).then(function () {
-                  throw new Error('Pager did not settle. Progress kept — Cancel or retry.');
-                });
-              });
-            }
-            // Settled in this context (partial postback): continue inline.
-            return scanStep();
+          // Settled in this context (partial postback): continue inline.
+          return scanStep();
+        }, function (navErr) {
+          return getScan().then(function (fresh) {
+            var st = fresh || scan;
+            st.finishNote = 'stopped: ' + String((navErr && navErr.message) || navErr).slice(0, 120);
+            trace(st, 'pager navigate failed — finalizing with coverage so far');
+            return finalizeScan(st);
           });
         });
       });
@@ -592,6 +662,10 @@
   function doDeleteResume(st) {
     if (isItemPage()) return doDeleteOnItem(st);
     if (isListPage()) return doDeleteOnList(st);
+    // v0.8.5: loud stop instead of silent stall — state persists, user
+    // navigates back to the list and hits Resume (or Cancel).
+    trace(st, 'paused: landed on a non-list, non-item page — run held, nothing lost');
+    toast('Bulk run paused: unexpected page. Go back to the list and press Resume (or Cancel).', 'warn');
     return Promise.resolve({ resumed: false, reason: 'neither list nor item page' });
   }
 
@@ -679,25 +753,16 @@
       showOverlay('Deleting items. Please wait…',
         delProgress(st) + ' — going to ' + (step.kind === 'page' ? ('page ' + step.page) : 'next block') + '…');
       var before = gridFingerprint(found.table);
-      return callMainPager(step.target).then(function (res) {
-        if (!res || !res.ok) {
-          trace(st, 'pager postback failed: ' + ((res && res.reason) || 'no MAIN response'));
-          return setStore(DEL_KEY, st).then(function () {
-            throw new Error('Pager postback failed. Progress kept — Cancel or retry.');
-          });
-        }
-        return pollFor(function () {
-          var f = findListGrid();
-          if (!f.table) return false;
-          if (step.kind === 'page') return parsePagerRow(findPager(f.table)).current === step.page;
-          return gridFingerprint(f.table) !== before;
-        }, 12000).then(function (settled) {
-          if (settled) return doDeleteResume(st);
-          trace(st, 'pager settled nowhere — stopping walk, progress kept');
-          return setStore(DEL_KEY, st).then(function () {
-            throw new Error('Pager did not settle. Progress kept — Cancel or retry.');
-          });
-        });
+      // v0.8.5: unified pager path; bridge failure routes to verify
+      // (covered pages get confirmed) instead of stranding the run.
+      return pagerNavigate(step, st).then(function () {
+        return pagerSettle(step, before, 12000);
+      }).then(function (settled) {
+        if (settled) return doDeleteResume(st);
+        trace(st, 'pager settled nowhere — routing to verify, progress kept');
+        return beginVerify(st, 'pager unsettled');
+      }, function () {
+        return beginVerify(st, 'pager navigate failed');
       });
     });
   }
@@ -802,9 +867,11 @@
 
   function doVerifyResume(st) {
     if (!isListPage()) {
-      // Only list pages matter for verification; hop back and finish there.
-      if (isItemPage()) return backToList(st);
-      return Promise.resolve({ resumed: false, reason: 'neither list nor item page' });
+    // Only list pages matter for verification; hop back and finish there.
+    if (isItemPage()) return backToList(st);
+    trace(st, 'paused: verify needs the list page — run held, nothing lost');
+    toast('Bulk run paused: unexpected page. Go back to the list and press Resume (or Cancel).', 'warn');
+    return Promise.resolve({ resumed: false, reason: 'neither list nor item page' });
     }
     showOverlay('Verifying deletions. Please wait…',
       (st.done || []).length + '/' + (st.total || '?') + ' deleted • ' +
@@ -851,21 +918,16 @@
     }
     return setStore(DEL_KEY, st).then(function () {
       var before = gridFingerprint(found.table);
-      return callMainPager(step.target).then(function (res) {
-        if (!res || !res.ok) {
-          trace(st, 'verify pager failed — finalizing with coverage so far');
-          return finalizeDelete(st);
-        }
-        return pollFor(function () {
-          var f = findListGrid();
-          if (!f.table) return false;
-          if (step.kind === 'page') return parsePagerRow(findPager(f.table)).current === step.page;
-          return gridFingerprint(f.table) !== before;
-        }, 12000).then(function (settled) {
-          if (settled) return doVerifyResume(st);
-          trace(st, 'verify pager unsettled — finalizing');
-          return finalizeDelete(st);
-        });
+      // v0.8.5: unified pager path; any failure finalizes with coverage.
+      return pagerNavigate(step, st).then(function () {
+        return pagerSettle(step, before, 12000);
+      }).then(function (settled) {
+        if (settled) return doVerifyResume(st);
+        trace(st, 'verify pager unsettled — finalizing');
+        return finalizeDelete(st);
+      }, function () {
+        trace(st, 'verify pager navigate failed — finalizing with coverage so far');
+        return finalizeDelete(st);
       });
     });
   }

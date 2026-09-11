@@ -254,7 +254,10 @@
   // Bridge via window.postMessage (isolated ↔ MAIN share DOM window)
   window.addEventListener('message', function (e) {
     if (!e.data || typeof e.data.type !== 'string') return;
-    if (e.data.type === 'q4cloner:extract:request') {
+    if (e.data.type === 'q4cloner:ping:request') {
+      // v0.8.5: bridge liveness (handlers installed?).
+      window.postMessage({ type: 'q4cloner:ping:response', id: e.data.id, result: { ok: true, version: '0.8.5' } }, '*');
+    } else if (e.data.type === 'q4cloner:extract:request') {
       const result = extractContentEditor();
       window.postMessage({ type: 'q4cloner:extract:response', id: e.data.id, result }, '*');
     } else if (e.data.type === 'q4cloner:inject:request') {

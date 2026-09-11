@@ -447,6 +447,40 @@ document.addEventListener("DOMContentLoaded", async () => {
     btnBulkCancel.classList.toggle("flex", show);
   }
 
+  const btnBulkResume = document.getElementById("btnBulkResume");
+  const btnBulkDeleteResume = document.getElementById("btnBulkDeleteResume");
+
+  function setBulkResumeVisible(show) {
+    if (!btnBulkResume) return;
+    btnBulkResume.classList.toggle("hidden", !show);
+    btnBulkResume.classList.toggle("flex", show);
+  }
+
+  function setBulkDeleteResumeVisible(show) {
+    if (!btnBulkDeleteResume) return;
+    btnBulkDeleteResume.classList.toggle("hidden", !show);
+    btnBulkDeleteResume.classList.toggle("flex", show);
+  }
+
+  async function sendBulkResume() {
+    try {
+      const tab = await getActiveTab();
+      if (!tab?.id) return;
+      const res = await sendMessageToTab(tab.id, { action: "BULK_RESUME" });
+      if (res && res.success) {
+        showNotification(res.resumed ? `Resumed${res.detail ? ": " + res.detail : "."}` : "Nothing to resume.");
+        if (res.resumed) window.close();
+      } else {
+        showNotification("Resume failed: " + (res?.error || "unknown"), "error");
+      }
+    } catch (err) {
+      showNotification(err.message, "error");
+    }
+  }
+
+  if (btnBulkResume) btnBulkResume.addEventListener("click", sendBulkResume);
+  if (btnBulkDeleteResume) btnBulkDeleteResume.addEventListener("click", sendBulkResume);
+
   async function updateBulkView() {
     if (!bulkStatus) return;
     const { q4_bulk_scan } = await chrome.storage.local.get("q4_bulk_scan");
@@ -465,6 +499,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       bulkStatus.innerHTML = `<span class="text-on-surface">Scanning… ${t.pending + t.deleted} rows seen on ${pages} page(s).</span> Do not close the tab; it paginates automatically.`;
       setBulkCancelVisible(true);
     }
+    // v0.8.5: Resume offered whenever an unfinished scan exists.
+    try {
+      const active = q4_bulk_scan && !q4_bulk_scan.done;
+      setBulkResumeVisible(!!active);
+    } catch (_) {}
     await updateBulkDeleteView();
   }
 
@@ -495,10 +534,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (btnBulkProceed) btnBulkProceed.disabled = true;
       if (bulkDeleteStatus) bulkDeleteStatus.innerHTML = `<span class="text-on-surface">${phaseLabel}… ${done}/${total} done${errs ? ` • ${errs} failed` : ""}.</span> Do not close the tab.`;
       setBulkDeleteCancelVisible(true);
+      setBulkDeleteResumeVisible(true);
       return;
     }
     if (btnBulkProceed) btnBulkProceed.disabled = false;
     setBulkDeleteCancelVisible(false);
+    setBulkDeleteResumeVisible(false);
     if (pending > 0) {
       bulkProceedRow.classList.remove("hidden");
       if (btnBulkProceedLabel) btnBulkProceedLabel.textContent = `Delete ${pending} items`;

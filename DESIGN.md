@@ -713,6 +713,7 @@ themeToggle.addEventListener('click', () => {
 | v0.8.2 | 2026-09-10 | Fix 19↔21 pager loop: `...` keyed `(fromPage:target)` and never re-clicked (guaranteed termination), null-step + stale-arrivals (≥4) finalize rules, step cap 200→5000 for hundreds of pages; node walk simulation proves termination with full coverage at 29 and 201 pages. Deletion still lands in 0.8.3
 | v0.8.3 | 2026-09-10 | Fix last-page bounce (29→19→21): directed two-phase sweep — up (numbered, forward `...`), then down (numbered, backward `...` only, locked on first backward hop); backward skipped once page 1 visited so the last page finalizes immediately; stale rule counts up-phase only; `...` direction parsed from DOM order. Walk simulation: full coverage at 29/201/350 pages from start/middle/end, always via null-step
 | v0.8.4 | 2026-09-10 | Bulk item deletion: gate (scan-done + pending + initials + native confirm), per-item fill-Comments + MAIN Delete click (confirm stubbed, javascript: href safe) + reload proof + badge verification with retry/skip, pager walk reuse, verify sweep with straggler re-queue, last-run report, Cancel keeps progress
+| v0.8.5 | 2026-09-10 | Fix pager stall after page 1: single `pagerNavigate` path (ping + 6s call + one retry + diagnosis) shared by scan/delete/verify, `pagerSettle` shared, bridge failures route to verify/finalize instead of stranding; `q4cloner:ping` liveness op; loud pause on unexpected pages; `BULK_RESUME` + popup Resume buttons
 
 ---
 

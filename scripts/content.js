@@ -941,6 +941,18 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
         }
       })();
       return true; // async
+    } else if (request.action === 'BULK_RESUME') {
+      // v0.8.5: manual recovery lever — re-run scan/delete resume now.
+      (async () => {
+        try {
+          if (!window.Q4Bulk) throw new Error('Bulk module not loaded. Reload the page.');
+          const r = await window.Q4Bulk.resumeBulk();
+          sendResponse({ success: true, resumed: !!(r && r.resumed), detail: (r && (r.reason || (r.finished ? 'finished' : ''))) || '' });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
     }
     return true;
   });
