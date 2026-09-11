@@ -212,6 +212,42 @@
       } catch (e) {
         return { ok: false, reason: String((e && e.message) || e) };
       }
+    },
+    // v0.8.4: click Delete in page context (javascript: href, same CSP
+    // story), stubbing confirm() so the required-comments validation —
+    // not a dialog — decides. Restored shortly after.
+    deleteClick: function () {
+      try {
+        const anchors = Array.prototype.slice.call(
+          document.querySelectorAll('.form-button-panel a[id*="btnDelete"]')
+        );
+        const norm = (s) => String(s == null ? '' : s).trim().replace(/\s+/g, ' ');
+        let btn = null;
+        for (const a of anchors) {
+          if (/btnDelete$/.test(a.id || '') && norm(a.textContent) === 'Delete') { btn = a; break; }
+        }
+        if (!btn) {
+          for (const a of anchors) {
+            if (norm(a.textContent) === 'Delete') { btn = a; break; }
+          }
+        }
+        if (!btn) return { ok: false, reason: 'Delete button not found' };
+        let origConfirm = null;
+        try {
+          origConfirm = window.confirm;
+          window.confirm = function () { return true; };
+        } catch (_) {}
+        try { btn.click(); } catch (e) {
+          try { if (origConfirm) window.confirm = origConfirm; } catch (_) {}
+          return { ok: false, reason: String((e && e.message) || e) };
+        }
+        setTimeout(function () {
+          try { if (origConfirm) window.confirm = origConfirm; } catch (_) {}
+        }, 2000);
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, reason: String((e && e.message) || e) };
+      }
     }
   };
 
@@ -228,6 +264,9 @@
     } else if (e.data.type === 'q4cloner:pager:request') {
       const result = window.__Q4ClonerMain.pagerPostBack(e.data.target);
       window.postMessage({ type: 'q4cloner:pager:response', id: e.data.id, result }, '*');
+    } else if (e.data.type === 'q4cloner:delete:request') {
+      const result = window.__Q4ClonerMain.deleteClick();
+      window.postMessage({ type: 'q4cloner:delete:response', id: e.data.id, result }, '*');
     }
   });
 })();

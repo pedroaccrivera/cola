@@ -83,6 +83,7 @@
           <span class="font-body-sm text-on-surface-variant">Batch delete list items</span>
         </div>
         <div id="bulkStatus" class="text-on-surface-variant text-[11px] mb-2">Open a CMS list page and click Scan.</div>
+        <div id="bulkDeleteStatus" class="text-on-surface-variant text-[11px] mb-2"></div>
         <div class="flex rounded-lg overflow-hidden border border-outline-variant w-full shadow-sm mb-2">
           <button id="btnBulkScan" aria-label="Scan list" class="flex-1 bg-surface-container-high text-on-surface h-[36px] flex items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest border-r border-outline-variant focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm">
             <span class="material-symbols-outlined text-[16px]">content_copy</span> Scan
@@ -91,10 +92,18 @@
             Cancel
           </button>
         </div>
+        <div id="bulkProceedRow" class="hidden flex rounded-lg overflow-hidden border border-error w-full shadow-sm mb-2">
+          <button id="btnBulkProceed" aria-label="Delete scanned items" class="flex-1 bg-error-container text-on-error-container h-[36px] flex items-center justify-center gap-2 font-medium transition-opacity hover:opacity-90 focus:ring-2 focus:ring-inset focus:ring-error focus:outline-none font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">delete</span> <span id="btnBulkProceedLabel">Delete</span>
+          </button>
+          <button id="btnBulkDeleteCancel" aria-label="Cancel delete" class="flex-1 bg-surface-container-high text-error h-[36px] items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest focus:ring-2 focus:ring-inset focus:ring-error focus:outline-none font-body-sm hidden">
+            Cancel
+          </button>
+        </div>
         <div class="mt-1 flex border border-outline-variant rounded-lg overflow-hidden h-[30px] focus-within:ring-1 focus-within:ring-primary focus-within:border-primary">
           <input id="bulkInitialsInput" aria-label="Your initials for delete comments" class="flex-1 border-none focus:ring-0 font-body-sm px-2 py-0 placeholder:text-on-surface-variant outline-none bg-surface-container text-on-surface" placeholder="Initials for delete comments..." type="text" />
         </div>
-        <p class="text-on-surface-variant text-[10px] mt-2">Scan counts pending vs deleted items across all pages. Item deletion lands in 0.8.1.</p>
+        <p class="text-on-surface-variant text-[10px] mt-2">Scan counts pending vs deleted items across all pages. Deleting writes your initials into each item's Comments and clicks Delete.</p>
       </section>
 
       <!-- Tab Pane: Presets -->
@@ -113,7 +122,7 @@
 
     <!-- Footer -->
     <footer class="fixed bottom-0 w-full p-[8px] px-container-padding bg-surface-container border-t border-outline-variant flex justify-between items-center z-10">
-      <span class="font-label-caps text-on-surface-variant">v0.8.3</span>
+      <span class="font-label-caps text-on-surface-variant">v0.8.4</span>
       <div class="flex gap-4">
         <button id="btnExportJson" aria-label="Export JSON" class="text-primary text-[11px] font-medium hover:underline opacity-80 hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Export JSON</button>
         <button id="btnImportJsonTrigger" aria-label="Import JSON" class="text-primary text-[11px] font-medium hover:underline opacity-80 hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Import JSON</button>

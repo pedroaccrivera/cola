@@ -453,18 +453,109 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!q4_bulk_scan) {
       bulkStatus.textContent = "Open a CMS list page and click Scan.";
       setBulkCancelVisible(false);
+      await updateBulkDeleteView();
       return;
     }
     const t = q4_bulk_scan.totals || { pending: 0, deleted: 0 };
     const pages = (q4_bulk_scan.visited || []).length;
     if (q4_bulk_scan.done) {
-      bulkStatus.innerHTML = `<span class="text-on-surface">✓ Scan complete: ${t.pending} pending, ${t.deleted} already deleted, across ${pages} page(s).</span>` +
-        (t.pending ? `<div class="mt-1">Item deletion lands in 0.8.1 — re-run Scan then.</div>` : "");
+      bulkStatus.innerHTML = `<span class="text-on-surface">✓ Scan complete: ${t.pending} pending, ${t.deleted} already deleted, across ${pages} page(s).</span>`;
       setBulkCancelVisible(false);
     } else {
       bulkStatus.innerHTML = `<span class="text-on-surface">Scanning… ${t.pending + t.deleted} rows seen on ${pages} page(s).</span> Do not close the tab; it paginates automatically.`;
       setBulkCancelVisible(true);
     }
+    await updateBulkDeleteView();
+  }
+
+  // ---- Bulk delete run (v0.8.4) ----
+  const bulkDeleteStatus = document.getElementById("bulkDeleteStatus");
+  const bulkProceedRow = document.getElementById("bulkProceedRow");
+  const btnBulkProceed = document.getElementById("btnBulkProceed");
+  const btnBulkProceedLabel = document.getElementById("btnBulkProceedLabel");
+  const btnBulkDeleteCancel = document.getElementById("btnBulkDeleteCancel");
+
+  function setBulkDeleteCancelVisible(show) {
+    if (!btnBulkDeleteCancel) return;
+    btnBulkDeleteCancel.classList.toggle("hidden", !show);
+    btnBulkDeleteCancel.classList.toggle("flex", show);
+  }
+
+  async function updateBulkDeleteView() {
+    if (!bulkProceedRow) return;
+    const { q4_bulk_scan, q4_bulk_state, q4_bulk_last } = await chrome.storage.local.get(["q4_bulk_scan", "q4_bulk_state", "q4_bulk_last"]);
+    const pending = (q4_bulk_scan && q4_bulk_scan.done) ? ((q4_bulk_scan.totals || {}).pending || 0) : 0;
+    if (q4_bulk_state && q4_bulk_state.phase) {
+      bulkProceedRow.classList.remove("hidden");
+      const done = (q4_bulk_state.done || []).length;
+      const errs = Object.keys(q4_bulk_state.errors || {}).length;
+      const total = q4_bulk_state.total || pending;
+      const phaseLabel = q4_bulk_state.phase === "verify" ? "Verifying" : "Deleting";
+      if (btnBulkProceedLabel) btnBulkProceedLabel.textContent = `${phaseLabel}… ${done}/${total}`;
+      if (btnBulkProceed) btnBulkProceed.disabled = true;
+      if (bulkDeleteStatus) bulkDeleteStatus.innerHTML = `<span class="text-on-surface">${phaseLabel}… ${done}/${total} done${errs ? ` • ${errs} failed` : ""}.</span> Do not close the tab.`;
+      setBulkDeleteCancelVisible(true);
+      return;
+    }
+    if (btnBulkProceed) btnBulkProceed.disabled = false;
+    setBulkDeleteCancelVisible(false);
+    if (pending > 0) {
+      bulkProceedRow.classList.remove("hidden");
+      if (btnBulkProceedLabel) btnBulkProceedLabel.textContent = `Delete ${pending} items`;
+      if (bulkDeleteStatus) bulkDeleteStatus.innerHTML = `<span class="text-error">This will delete ${pending} items (initials required above). Deleted items stay deleted — Cancel keeps progress.</span>`;
+    } else {
+      bulkProceedRow.classList.add("hidden");
+      if (q4_bulk_last) {
+        const errs = Object.keys(q4_bulk_last.errors || {}).length;
+        if (bulkDeleteStatus) bulkDeleteStatus.innerHTML = `<span class="text-on-surface">✓ Last run: ${q4_bulk_last.deleted} of ${q4_bulk_last.total} deleted${errs ? ` • ${errs} failed` : ""}.</span>`;
+      } else if (bulkDeleteStatus) {
+        bulkDeleteStatus.innerHTML = "";
+      }
+    }
+  }
+
+  if (btnBulkProceed) {
+    btnBulkProceed.addEventListener("click", async () => {
+      try {
+        const initials = (bulkInitialsInput && bulkInitialsInput.value.trim()) || "";
+        if (!initials) {
+          showNotification("Enter your initials first (required Comments).", "error");
+          return;
+        }
+        await chrome.storage.local.set({ q4_bulk_initials: initials });
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        const ok = confirm(`Delete scanned pending items with initials "${initials}"? This cannot be undone.`);
+        if (!ok) return;
+        showNotification("Starting delete… the tab will navigate.");
+        const res = await sendMessageToTab(tab.id, { action: "BULK_DELETE_START", initials });
+        if (res && res.success) {
+          showNotification(`Deleting ${res.total} items…`);
+          window.close();
+        } else {
+          showNotification("Delete failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  if (btnBulkDeleteCancel) {
+    btnBulkDeleteCancel.addEventListener("click", async () => {
+      try {
+        const tab = await getActiveTab();
+        if (tab?.id) {
+          try { await sendMessageToTab(tab.id, { action: "BULK_DELETE_CANCEL" }); } catch (_) {}
+        } else {
+          await chrome.storage.local.remove("q4_bulk_state");
+        }
+        await updateBulkDeleteView();
+        showNotification("Delete cancelled. Deleted items stay deleted.");
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
   }
 
   async function loadBulkInitials() {
@@ -521,6 +612,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   try {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === "local" && changes.q4_bulk_scan) updateBulkView();
+      if (area === "local" && (changes.q4_bulk_state || changes.q4_bulk_last)) updateBulkDeleteView();
     });
   } catch (_) {}
 

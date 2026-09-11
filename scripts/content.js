@@ -899,6 +899,48 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
         }
       })();
       return true; // async
+    } else if (request.action === 'BULK_DELETE_START') {
+      (async () => {
+        try {
+          if (!window.Q4Bulk) throw new Error('Bulk module not loaded. Reload the page.');
+          const st = await window.Q4Bulk.startDelete(request.initials);
+          sendResponse({ success: true, total: st.total });
+          // Fire-and-forget: stepping navigates (response already sent).
+          try {
+            const r = await window.Q4Bulk.resumeBulk();
+            void r;
+          } catch (stepErr) {
+            try { Q4Cloner.showToast('Delete failed: ' + String((stepErr && stepErr.message) || stepErr), 'warn'); } catch (_) {}
+            try { window.Q4Bulk.hideOverlay(); } catch (_) {}
+          }
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'BULK_DELETE_STATUS') {
+      (async () => {
+        try {
+          if (!window.Q4Bulk) throw new Error('Bulk module not loaded.');
+          sendResponse({ success: true, state: await window.Q4Bulk.getDelState() });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'BULK_DELETE_CANCEL') {
+      (async () => {
+        try {
+          if (window.Q4Bulk) {
+            await window.Q4Bulk.cancelDelState();
+            try { window.Q4Bulk.hideOverlay(); } catch (_) {}
+          }
+          sendResponse({ success: true });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
     }
     return true;
   });
