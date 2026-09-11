@@ -20,7 +20,7 @@
 (function () {
   if (typeof window !== 'undefined' && window.Q4Bulk) return;
 
-  var VERSION = '0.8.2';
+  var VERSION = '0.8.3';
   var SCAN_KEY = 'q4_bulk_scan';
 
   function norm(s) {
@@ -143,8 +143,9 @@
   }
 
   /**
-   * Read the pager row: { current, links:[{label, page|null, target}] }.
-   * Numbered links carry their page; '...' links carry null (next block).
+   * Read the pager row: { current, links:[{label, page|null, target, dir}] }.
+   * Numbered links carry their page; '...' links carry null plus direction
+   * (v0.8.3): 'back' when before the current-page span, 'fwd' when after.
    */
   function parsePagerRow(pagerTr) {
     var out = { current: null, links: [] };
@@ -152,20 +153,26 @@
     try {
       var cell = pagerTr.querySelector('td');
       if (!cell) return out;
+      var seenCurrent = false;
       Array.prototype.forEach.call(cell.childNodes, function (n) {
         if (!n || n.nodeType !== 1) return;
         var tag = (n.tagName || '').toLowerCase();
         if (tag === 'span') {
           var cur = parseInt(norm(n.textContent), 10);
-          if (!isNaN(cur)) out.current = cur;
+          if (!isNaN(cur)) { out.current = cur; seenCurrent = true; }
         } else if (tag === 'a') {
           var label = norm(n.textContent);
           var parsed = parsePagerHref(n.getAttribute('href'));
           if (!parsed) return;
           var pg = parseInt(label, 10);
-          out.links.push({ label: label, page: isNaN(pg) ? null : pg, target: parsed.target });
+          out.links.push({ label: label, page: isNaN(pg) ? null : pg, target: parsed.target,
+            dir: isNaN(pg) ? (seenCurrent ? 'fwd' : 'back') : null });
         }
       });
+      // v0.8.3: current unknown → don't strand the run; treat as forward.
+      if (out.current == null) {
+        out.links.forEach(function (l) { if (l.page == null) l.dir = 'fwd'; });
+      }
     } catch (_) {}
     return out;
   }
@@ -334,8 +341,10 @@
     if (scan.visited.indexOf(page) < 0) {
       scan.visited.push(page);
       scan.staleArrivals = 0;
-    } else {
+    } else if ((scan.sweep || 'up') !== 'down') {
       // v0.8.2: arrival with no novelty — cycle detector input.
+      // v0.8.3: down-phase transit through visited blocks is legitimate
+      // (monotonic descent terminates via one-shot rules), so don't count.
       scan.staleArrivals = (scan.staleArrivals || 0) + 1;
     }
     summarizeScan(scan);
@@ -344,26 +353,41 @@
   }
 
   /**
-   * v0.8.2: guaranteed termination. Numbered pages are one-shot (visited
-   * grows, bounded by page count); every `...` is keyed (fromPage:target)
-   * and never re-clicked from the same page — a repeated (page,target)
-   * always yields the same result, so re-clicking is pure loop.
+   * v0.8.2: guaranteed termination building blocks (one-shot numbered,
+   * one-shot (fromPage:target) ellipsis, stale-arrivals backstop).
+   * v0.8.3: directed two-phase sweep. Phase 'up' (default): numbered, then
+   * forward `...`. When neither offers anything new and pages may exist
+   * below (minVisited > 1), phase 'down': numbered, then backward `...`
+   * only. Backward `...` with minVisited == 1 can only revisit, so the
+   * last page finalizes immediately instead of bouncing back.
    * Null (→ finalize) when nothing new remains anywhere.
    */
   function nextScanStep(scan, pager, currentPage) {
     var visited = scan.visited || [];
     scan.ellipsisUsed = scan.ellipsisUsed || {};
+    var sweep = scan.sweep || 'up';
     var numbered = (pager.links || []).filter(function (l) { return l.page != null; });
     for (var i = 0; i < numbered.length; i++) {
       if (visited.indexOf(numbered[i].page) < 0) {
         return { kind: 'page', page: numbered[i].page, target: numbered[i].target };
       }
     }
+    var minVisited = visited.length ? Math.min.apply(null, visited) : Infinity;
     var ell = (pager.links || []).filter(function (l) { return l.page == null; });
-    for (var j = ell.length - 1; j >= 0; j--) {
-      var key = currentPage + ':' + ell[j].target;
+    // No direction info (old callers/tests) → assume forward (usable).
+    var candidates;
+    if (sweep === 'down') {
+      candidates = ell.filter(function (l) { return (l.dir || 'fwd') === 'back'; });
+    } else {
+      candidates = ell.filter(function (l) { return (l.dir || 'fwd') === 'fwd'; });
+      if (!candidates.length && minVisited > 1) {
+        candidates = ell.filter(function (l) { return (l.dir || 'fwd') === 'back'; });
+      }
+    }
+    for (var j = candidates.length - 1; j >= 0; j--) {
+      var key = currentPage + ':' + candidates[j].target;
       if (!scan.ellipsisUsed[key]) {
-        return { kind: 'ellipsis', target: ell[j].target, key: key };
+        return { kind: 'ellipsis', target: candidates[j].target, key: key, dir: candidates[j].dir || 'fwd' };
       }
     }
     return null;
@@ -405,6 +429,12 @@
       if (step.kind === 'ellipsis' && step.key) {
         scan.ellipsisUsed = scan.ellipsisUsed || {};
         scan.ellipsisUsed[step.key] = 1;
+        // v0.8.3: heading down — lock the sweep so forward `...` stops
+        // pulling us back up into visited territory.
+        if (step.dir === 'back' && scan.sweep !== 'down') {
+          scan.sweep = 'down';
+          trace(scan, 'sweep phase: down');
+        }
       }
       // Step cap is a pure backstop now (termination is structural);
       // sized for hundreds of pages (v0.8.2: 200 → 5000).
