@@ -20,7 +20,7 @@
 (function () {
   if (typeof window !== 'undefined' && window.Q4Bulk) return;
 
-  var VERSION = '0.8.5';
+  var VERSION = '0.8.6';
   var SCAN_KEY = 'q4_bulk_scan';
 
   function norm(s) {
@@ -644,6 +644,7 @@
         listUrl: '', initials: norm(initials), phase: 'delete',
         visited: [], ellipsisUsed: {}, sweep: 'up', staleArrivals: 0, steps: 0,
         done: [], skip: [], errors: {}, attempts: {}, current: null,
+        lastPendingPage: null, gotoTarget: null, gotoHops: 0, unactionable: 0,
         total: scan.totals.pending, startedAt: new Date().toISOString(),
         updatedAt: null, trace: []
       };
@@ -669,20 +670,26 @@
     return Promise.resolve({ resumed: false, reason: 'neither list nor item page' });
   }
 
-  /** Pending rows: no delete badge, not done, not skipped. */
+  /** Pending rows + per-page census (v0.8.6: fail-loud breakdown). */
   function pendingRows(st) {
     var found = findListGrid();
     if (!found.table) return { error: found.error || 'List grid gone.' };
-    var out = [];
+    var out = [], stats = { rows: 0, badged: 0, done: 0, skipped: 0, noLink: 0 };
     gridRows(found.table).forEach(function (tr) {
       var info = rowInfo(tr);
-      if (!info.deleted && info.itemId &&
-          (st.done || []).indexOf(info.itemId) < 0 &&
-          (st.skip || []).indexOf(info.itemId) < 0) {
-        out.push(info);
-      }
+      stats.rows++;
+      if (info.deleted) { stats.badged++; return; }
+      if (!info.itemId) { stats.noLink++; return; }
+      if ((st.done || []).indexOf(info.itemId) >= 0) { stats.done++; return; }
+      if ((st.skip || []).indexOf(info.itemId) >= 0) { stats.skipped++; return; }
+      out.push(info);
     });
-    return { rows: out, table: found.table };
+    return { rows: out, table: found.table, stats: stats };
+  }
+
+  function statsLine(stats, pending) {
+    return 'rows=' + stats.rows + ' pending=' + pending + ' badged=' + stats.badged +
+      ' done=' + stats.done + ' skipped=' + stats.skipped + ' noLink=' + stats.noLink;
   }
 
   function verifyItemDeleted(st, itemId) {
@@ -703,6 +710,8 @@
   }
 
   function doDeleteOnList(st) {
+    // v0.8.6: directed resume first — a pending gotoTarget wins over the walk.
+    if (st.gotoTarget != null) return gotoPageStep(st);
     showOverlay('Deleting items. Please wait…', delProgress(st));
     // Reconcile the item we return from FIRST: badge → done, exhausted
     // attempts → skip+error. Without this, done never grows and failures
@@ -715,16 +724,119 @@
           throw new Error(pr.error);
         });
       }
+      var curPage = currentPageNumber(pr.table);
+      // v0.8.6 Ariadne: every page declares itself.
+      trace(st2, 'page ' + curPage + ': ' + statsLine(pr.stats, pr.rows.length));
+      showOverlay('Deleting items. Please wait…',
+        delProgress(st2) + ' — page ' + curPage + ': ' + pr.rows.length + ' pending');
       if (pr.rows.length) {
         var first = pr.rows[0];
         st2.current = { itemId: first.itemId, href: first.editHref };
+        st2.lastPendingPage = curPage;
         trace(st2, 'deleting: ' + (first.title || first.itemId));
         return setStore(DEL_KEY, st2).then(function () {
           setTimeout(function () { try { window.location.href = first.editHref; } catch (_) {} }, 400);
           return { resumed: true, navigated: true };
         });
       }
+      // v0.8.6: fail loud on unactionable rows (all filtered, none pending).
+      if (pr.stats.noLink > 0) {
+        trace(st2, 'page ' + curPage + ': ' + pr.stats.noLink + ' row(s) without usable edit link — skipping page');
+        toast('Page ' + curPage + ': ' + pr.stats.noLink + ' rows without edit link (skipped, reported at the end).', 'warn');
+        st2.unactionable = (st2.unactionable || 0) + pr.stats.noLink;
+      }
+      // v0.8.6: jump back to known pending work instead of re-walking.
+      if (st2.lastPendingPage != null && st2.lastPendingPage !== curPage &&
+          (st2.visited || []).indexOf(st2.lastPendingPage) < 0) {
+        st2.gotoTarget = st2.lastPendingPage;
+        trace(st2, 'resuming at last pending page ' + st2.lastPendingPage);
+        return setStore(DEL_KEY, st2).then(function () { return gotoPageStep(st2); });
+      }
       return doDeletePagerWalk(st2);
+    });
+  }
+
+  function currentPageNumber(table) {
+    try { return parsePagerRow(findPager(table)).current || 1; }
+    catch (_) { return 1; }
+  }
+
+  /**
+   * v0.8.6: directed page jump with minimal effort. From the current pager,
+   * step toward gotoTarget (numbered if visible, else `...` in range);
+   * persists every hop so reloads resume the jump. Arrival clears the
+   * target and re-enters the normal flow.
+   */
+  function gotoPageStep(st) {
+    var target = st.gotoTarget;
+    if (target == null) return doDeleteOnList(st);
+    var found = findListGrid();
+    if (!found.table) {
+      trace(st, 'goto: grid gone, clearing target ' + target);
+      st.gotoTarget = null;
+      return setStore(DEL_KEY, st).then(function () { return doDeleteOnList(st); });
+    }
+    var pager = parsePagerRow(findPager(found.table));
+    var cur = pager.current || 1;
+    if (cur === target) {
+      trace(st, 'goto: arrived at page ' + target);
+      st.gotoTarget = null;
+      return setStore(DEL_KEY, st).then(function () { return doDeleteOnList(st); });
+    }
+    st.gotoHops = (st.gotoHops || 0) + 1;
+    if (st.gotoHops > 50) {
+      trace(st, 'goto: hop cap — clearing target ' + target + ', normal walk resumes');
+      st.gotoTarget = null;
+      st.gotoHops = 0;
+      return setStore(DEL_KEY, st).then(function () { return doDeleteOnList(st); });
+    }
+    var step = null;
+    var numbered = (pager.links || []).filter(function (l) { return l.page != null; });
+    for (var i = 0; i < numbered.length; i++) {
+      if (numbered[i].page === target) { step = { kind: 'page', page: target, target: numbered[i].target }; break; }
+    }
+    if (!step) {
+      var ell = (pager.links || []).filter(function (l) { return l.page == null; });
+      var wantFwd = target > cur;
+      var inDir = ell.filter(function (l) { return (l.dir || 'fwd') === (wantFwd ? 'fwd' : 'back'); });
+      var pool = inDir.length ? inDir : ell;
+      // Reuse is fine here (directed, capped); still prefer unused.
+      pool.sort(function (a, b) {
+        var ka = cur + ':' + a.target, kb = cur + ':' + b.target;
+        return ((st.ellipsisUsed || {})[ka] ? 1 : 0) - ((st.ellipsisUsed || {})[kb] ? 1 : 0);
+      });
+      if (pool.length) {
+        var pick = pool[wantFwd ? pool.length - 1 : 0];
+        step = { kind: 'ellipsis', target: pick.target, key: cur + ':' + pick.target, dir: pick.dir || 'fwd' };
+        st.ellipsisUsed = st.ellipsisUsed || {};
+        st.ellipsisUsed[step.key] = 1;
+      }
+    }
+    if (!step) {
+      trace(st, 'goto: no way to page ' + target + ' — clearing, normal walk resumes');
+      st.gotoTarget = null;
+      st.gotoHops = 0;
+      return setStore(DEL_KEY, st).then(function () { return doDeleteOnList(st); });
+    }
+    trace(st, 'goto: page ' + cur + ' → ' + (step.kind === 'page' ? ('page ' + step.page) : 'block') + ' (target ' + target + ')');
+    return setStore(DEL_KEY, st).then(function () {
+      showOverlay('Deleting items. Please wait…', delProgress(st) + ' — jumping to page ' + target + '…');
+      var before = gridFingerprint(found.table);
+      return pagerNavigate(step, st).then(function () {
+        return pagerSettle(step, before, 12000);
+      }).then(function (settled) {
+        if (settled) return doDeleteResume(st);
+        trace(st, 'goto hop unsettled — retrying from here');
+        return setStore(DEL_KEY, st).then(function () { return gotoPageStep(st); });
+      }, function () {
+        trace(st, 'goto hop failed — clearing target, normal walk resumes');
+        return getDelState().then(function (fresh) {
+          var s2 = fresh || st;
+          s2.gotoTarget = null;
+          s2.gotoHops = 0;
+          return setStore(DEL_KEY, s2).then(function () { return doDeleteOnList(s2); });
+        });
+      });
     });
   }
 
@@ -825,8 +937,13 @@
       return awaitReload(15000).then(function (reloaded) {
         if (!reloaded) {
           // No navigation: the click may still have worked (dialog/partial).
-          // Count the attempt so verification can terminally skip it.
+          // Count the attempt so verification can terminally skip it, and
+          // aim back at the pending page instead of re-walking from page 1.
           st.attempts[cur.itemId] = (st.attempts[cur.itemId] || 0) + 1;
+          if (st.lastPendingPage != null) {
+            st.gotoTarget = st.lastPendingPage;
+            st.gotoHops = 0;
+          }
           trace(st, 'no reload after delete click (attempt ' + st.attempts[cur.itemId] + ') — verifying via list');
           return setStore(DEL_KEY, st).then(function () { return backToList(st); });
         }
@@ -899,13 +1016,16 @@
       }
     });
     if (fresh.length) {
-      trace(st, 'verify found ' + fresh.length + ' straggler(s) — back to delete');
+      trace(st, 'verify found ' + fresh.length + ' straggler(s) on page ' + cur + ' — jumping back, not re-walking');
       st.phase = 'delete';
       st.visited = [];
       st.ellipsisUsed = {};
       st.sweep = 'up';
       st.staleArrivals = 0;
       st.verify = null;
+      st.gotoTarget = cur;
+      st.gotoHops = 0;
+      st.lastPendingPage = cur;
       return setStore(DEL_KEY, st).then(function () { return doDeleteResume(st); });
     }
     if (v.visited.indexOf(cur) < 0) { v.visited.push(cur); v.stale = 0; }
@@ -937,17 +1057,20 @@
       at: new Date().toISOString(),
       deleted: (st.done || []).length,
       errors: st.errors || {},
+      unactionable: st.unactionable || 0,
       total: st.total || (st.done || []).length
     };
     trace(st, 'delete finished: ' + summary.deleted + '/' + summary.total + ' deleted, ' +
-      Object.keys(summary.errors).length + ' failed');
+      Object.keys(summary.errors).length + ' failed, ' + summary.unactionable + ' unactionable');
     return setStore(LAST_KEY, summary).then(function () {
       return setStore(DEL_KEY, null);
     }).then(function () {
       var errCount = Object.keys(summary.errors).length;
-      completeOverlay(errCount ? 'Delete finished — review errors' : 'All items deleted!',
-        summary.deleted + ' of ' + summary.total + ' deleted' + (errCount ? ', ' + errCount + ' failed (see popup).' : '.'));
-      toast(summary.deleted + ' items deleted' + (errCount ? ' (' + errCount + ' failed)' : '') + '!', errCount ? 'warn' : 'success');
+      var extra = (errCount ? ', ' + errCount + ' failed' : '') +
+        (summary.unactionable ? ', ' + summary.unactionable + ' without edit link' : '') + ' (see popup).';
+      completeOverlay(errCount || summary.unactionable ? 'Delete finished — review report' : 'All items deleted!',
+        summary.deleted + ' of ' + summary.total + ' deleted' + ((errCount || summary.unactionable) ? extra : '.'));
+      toast(summary.deleted + ' items deleted' + ((errCount || summary.unactionable) ? ' (' + (errCount + summary.unactionable) + ' to review)' : '') + '!', (errCount || summary.unactionable) ? 'warn' : 'success');
       return { resumed: true, finished: true, summary: summary };
     });
   }

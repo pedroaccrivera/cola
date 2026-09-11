@@ -804,6 +804,93 @@ const Q4Cloner = {
       }
       await this.injectData(savedMod);
     });
+
+    // v0.8.6: bulk run row (scan/delete) — status + Cancel/Resume, so a run
+    // is controllable with the popup closed. Hidden unless a run is active.
+    const bulkRow = document.createElement('div');
+    bulkRow.className = 'q4-cloner-bulkrow';
+    bulkRow.id = 'q4ClonerBulkRow';
+    bulkRow.hidden = true;
+    bulkRow.innerHTML =
+      '<span class="q4-cloner-badge" id="q4ClonerBulkStatus">Bulk</span>' +
+      '<button type="button" class="q4-cloner-btn" id="q4ClonerBulkResume" title="Resume bulk run">Resume</button>' +
+      '<button type="button" class="q4-cloner-btn" id="q4ClonerBulkCancel" title="Cancel bulk run (progress kept)">Cancel</button>';
+    panel.appendChild(bulkRow);
+
+    const bulkStatus = bulkRow.querySelector('#q4ClonerBulkStatus');
+    const bulkResume = bulkRow.querySelector('#q4ClonerBulkResume');
+    const bulkCancel = bulkRow.querySelector('#q4ClonerBulkCancel');
+
+    async function refreshBulkRow() {
+      try {
+        const st = await Q4Cloner.getStorage('q4_bulk_state');
+        const sc = await Q4Cloner.getStorage('q4_bulk_scan');
+        let label = null;
+        if (st && st.phase) {
+          const done = (st.done || []).length;
+          const errs = Object.keys(st.errors || {}).length;
+          label = (st.phase === 'verify' ? 'Verifying' : 'Deleting') + ' ' + done + '/' + (st.total || '?') + (errs ? ' • ' + errs + ' failed' : '');
+        } else if (sc && !sc.done) {
+          const t = sc.totals || { pending: 0, deleted: 0 };
+          label = 'Scanning… ' + (t.pending + t.deleted) + ' rows';
+        }
+        if (!label) {
+          bulkRow.hidden = true;
+          return;
+        }
+        bulkStatus.textContent = 'Bulk: ' + label;
+        bulkRow.hidden = false;
+      } catch (_) {}
+    }
+
+    bulkCancel.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        if (window.Q4Bulk) {
+          await window.Q4Bulk.cancelDelState();
+          await window.Q4Bulk.cancelScan();
+          try { window.Q4Bulk.hideOverlay(); } catch (_) {}
+        } else {
+          await Q4Cloner.setStorage('q4_bulk_state', null);
+          await Q4Cloner.setStorage('q4_bulk_scan', null);
+        }
+        Q4Cloner.showToast('Bulk run cancelled. Progress so far is kept.', 'success');
+        await refreshBulkRow();
+      } catch (err) {
+        Q4Cloner.showToast(err.message || 'Cancel failed', 'warn');
+      }
+    });
+
+    bulkResume.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        if (window.Q4Bulk && window.Q4Bulk.resumeBulk) {
+          const r = await window.Q4Bulk.resumeBulk();
+          if (!r || !r.resumed) Q4Cloner.showToast('Nothing to resume.', 'warn');
+        } else {
+          Q4Cloner.showToast('Bulk module not loaded. Reload the page.', 'warn');
+        }
+        await refreshBulkRow();
+      } catch (err) {
+        Q4Cloner.showToast(err.message || 'Resume failed', 'warn');
+      }
+    });
+
+    try { refreshBulkRow(); } catch (_) {}
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+        if (!Q4Cloner._bulkRowListenerInstalled) {
+          Q4Cloner._bulkRowListenerInstalled = true;
+          chrome.storage.onChanged.addListener((changes, area) => {
+            if (area === 'local' && (changes.q4_bulk_state || changes.q4_bulk_scan || changes.q4_bulk_last)) {
+              try { refreshBulkRow(); } catch (_) {}
+            }
+          });
+        }
+      }
+    } catch (_) {}
   }
 };
 

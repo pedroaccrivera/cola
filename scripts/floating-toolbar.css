@@ -411,3 +411,459 @@
   background-color: var(--success-container) !important;
   transition: all 0.5s ease;
 }
+
+/* =================================================
+   SKIPPED FIELDS (v0.6.2)
+   In-page marking + custom tooltip + FAB review UI
+   ================================================= */
+
+/* Missed field mark — persists on the element until React re-renders */
+.q4-cloner-missed {
+  outline: 2px solid var(--error) !important;
+  outline-offset: 1px;
+  background-color: var(--color-error-container) !important;
+  transition: background-color 0.3s ease, outline-color 0.15s ease;
+}
+
+.q4-cloner-missed-pulse {
+  animation: q4MissedPulse 0.9s ease-in-out 3;
+}
+
+@keyframes q4MissedPulse {
+  0%, 100% { outline-offset: 1px; }
+  50% { outline-offset: 5px; }
+}
+
+/* Custom tooltip (single element in document.body) — Obsidian Utility identity:
+   white container card + outline, warning accent as a left band only. */
+.q4-cloner-missed-tip {
+  position: fixed;
+  z-index: 999999; /* above overlay */
+  min-width: 200px;
+  max-width: 300px;
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  border: 1px solid var(--color-outline-variant);
+  border-left: 4px solid var(--warning); /* same accent language as q4-toast-warn */
+  border-radius: var(--radius-default);
+  box-shadow: var(--elevation-2);
+  padding: 10px 12px;
+  font-family: var(--font-family-body);
+  font-size: var(--font-size-body-sm);
+  line-height: 1.45;
+  pointer-events: auto;
+  text-align: left;
+}
+
+.q4-cloner-missed-tip.is-pinned {
+  border-color: var(--color-primary);
+  border-left-color: var(--warning);
+}
+
+.q4-missed-tip-title {
+  font-family: var(--font-family-headline);
+  font-weight: var(--font-weight-semibold);
+  font-size: 1.05em;
+  margin-bottom: 2px;
+  overflow-wrap: break-word;
+}
+
+.q4-missed-tip-id {
+  font-family: var(--font-family-mono);
+  font-size: 10px;
+  color: var(--color-on-surface-variant);
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+
+.q4-missed-tip-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+  overflow-wrap: break-word;
+}
+
+.q4-missed-tip-key {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-on-surface-variant);
+  flex-basis: 100%;
+}
+
+.q4-missed-tip-value {
+  font-family: var(--font-family-mono);
+  font-size: 11px;
+  background: var(--color-surface-container-high);
+  color: var(--color-on-surface);
+  border-radius: var(--radius-default);
+  padding: 2px 6px;
+  overflow-wrap: anywhere;
+}
+
+.q4-missed-tip-panel {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--color-outline-variant);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-on-surface-variant);
+}
+
+.q4-missed-tip-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--color-on-surface-variant);
+  border: none;
+  border-radius: var(--radius-default);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.q4-missed-tip-close:hover {
+  color: var(--color-on-surface);
+  background: var(--color-surface-container-high);
+}
+
+.q4-missed-tip-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.q4-missed-tip-copy,
+.q4-missed-tip-dismiss {
+  border: none;
+  border-radius: var(--radius-default);
+  font-size: 10px;
+  font-weight: var(--font-weight-semibold);
+  padding: 4px 10px;
+  cursor: pointer;
+  font-family: var(--font-family-body);
+  transition: background-color 0.15s ease-in-out, opacity 0.15s ease-in-out;
+}
+
+.q4-missed-tip-copy {
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.q4-missed-tip-copy:hover {
+  background-color: color-mix(in srgb, var(--color-primary) 85%, #000);
+}
+
+.q4-missed-tip-dismiss {
+  background-color: var(--color-surface-container-high);
+  color: var(--color-on-surface);
+}
+
+.q4-missed-tip-dismiss:hover {
+  background-color: var(--color-error-container);
+  color: var(--color-on-error-container);
+}
+
+/* Dark theme scoped to tooltip root (same tonal layering as cards) */
+.q4-cloner-missed-tip[data-theme="dark"] {
+  color-scheme: dark;
+  background: var(--color-surface-container);
+  --color-surface-container-lowest: #0b0a0d;
+  --color-surface-container: #211f26;
+  --color-surface-container-high: #2b2930;
+  --color-on-surface: #e6e0e9;
+  --color-on-surface-variant: #cac4d0;
+  --color-outline-variant: #49454f;
+  --color-primary: #cfbcff;
+  --color-on-primary: #381e72;
+  --warning: #efc34a;
+  --elevation-2: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+/* FAB warn badge + review panel */
+.q4-cloner-badge.q4-cloner-badge-warn {
+  background-color: var(--warning);
+  color: var(--on-warning);
+  cursor: pointer;
+  user-select: none;
+}
+
+.q4-cloner-badge.q4-cloner-badge-warn:hover {
+  background-color: color-mix(in srgb, var(--warning) 85%, #000);
+}
+
+.q4-cloner-review {
+  position: absolute;
+  bottom: calc(100% + 8px); /* opens upward — FAB sits at the bottom-left of the page (intentional, do not revert to top) */
+  left: 0;
+  width: 380px;
+  max-height: 320px;
+  overflow-y: auto;
+  background: var(--color-surface-container-lowest);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-default);
+  box-shadow: var(--elevation-2);
+  padding: 10px 12px;
+  z-index: 10000;
+}
+
+.q4-cloner-panel {
+  position: relative; /* anchor for .q4-cloner-review */
+}
+
+.q4-cloner-review-head {
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.q4-cloner-review-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}
+
+.q4-cloner-review-dismiss {
+  color: var(--error);
+  font-size: 0.85em;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 1px 6px;
+  border-radius: var(--radius-default);
+  user-select: none;
+}
+
+.q4-cloner-review-dismiss:hover {
+  text-decoration: underline;
+  background: var(--color-error-container);
+}
+
+.q4-cloner-review-panel-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 2px;
+}
+
+.q4-cloner-review-panel {
+  font-weight: 600;
+  color: var(--color-on-surface-variant);
+  font-size: 0.92em;
+}
+
+.q4-cloner-review-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: 0.92em;
+  overflow-wrap: break-word;
+}
+
+.q4-cloner-review-item-close {
+  color: var(--color-on-surface-variant);
+  cursor: pointer;
+  padding: 0 4px;
+  border-radius: var(--radius-default);
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.q4-cloner-review-item-close:hover {
+  color: var(--error);
+  background: var(--color-error-container);
+}
+
+.q4-cloner-review-label {
+  min-width: 0;
+  overflow-wrap: break-word;
+  display: inline;
+}
+
+.q4-cloner-review-item[data-locate-id] {
+  cursor: pointer;
+}
+
+.q4-cloner-review-item[data-locate-id]:hover .q4-cloner-review-label {
+  text-decoration: underline;
+}
+
+.q4-cloner-review-wanted {
+  color: var(--color-on-surface-variant);
+  font-family: var(--font-family-mono);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.q4-cloner-review-more {
+  color: var(--color-on-surface-variant);
+  font-style: italic;
+}/* =================================================
+   BRANDING OVERLAY (v0.6.1)
+   Full-viewport blocker during Global Branding
+   copy/paste. Backdrop absorbs all pointer input;
+   the centered card stays interactive.
+   ================================================= */
+
+.q4-cloner-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(20, 18, 23, 0.45);
+  z-index: 999998; /* above FAB (9999), below toasts (999999) */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-family-body);
+  font-size: var(--font-size-body-sm);
+  color: var(--color-on-surface);
+}
+
+.q4-cloner-overlay-card {
+  background: var(--color-surface-container-lowest);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-default);
+  box-shadow: var(--elevation-2);
+  padding: 1.75em 2.25em;
+  min-width: 320px;
+  max-width: 460px;
+  text-align: center;
+  pointer-events: auto; /* card stays interactive over absorbing backdrop */
+}
+
+.q4-cloner-overlay-spinner {
+  width: 30px;
+  height: 30px;
+  margin: 0 auto 14px;
+  border: 3px solid var(--color-surface-container-high);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: q4Spin 0.8s linear infinite;
+}
+
+@keyframes q4Spin {
+  to { transform: rotate(360deg); }
+}
+
+.q4-cloner-overlay-icon {
+  display: none;
+  font-size: 30px;
+  line-height: 1;
+  margin-bottom: 10px;
+  font-weight: 700;
+}
+
+.q4-cloner-overlay-card.is-done .q4-cloner-overlay-icon {
+  display: block;
+  color: var(--success);
+}
+
+.q4-cloner-overlay-card.is-error .q4-cloner-overlay-icon {
+  display: block;
+  color: var(--error);
+}
+
+.q4-cloner-overlay-card.is-done .q4-cloner-overlay-spinner,
+.q4-cloner-overlay-card.is-error .q4-cloner-overlay-spinner {
+  display: none;
+}
+
+.q4-cloner-overlay-title {
+  font-family: var(--font-family-headline);
+  font-size: 1.2em;
+  font-weight: var(--font-weight-semibold);
+  margin-bottom: 8px;
+}
+
+.q4-cloner-overlay-sub {
+  color: var(--color-on-surface-variant);
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+}
+
+.q4-cloner-overlay-actions {
+  margin-top: 16px;
+  display: flex;
+  justify-content: center;
+}
+
+.q4-cloner-overlay-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+  font-family: var(--font-family-body);
+  font-weight: var(--font-weight-semibold);
+  font-size: 1em;
+  padding: 0.5em 1.1em;
+  border: none;
+  border-radius: var(--radius-default);
+  cursor: pointer;
+  transition: background-color 0.15s ease-in-out;
+}
+
+.q4-cloner-overlay-btn:hover {
+  background-color: color-mix(in srgb, var(--color-primary) 85%, #000);
+}
+
+/* Dark theme scoped to overlay root */
+.q4-cloner-overlay[data-theme="dark"] {
+  background: rgba(11, 10, 13, 0.62);
+  color-scheme: dark;
+  --color-surface-container-lowest: #0b0a0d;
+  --color-surface-container-low: #1d1b20;
+  --color-surface-container: #211f26;
+  --color-surface-container-high: #2b2930;
+  --color-surface-container-highest: #36343b;
+  --color-on-surface: #e6e0e9;
+  --color-on-surface-variant: #cac4d0;
+  --color-outline-variant: #49454f;
+  --color-primary: #cfbcff;
+  --color-on-primary: #381e72;
+  --color-error: #ffb4ab;
+  --success: #81c784;
+  --elevation-2: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+.q4-cloner-overlay[data-theme="dark"] .q4-cloner-overlay-card {
+  background: var(--color-surface-container);
+}
+
+/* v0.8.6: bulk run row inside the FAB panel */
+.q4-cloner-bulkrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-outline-variant);
+}
+.q4-cloner-bulkrow[hidden] {
+  display: none;
+}
+.q4-cloner-bulkrow .q4-cloner-badge {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.q4-cloner-bulkrow .q4-cloner-btn {
+  flex-shrink: 0;
+}
