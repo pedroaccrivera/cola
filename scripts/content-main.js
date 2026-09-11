@@ -198,6 +198,20 @@
       if (ce.type === 'embed') return injectEmbed(payload);
       if (ce.type === 'wysiwyg') return injectWysiwyg(payload);
       return { ok: false, reason: 'unknown type' };
+    },
+    // v0.8.0: run an ASP.NET postback in page context (isolated world is
+    // CSP-blocked from javascript: URLs). Used for list-grid pagination.
+    pagerPostBack: function (eventTarget) {
+      try {
+        if (!eventTarget) return { ok: false, reason: 'no event target' };
+        if (typeof window.__doPostBack !== 'function') {
+          return { ok: false, reason: '__doPostBack not found' };
+        }
+        window.__doPostBack(eventTarget, '');
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, reason: String((e && e.message) || e) };
+      }
     }
   };
 
@@ -211,6 +225,9 @@
       const ce = e.data.ce;
       const result = window.__Q4ClonerMain.injectContentEditor(ce);
       window.postMessage({ type: 'q4cloner:inject:response', id: e.data.id, result }, '*');
+    } else if (e.data.type === 'q4cloner:pager:request') {
+      const result = window.__Q4ClonerMain.pagerPostBack(e.data.target);
+      window.postMessage({ type: 'q4cloner:pager:response', id: e.data.id, result }, '*');
     }
   });
 })();

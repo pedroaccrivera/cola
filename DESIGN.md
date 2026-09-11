@@ -708,6 +708,7 @@ themeToggle.addEventListener('click', () => {
 | v0.4.0 | 2026-08-20 | Tailwind bundled overhaul: reference layout, html.dark toggle, Material Symbols, projectId extraction (s4.q4web.com), hidden Settings |
 | v0.5.0 | 2026-08-20 | Fix embed (CodeMirror) & WYSIWYG (TinyMCE) via MAIN world bridge (isolated ↔ page) |
 | v0.5.1 | 2026-09-09 | Floating toolbar collapsible FAB [icon]+[panel]+[arrow], inline SVG chevron, button/badge styles preserved |
+| v0.8.0 | 2026-09-10 | Bulk delete scan (branch `feat/bulk-delete` from main): `scripts/bulk-delete.js` (`window.Q4Bulk`) detects `table.grid-list[id$="_dataGrid"]` (refuses 0/>1 grids with diagnosis), read-only pager walk via MAIN `__doPostBack` (numbered + `...` blocks, visited set, 200-step cap), per-page pending/deleted counts in `q4_bulk_scan`, own overlay CSS, popup Bulk tab (initials + Scan + live status). Item deletion lands in 0.8.1
 
 ---
 

@@ -75,11 +75,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       try {
         await chrome.scripting.insertCSS({
           target: { tabId },
-          files: ["scripts/floating-toolbar.css"]
+          files: ["scripts/floating-toolbar.css", "scripts/bulk-delete.css"]
         });
         await chrome.scripting.executeScript({
           target: { tabId },
-          files: ["scripts/content.js"]
+          files: ["scripts/content.js", "scripts/bulk-delete.js"]
         });
         return await chrome.tabs.sendMessage(tabId, message);
       } catch (injectErr) {
@@ -435,8 +435,99 @@ document.addEventListener("DOMContentLoaded", async () => {
     importJsonFileInput.value = "";
   });
 
+  // ---- Bulk delete scan (v0.8.0, read-only) ----
+  const bulkStatus = document.getElementById("bulkStatus");
+  const btnBulkScan = document.getElementById("btnBulkScan");
+  const btnBulkCancel = document.getElementById("btnBulkCancel");
+  const bulkInitialsInput = document.getElementById("bulkInitialsInput");
+
+  function setBulkCancelVisible(show) {
+    if (!btnBulkCancel) return;
+    btnBulkCancel.classList.toggle("hidden", !show);
+    btnBulkCancel.classList.toggle("flex", show);
+  }
+
+  async function updateBulkView() {
+    if (!bulkStatus) return;
+    const { q4_bulk_scan } = await chrome.storage.local.get("q4_bulk_scan");
+    if (!q4_bulk_scan) {
+      bulkStatus.textContent = "Open a CMS list page and click Scan.";
+      setBulkCancelVisible(false);
+      return;
+    }
+    const t = q4_bulk_scan.totals || { pending: 0, deleted: 0 };
+    const pages = (q4_bulk_scan.visited || []).length;
+    if (q4_bulk_scan.done) {
+      bulkStatus.innerHTML = `<span class="text-on-surface">✓ Scan complete: ${t.pending} pending, ${t.deleted} already deleted, across ${pages} page(s).</span>` +
+        (t.pending ? `<div class="mt-1">Item deletion lands in 0.8.1 — re-run Scan then.</div>` : "");
+      setBulkCancelVisible(false);
+    } else {
+      bulkStatus.innerHTML = `<span class="text-on-surface">Scanning… ${t.pending + t.deleted} rows seen on ${pages} page(s).</span> Do not close the tab; it paginates automatically.`;
+      setBulkCancelVisible(true);
+    }
+  }
+
+  async function loadBulkInitials() {
+    if (!bulkInitialsInput) return;
+    const { q4_bulk_initials } = await chrome.storage.local.get("q4_bulk_initials");
+    if (q4_bulk_initials) bulkInitialsInput.value = q4_bulk_initials;
+  }
+
+  if (bulkInitialsInput) {
+    bulkInitialsInput.addEventListener("change", async () => {
+      await chrome.storage.local.set({ q4_bulk_initials: bulkInitialsInput.value.trim() });
+    });
+  }
+
+  if (btnBulkScan) {
+    btnBulkScan.addEventListener("click", async () => {
+      try {
+        if (bulkInitialsInput && bulkInitialsInput.value.trim()) {
+          await chrome.storage.local.set({ q4_bulk_initials: bulkInitialsInput.value.trim() });
+        }
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        showNotification("Scanning list… the tab will paginate.");
+        const res = await sendMessageToTab(tab.id, { action: "BULK_SCAN_START" });
+        if (res && res.success) {
+          showNotification("Scan running…");
+          window.close();
+        } else {
+          showNotification("Scan failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  if (btnBulkCancel) {
+    btnBulkCancel.addEventListener("click", async () => {
+      try {
+        const tab = await getActiveTab();
+        if (tab?.id) {
+          try { await sendMessageToTab(tab.id, { action: "BULK_SCAN_CANCEL" }); } catch (_) {}
+        } else {
+          await chrome.storage.local.remove("q4_bulk_scan");
+        }
+        await updateBulkView();
+        showNotification("Scan cancelled. Progress so far is kept.");
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes.q4_bulk_scan) updateBulkView();
+    });
+  } catch (_) {}
+
   // Initial render
   await updateClipboardView();
   await updateHistoryView();
   await updatePresetsView();
+  await loadBulkInitials();
+  await updateBulkView();
 });

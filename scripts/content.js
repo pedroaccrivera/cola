@@ -827,6 +827,16 @@ if (typeof document !== 'undefined') {
     }
   });
   observer.observe(document.body, { childList: true, subtree: true });
+
+  // Bulk-delete resume (v0.8.0): continues an active scan after postbacks.
+  try {
+    if (window.Q4Bulk && window.Q4Bulk.resumeBulk) {
+      Promise.resolve(window.Q4Bulk.resumeBulk()).catch((e) => {
+        try { Q4Cloner.showToast('Bulk resume failed: ' + String((e && e.message) || e), 'warn'); } catch (_) {}
+        try { window.Q4Bulk.hideOverlay(); } catch (_) {}
+      });
+    }
+  } catch (_) {}
 }
 
 // Listen for messages from the extension popup (if in extension environment)
@@ -847,6 +857,56 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
       return true;
     } else if (request.action === 'PING') {
       sendResponse({ success: true, isEditPage: !!document.querySelector('div[id*="_divEdit"]') });
+    } else if (request.action === 'BULK_PING') {
+      try {
+        if (!window.Q4Bulk) throw new Error('Bulk module not loaded. Reload the page.');
+        const g = window.Q4Bulk.findListGrid();
+        sendResponse({ success: true, isListPage: !!g.table, error: g.error || null });
+      } catch (e) {
+        sendResponse({ success: false, error: String((e && e.message) || e) });
+      }
+    } else if (request.action === 'BULK_SCAN_START') {
+      (async () => {
+        try {
+          if (!window.Q4Bulk) throw new Error('Bulk module not loaded. Reload the page.');
+          await window.Q4Bulk.startScan();
+          sendResponse({ success: true, started: true });
+          // Fire-and-forget: stepping navigates (response already sent).
+          try {
+            const r = await window.Q4Bulk.scanStep();
+            void r;
+          } catch (stepErr) {
+            try { Q4Cloner.showToast('Scan failed: ' + String((stepErr && stepErr.message) || stepErr), 'warn'); } catch (_) {}
+            try { window.Q4Bulk.hideOverlay(); } catch (_) {}
+          }
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'BULK_SCAN_STATUS') {
+      (async () => {
+        try {
+          if (!window.Q4Bulk) throw new Error('Bulk module not loaded.');
+          sendResponse({ success: true, scan: await window.Q4Bulk.getScan() });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'BULK_SCAN_CANCEL') {
+      (async () => {
+        try {
+          if (window.Q4Bulk) {
+            await window.Q4Bulk.cancelScan();
+            try { window.Q4Bulk.hideOverlay(); } catch (_) {}
+          }
+          sendResponse({ success: true });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
     }
     return true;
   });
