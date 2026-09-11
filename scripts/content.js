@@ -827,16 +827,8 @@ if (typeof document !== 'undefined') {
     }
   });
   observer.observe(document.body, { childList: true, subtree: true });
-
-  // Bulk-delete resume (v0.8.0): continues an active scan after postbacks.
-  try {
-    if (window.Q4Bulk && window.Q4Bulk.resumeBulk) {
-      Promise.resolve(window.Q4Bulk.resumeBulk()).catch((e) => {
-        try { Q4Cloner.showToast('Bulk resume failed: ' + String((e && e.message) || e), 'warn'); } catch (_) {}
-        try { window.Q4Bulk.hideOverlay(); } catch (_) {}
-      });
-    }
-  } catch (_) {}
+  // v0.8.1: bulk resume is owned SOLELY by bulk-delete.js self-boot
+  // (content.js executes first, when Q4Bulk is still undefined).
 }
 
 // Listen for messages from the extension popup (if in extension environment)

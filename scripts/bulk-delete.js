@@ -20,7 +20,7 @@
 (function () {
   if (typeof window !== 'undefined' && window.Q4Bulk) return;
 
-  var VERSION = '0.8.0';
+  var VERSION = '0.8.1';
   var SCAN_KEY = 'q4_bulk_scan';
 
   function norm(s) {
@@ -426,18 +426,23 @@
    * Boot resume: active scan (not done) continues; full reloads land here,
    * partial postbacks continue inline via scanStep recursion.
    * Delete phase (v0.8.1) routes here too.
+   * v0.8.1: reentrancy guard (single owner — see self-boot below).
    */
+  var resumeRunning = false;
   function resumeBulk() {
+    if (resumeRunning) return Promise.resolve({ resumed: false, reason: 'already running' });
+    resumeRunning = true;
+    function done(v) { resumeRunning = false; return v; }
     return getScan().then(function (scan) {
       if (scan && !scan.done) {
         trace(scan, 'resume scan @ ' + (function () { try { return window.location.href.slice(0, 100); } catch (_) { return '?'; } })());
-        return setStore(SCAN_KEY, scan).then(function () { return scanStep(); });
+        return setStore(SCAN_KEY, scan).then(function () { return scanStep(); }).then(done, function (e) { resumeRunning = false; throw e; });
       }
       return getStore('q4_bulk_state').then(function (st) {
-        if (st && st.phase) return { resumed: false, reason: 'delete phase lands in v0.8.1' };
-        return { resumed: false };
+        if (st && st.phase) return done({ resumed: false, reason: 'delete phase lands in v0.8.1' });
+        return done({ resumed: false });
       });
-    });
+    }, function (e) { resumeRunning = false; throw e; });
   }
 
   if (typeof window !== 'undefined') {
@@ -473,5 +478,24 @@
       parsePagerRow: parsePagerRow,
       parseItemId: parseItemId
     };
+  }
+
+  // v0.8.1 self-boot: SOLE owner of resume. content.js must NOT call
+  // resumeBulk (it executes before this file, when Q4Bulk is undefined).
+  // document_idle guarantees a complete DOM.
+  if (typeof document !== 'undefined') {
+    try {
+      clog('boot', (function () { try { return window.location.href.slice(0, 120); } catch (_) { return '?'; } })());
+    } catch (_) {}
+    try {
+      Promise.resolve(resumeBulk()).catch(function (e) {
+        try {
+          if (typeof window !== 'undefined' && window.Q4Cloner && window.Q4Cloner.showToast) {
+            window.Q4Cloner.showToast('Bulk resume failed: ' + String((e && e.message) || e), 'warn');
+          }
+        } catch (_) {}
+        try { hideOverlay(); } catch (_) {}
+      });
+    } catch (_) {}
   }
 })();
