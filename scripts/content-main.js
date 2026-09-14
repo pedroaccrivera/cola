@@ -223,13 +223,66 @@
       } catch (e) {
         return { ok: false, reason: String((e && e.message) || e) };
       }
+    },
+    // v0.8.0: run an ASP.NET postback in page context (isolated world is
+    // CSP-blocked from javascript: URLs). Used for list-grid pagination.
+    pagerPostBack: function (eventTarget) {
+      try {
+        if (!eventTarget) return { ok: false, reason: 'no event target' };
+        if (typeof window.__doPostBack !== 'function') {
+          return { ok: false, reason: '__doPostBack not found' };
+        }
+        window.__doPostBack(eventTarget, '');
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, reason: String((e && e.message) || e) };
+      }
+    },
+    // v0.8.4: click Delete in page context (javascript: href, same CSP
+    // story), stubbing confirm() so the required-comments validation —
+    // not a dialog — decides. Restored shortly after.
+    deleteClick: function () {
+      try {
+        const anchors = Array.prototype.slice.call(
+          document.querySelectorAll('.form-button-panel a[id*="btnDelete"]')
+        );
+        const norm = (s) => String(s == null ? '' : s).trim().replace(/\s+/g, ' ');
+        let btn = null;
+        for (const a of anchors) {
+          if (/btnDelete$/.test(a.id || '') && norm(a.textContent) === 'Delete') { btn = a; break; }
+        }
+        if (!btn) {
+          for (const a of anchors) {
+            if (norm(a.textContent) === 'Delete') { btn = a; break; }
+          }
+        }
+        if (!btn) return { ok: false, reason: 'Delete button not found' };
+        let origConfirm = null;
+        try {
+          origConfirm = window.confirm;
+          window.confirm = function () { return true; };
+        } catch (_) {}
+        try { btn.click(); } catch (e) {
+          try { if (origConfirm) window.confirm = origConfirm; } catch (_) {}
+          return { ok: false, reason: String((e && e.message) || e) };
+        }
+        setTimeout(function () {
+          try { if (origConfirm) window.confirm = origConfirm; } catch (_) {}
+        }, 2000);
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, reason: String((e && e.message) || e) };
+      }
     }
   };
 
   // Bridge via window.postMessage (isolated ↔ MAIN share DOM window)
   window.addEventListener('message', function (e) {
     if (!e.data || typeof e.data.type !== 'string') return;
-    if (e.data.type === 'q4cloner:extract:request') {
+    if (e.data.type === 'q4cloner:ping:request') {
+      // v0.8.5: bridge liveness (handlers installed?).
+      window.postMessage({ type: 'q4cloner:ping:response', id: e.data.id, result: { ok: true, version: '0.8.5' } }, '*');
+    } else if (e.data.type === 'q4cloner:extract:request') {
       const result = extractContentEditor();
       window.postMessage({ type: 'q4cloner:extract:response', id: e.data.id, result }, '*');
     } else if (e.data.type === 'q4cloner:inject:request') {
@@ -239,6 +292,12 @@
     } else if (e.data.type === 'q4cloner:save:request') {
       const result = window.__Q4ClonerMain.clickSaveButton();
       window.postMessage({ type: 'q4cloner:save:response', id: e.data.id, result }, '*');
+    } else if (e.data.type === 'q4cloner:pager:request') {
+      const result = window.__Q4ClonerMain.pagerPostBack(e.data.target);
+      window.postMessage({ type: 'q4cloner:pager:response', id: e.data.id, result }, '*');
+    } else if (e.data.type === 'q4cloner:delete:request') {
+      const result = window.__Q4ClonerMain.deleteClick();
+      window.postMessage({ type: 'q4cloner:delete:response', id: e.data.id, result }, '*');
     }
   });
 })();
