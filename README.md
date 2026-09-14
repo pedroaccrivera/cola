@@ -1,4 +1,4 @@
-# Cola - CMS Module Duplicator (v0.5.1)
+# Cola - CMS Module Duplicator (v0.9.0)
 
 **Cola** is a lightweight Google Chrome Extension (Manifest V3) built to clone and duplicate full module configurations in the Q4 CMS (Evergreen and Legacy) across pages, sections, and client projects with a single click.
 
@@ -44,6 +44,17 @@ Follow these steps to load the extension in Developer Mode:
 ### 4. Export / Import JSON
 - Export module configurations as `.json` files to share with teammates.
 - Import `.json` files directly into the clipboard.
+
+### 5. Global Branding Clone
+- Copy/paste the 7 Global Branding panels (Settings, Fonts, Colors, Module/Global/Navigation/Banner styling) across projects.
+- Panel selection, blocking overlay, skipped-field report with in-page marks, Locate/Dismiss, Export/Import JSON. Manual Save.
+
+### 6. Page Clone (Properties + Modules)
+- Copy a page's properties (incl. Select2, document pickers, Page Type) and all its active modules (sequential crawl reusing the module cloner).
+- Paste with Properties ✓ / Modules ✓ checkboxes: applies properties, inactivates existing destination modules, provisions each module 2-step (top-3 → Save → full → Save) returning via the Section tab, saving the mother page between creations. Closest-match selects, wrong-page abort, full trace. Manual page Save for props.
+
+### 7. Bulk Delete List Items
+- Scan a CMS list grid across all pages (directed pager walk, termination guaranteed), then delete every pending item: fills required Comments with your initials and clicks Delete per item, verifying the delete badge. Cancel/Resume anytime, FAB controls, last-run report.
 
 ---
 
@@ -91,11 +102,15 @@ Follow these steps to load the extension in Developer Mode:
 clone-module/
 ├── manifest.json            # Manifest V3 configuration
 ├── popup/
-│   ├── popup.html           # Popup UI with History & Presets tabs
-│   ├── popup.js             # Controller for clipboard, history, presets & JSON
+│   ├── popup.html           # Popup UI (Recent, Page, Branding, Bulk, Presets tabs)
+│   ├── popup.js             # Controller for clipboard, history, presets, page, branding, bulk & JSON
 │   └── popup.css            # Clean popup styling
 ├── scripts/
-│   ├── content.js           # Injected content script for extraction and injection
+│   ├── content.js           # Content script: module/page extract+inject, toolbars, message router
+│   ├── content-main.js      # MAIN-world bridge (editors, Save/Delete clicks, postbacks)
+│   ├── branding.js          # Global Branding 7-panel clone engine
+│   ├── page.js              # Page properties + modules crawl/provision engine
+│   ├── bulk-delete.js       # List scan + batch delete engine (+ own overlay CSS)
 │   └── floating-toolbar.css # In-page toolbar and toast styles
 ├── icons/
 │   ├── icon-16.png

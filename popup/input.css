@@ -181,3 +181,11 @@
 .dark ::-webkit-scrollbar-thumb { background: #49454f; }
 ::-webkit-scrollbar-thumb:hover { background: #79747e; }
 .dark ::-webkit-scrollbar-thumb:hover { background: #938f99; }
+
+/* ---- Last paste report (v0.6.3) ---- */
+.report-item-dismissed {
+  opacity: 0.55;
+}
+.report-item-dismissed .text-on-surface {
+  color: var(--color-on-surface-variant);
+}
