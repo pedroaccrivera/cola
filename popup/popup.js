@@ -79,7 +79,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
         await chrome.scripting.executeScript({
           target: { tabId },
-          files: ["scripts/content.js"]
+          files: ["scripts/branding.js", "scripts/page.js", "scripts/content.js"]
         });
         return await chrome.tabs.sendMessage(tabId, message);
       } catch (injectErr) {
@@ -435,8 +435,919 @@ document.addEventListener("DOMContentLoaded", async () => {
     importJsonFileInput.value = "";
   });
 
+  // ---- Global Branding (v0.6.0) ----
+  const BRANDING_PANELS = [
+    { id: "settings", label: "Settings" },
+    { id: "fonts", label: "Fonts" },
+    { id: "colors", label: "Colors" },
+    { id: "module-specific-styling", label: "Module specific styling" },
+    { id: "global-component-styling", label: "Global Component styling" },
+    { id: "navigation-styling", label: "Navigation styling" },
+    { id: "banner-styling", label: "Banner Styling" }
+  ];
+  const brandingPanelsEl = document.getElementById("brandingPanels");
+  const brandingSummary = document.getElementById("brandingSummary");
+  const btnBrandingAll = document.getElementById("btnBrandingAll");
+  const btnBrandingCopy = document.getElementById("btnBrandingCopy");
+  const btnBrandingPaste = document.getElementById("btnBrandingPaste");
+  const btnBrandingExport = document.getElementById("btnBrandingExport");
+  const btnBrandingImportTrigger = document.getElementById("btnBrandingImportTrigger");
+  const brandingImportFile = document.getElementById("brandingImportFile");
+
+  async function getBrandingSelection() {
+    const { q4_branding_selection } = await chrome.storage.local.get("q4_branding_selection");
+    if (Array.isArray(q4_branding_selection) && q4_branding_selection.length) {
+      const valid = q4_branding_selection.filter(id => BRANDING_PANELS.some(p => p.id === id));
+      if (valid.length) return valid;
+    }
+    return BRANDING_PANELS.map(p => p.id);
+  }
+
+  async function renderBrandingPanels() {
+    if (!brandingPanelsEl) return;
+    const sel = await getBrandingSelection();
+    brandingPanelsEl.innerHTML = "";
+    BRANDING_PANELS.forEach(p => {
+      const row = document.createElement("label");
+      row.className = "flex items-center gap-2 py-[4px] border-b border-outline-variant cursor-pointer";
+      const checked = sel.includes(p.id) ? "checked" : "";
+      row.innerHTML = `<input type="checkbox" data-branding-panel="${p.id}" ${checked} />` +
+        `<span class="font-body-sm text-on-surface text-[12px]">${esc(p.label)}</span>`;
+      brandingPanelsEl.appendChild(row);
+    });
+    brandingPanelsEl.querySelectorAll("[data-branding-panel]").forEach(cb => {
+      cb.addEventListener("change", async () => {
+        const checked = Array.from(brandingPanelsEl.querySelectorAll("[data-branding-panel]:checked")).map(el => el.dataset.brandingPanel);
+        // Keep at least the changed state even if empty (extract falls back to all)
+        await chrome.storage.local.set({ q4_branding_selection: checked });
+      });
+    });
+  }
+
+  async function updateBrandingView() {
+    if (!brandingSummary) return;
+    const { q4_branding_snapshot } = await chrome.storage.local.get("q4_branding_snapshot");
+    if (!q4_branding_snapshot || !q4_branding_snapshot.panels) {
+      brandingSummary.textContent = "No branding snapshot yet. Open Studio → Global Branding and click Copy.";
+      return;
+    }
+    const parts = BRANDING_PANELS
+      .filter(p => q4_branding_snapshot.panels[p.id])
+      .map(p => `${p.label}: ${q4_branding_snapshot.panels[p.id].count || 0}`);
+    const when = q4_branding_snapshot.extractedAt ? new Date(q4_branding_snapshot.extractedAt).toLocaleString() : "";
+    const proj = q4_branding_snapshot.projectId ? ` • ${q4_branding_snapshot.projectId}` : "";
+    brandingSummary.textContent = `Snapshot (${q4_branding_snapshot.totalCount || 0} fields${proj}) • ${when} — ${parts.join(" • ")}`;
+  }
+
+
+  // ---- Last paste report (v0.6.2, persistent) ----
+  const pasteReportEl = document.getElementById("brandingPasteReport");
+  const btnCopyReport = document.getElementById("btnBrandingCopyReport");
+  const btnClearReport = document.getElementById("btnBrandingClearReport");
+
+  const PANEL_LABELS = Object.fromEntries(BRANDING_PANELS.map(p => [p.id, p.label]));
+
+  function formatMissedItem(m) {
+    const want = m.wanted != null && m.wanted !== "" ? `copied: "${String(m.wanted).slice(0, 60)}"` : null;
+    const avail = m.available && m.available.length ? ` (available: ${m.available.join(" | ")})` : "";
+    return `${m.label || m.id || "field"}${want ? ` — ${want}` : ""}${m.reason ? ` — ${m.reason}${avail}` : avail}`;
+  }
+
+  let showDismissed = false;
+
+  /** Flag report items as dismissed (storage-only; fires onChanged in all contexts). */
+  async function setReportDismissed(predicate) {
+    const { q4_branding_snapshot } = await chrome.storage.local.get("q4_branding_snapshot");
+    const rep = q4_branding_snapshot && q4_branding_snapshot.lastPaste;
+    if (!rep || !rep.missed) return;
+    let changed = 0;
+    rep.missed.forEach(m => {
+      if (!m.dismissed && predicate(m)) { m.dismissed = true; changed++; }
+    });
+    if (changed) await chrome.storage.local.set({ q4_branding_snapshot });
+    return changed;
+  }
+
+  async function setItemDismissed(index, dismissed) {
+    const { q4_branding_snapshot } = await chrome.storage.local.get("q4_branding_snapshot");
+    const rep = q4_branding_snapshot && q4_branding_snapshot.lastPaste;
+    if (!rep || !rep.missed || !rep.missed[index]) return;
+    if (dismissed) rep.missed[index].dismissed = true;
+    else delete rep.missed[index].dismissed;
+    await chrome.storage.local.set({ q4_branding_snapshot });
+  }
+
+  async function updatePasteReportView() {
+    if (!pasteReportEl) return;
+    const { q4_branding_snapshot } = await chrome.storage.local.get("q4_branding_snapshot");
+    const rep = q4_branding_snapshot && q4_branding_snapshot.lastPaste;
+    if (!rep || !rep.missed) {
+      pasteReportEl.textContent = "No paste report yet. Paste a branding snapshot to generate one.";
+      return;
+    }
+    const when = rep.at ? new Date(rep.at).toLocaleString() : "";
+    const total = rep.missed.length;
+    const active = rep.missed.filter(m => !m.dismissed);
+    const dismissedCount = total - active.length;
+
+    if (!total) {
+      pasteReportEl.innerHTML = `<span class="text-on-surface">✓ Last paste (${esc(when)}): ${rep.applied || 0} applied, 0 skipped. All selected fields were applied.</span>`;
+      return;
+    }
+
+    let html = `<div class="mb-1 text-on-surface font-medium">${rep.applied || 0} applied • ${active.length} to review${dismissedCount ? ` • ${dismissedCount} dismissed` : ""} • ${esc(when)}${rep.projectId ? " • " + esc(rep.projectId) : ""}</div>`;
+    html += `<div class="mb-1.5 flex gap-3 items-center flex-wrap">`;
+    if (active.length) {
+      html += `<button data-report-action="dismiss-all" class="text-error text-[10px] font-medium hover:underline focus:outline-none rounded px-1" title="Dismiss every remaining skipped item">Dismiss all</button>`;
+    }
+    if (dismissedCount) {
+      html += `<button data-report-action="toggle-dismissed" class="text-primary text-[10px] font-medium hover:underline focus:outline-none rounded px-1">${showDismissed ? "Hide dismissed" : "Show dismissed"}</button>`;
+    }
+    html += `</div>`;
+
+    if (!active.length) {
+      html += `<div class="text-on-surface">✓ All ${total} skipped items dismissed — nothing pending review. Paste again to regenerate the report.</div>`;
+      pasteReportEl.innerHTML = html;
+      wireReportActions(rep);
+      return;
+    }
+
+    const byPanel = {};
+    rep.missed.forEach((m, i) => {
+      const k = m.panel || "unknown";
+      (byPanel[k] = byPanel[k] || []).push({ m, i });
+    });
+    Object.keys(byPanel).forEach(pid => {
+      const items = byPanel[pid];
+      const act = items.filter(x => !x.m.dismissed);
+      if (!act.length && !showDismissed) return;
+      html += `<div class="mt-1.5 flex justify-between items-center gap-2">
+        <span class="font-medium text-on-surface">${esc(PANEL_LABELS[pid] || pid)} (${act.length})</span>
+        ${act.length ? `<button data-report-action="dismiss-panel" data-panel="${esc(pid)}" class="text-error text-[10px] font-medium hover:underline focus:outline-none rounded px-1" title="Dismiss all remaining items of this panel">Dismiss</button>` : ""}
+      </div>`;
+      items.forEach(({ m, i }) => {
+        if (m.dismissed && !showDismissed) return;
+        const locateBtn = m.id ? `<button data-locate-panel="${esc(pid)}" data-locate-id="${esc(m.id)}" class="text-primary text-[10px] font-medium hover:underline focus:outline-none rounded px-1" title="Show this field on the page">Locate</button>` : "";
+        const dismissBtn = m.dismissed
+          ? `<button data-restore-index="${i}" class="text-primary text-[10px] font-medium hover:underline focus:outline-none rounded px-1" title="Restore to the review list">Restore</button>`
+          : `<button data-dismiss-index="${i}" class="text-error text-[10px] font-medium hover:underline focus:outline-none rounded px-1" title="Dismiss this item">✕</button>`;
+        html += `<div class="flex justify-between items-start gap-2 py-[2px] border-b border-outline-variant${m.dismissed ? ' report-item-dismissed' : ''}">
+          <div class="min-w-0"><div class="truncate text-on-surface">${esc(m.label || m.id || "field")}${m.dismissed ? ' <span class="text-on-surface-variant">(dismissed)</span>' : ""}</div>
+          <div class="text-on-surface-variant truncate font-mono-data text-[10px]">${esc(formatMissedItem(m))}</div></div>
+          <span class="shrink-0 flex gap-1 items-start">${locateBtn}${dismissBtn}</span>
+        </div>`;
+      });
+    });
+    pasteReportEl.innerHTML = html;
+    wireReportActions(rep);
+  }
+
+  function wireReportActions(rep) {
+    if (!pasteReportEl) return;
+    pasteReportEl.querySelectorAll("[data-locate-id]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        try {
+          const tab = await getActiveTab();
+          if (!tab?.id) return;
+          const res = await sendMessageToTab(tab.id, {
+            action: "BRANDING_LOCATE",
+            panel: btn.dataset.locatePanel,
+            id: btn.dataset.locateId
+          });
+          if (res && !res.success) showNotification(res.error || "Field not found.", "error");
+          else showNotification("Field located on the page.");
+        } catch (err) {
+          showNotification(err.message, "error");
+        }
+      });
+    });
+    pasteReportEl.querySelectorAll("[data-dismiss-index]").forEach(btn => {
+      btn.addEventListener("click", () => setItemDismissed(parseInt(btn.dataset.dismissIndex, 10), true));
+    });
+    pasteReportEl.querySelectorAll("[data-restore-index]").forEach(btn => {
+      btn.addEventListener("click", () => setItemDismissed(parseInt(btn.dataset.restoreIndex, 10), false));
+    });
+    pasteReportEl.querySelectorAll("[data-report-action]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const a = btn.dataset.reportAction;
+        if (a === "dismiss-panel") {
+          const n = await setReportDismissed(m => m.panel === btn.dataset.panel && !m.dismissed);
+          showNotification(`${n} item(s) dismissed.`);
+        } else if (a === "dismiss-all") {
+          const n = await setReportDismissed(m => !m.dismissed);
+          showNotification(`${n} item(s) dismissed.`);
+        } else if (a === "toggle-dismissed") {
+          showDismissed = !showDismissed;
+          await updatePasteReportView();
+        }
+      });
+    });
+  }
+
+  if (btnCopyReport) {
+    btnCopyReport.addEventListener("click", async () => {
+      const { q4_branding_snapshot } = await chrome.storage.local.get("q4_branding_snapshot");
+      const rep = q4_branding_snapshot && q4_branding_snapshot.lastPaste;
+      if (!rep || !rep.missed) {
+        showNotification("No paste report to copy.", "error");
+        return;
+      }
+      const lines = [];
+      const activeCount = rep.missed.filter(m => !m.dismissed).length;
+      const dismissedCount = rep.missed.length - activeCount;
+      lines.push(`Cola branding paste report — ${rep.at ? new Date(rep.at).toLocaleString() : ""}${rep.projectId ? " • project: " + rep.projectId : ""}`);
+      lines.push(`Applied: ${rep.applied || 0} • Skipped: ${rep.missed.length}${dismissedCount ? ` (${dismissedCount} dismissed)` : ""}`);
+      if (rep.missed.length) {
+        const byPanel = {};
+        rep.missed.forEach(m => { (byPanel[m.panel || "unknown"] = byPanel[m.panel || "unknown"] || []).push(m); });
+        Object.keys(byPanel).forEach(pid => {
+          lines.push("");
+          lines.push(`## ${PANEL_LABELS[pid] || pid} (${byPanel[pid].length})`);
+          byPanel[pid].forEach(m => {
+            lines.push(`- ${m.dismissed ? "[dismissed] " : ""}${formatMissedItem(m)}${m.id ? ` [id: ${m.id}]` : ""}`);
+          });
+        });
+      }
+      try {
+        await navigator.clipboard.writeText(lines.join("\n"));
+        showNotification("Report copied to clipboard!");
+      } catch (err) {
+        showNotification("Could not copy: " + err.message, "error");
+      }
+    });
+  }
+
+  if (btnClearReport) {
+    btnClearReport.addEventListener("click", async () => {
+      const { q4_branding_snapshot } = await chrome.storage.local.get("q4_branding_snapshot");
+      if (q4_branding_snapshot && q4_branding_snapshot.lastPaste) {
+        delete q4_branding_snapshot.lastPaste;
+        await chrome.storage.local.set({ q4_branding_snapshot });
+      }
+      await updatePasteReportView();
+      showNotification("Paste report cleared.");
+    });
+  }
+
+  // Refresh report automatically when a paste finishes in any tab
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes.q4_branding_snapshot) {
+        updatePasteReportView();
+      }
+    });
+  } catch (_) {}
+
+  if (btnBrandingAll) {
+    btnBrandingAll.addEventListener("click", async () => {
+      const all = BRANDING_PANELS.map(p => p.id);
+      await chrome.storage.local.set({ q4_branding_selection: all });
+      await renderBrandingPanels();
+      showNotification("All 7 branding panels selected.");
+    });
+  }
+
+  if (btnBrandingCopy) {
+    btnBrandingCopy.addEventListener("click", async () => {
+      try {
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        const selection = await getBrandingSelection();
+        showNotification(`Copying ${selection.length} branding panels…`);
+        const res = await sendMessageToTab(tab.id, { action: "BRANDING_EXTRACT", selection });
+        if (res && res.success) {
+          await chrome.storage.local.set({ q4_branding_snapshot: res.data });
+          await updateBrandingView();
+          showNotification(`Branding copied! ${res.data.totalCount || 0} fields across ${Object.keys(res.data.panels || {}).length} panels.`);
+        } else {
+          showNotification("Branding copy failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  if (btnBrandingPaste) {
+    btnBrandingPaste.addEventListener("click", async () => {
+      try {
+        const { q4_branding_snapshot } = await chrome.storage.local.get("q4_branding_snapshot");
+        if (!q4_branding_snapshot) {
+          showNotification("No branding snapshot to paste. Copy first.", "error");
+          return;
+        }
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        const selection = await getBrandingSelection();
+        const res = await sendMessageToTab(tab.id, { action: "BRANDING_INJECT", data: q4_branding_snapshot, selection });
+        if (res && res.success) {
+          showNotification(res.missedProps?.length
+            ? `${res.appliedCount} pasted, ${res.missedProps.length} skipped. Review, then Save manually.`
+            : `${res.appliedCount} branding fields pasted! Review, then Save manually.`);
+        } else {
+          showNotification("Branding paste failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+  if (btnBrandingExport) {
+    btnBrandingExport.addEventListener("click", async () => {
+      const { q4_branding_snapshot } = await chrome.storage.local.get("q4_branding_snapshot");
+      if (!q4_branding_snapshot) {
+        showNotification("No branding snapshot to export.", "error");
+        return;
+      }
+      const blob = new Blob([JSON.stringify(q4_branding_snapshot, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const proj = (q4_branding_snapshot.projectId || "branding").replace(/[^a-z0-9_-]/gi, "_").toLowerCase();
+      a.href = url;
+      a.download = `q4-branding-${proj}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showNotification("Branding JSON exported!");
+    });
+  }
+
+  if (btnBrandingImportTrigger) {
+    btnBrandingImportTrigger.addEventListener("click", () => brandingImportFile.click());
+  }
+
+  if (brandingImportFile) {
+    brandingImportFile.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async (event) => {
+        try {
+          const snap = JSON.parse(event.target.result);
+          if (!snap.panels || snap.scope !== "global-branding") throw new Error("Invalid branding JSON schema.");
+          await chrome.storage.local.set({ q4_branding_snapshot: snap });
+          await updateBrandingView();
+          showNotification("Branding snapshot imported!");
+        } catch (err) {
+          showNotification("Error reading JSON: " + err.message, "error");
+        }
+      };
+      reader.readAsText(file);
+      brandingImportFile.value = "";
+    });
+  }
+
+  // ---- Page (props + modules provision) ----
+  const pageSummary = document.getElementById("pageSummary");
+  const pagePasteReport = document.getElementById("pagePasteReport");
+  const btnPageCopy = document.getElementById("btnPageCopy");
+  const btnPagePaste = document.getElementById("btnPagePaste");
+  const pageOptProps = document.getElementById("pageOptProps");
+  const pageOptModules = document.getElementById("pageOptModules");
+
+  async function getPageSelection() {
+    const { q4_page_selection } = await chrome.storage.local.get("q4_page_selection");
+    if (q4_page_selection && typeof q4_page_selection === "object") {
+      return { props: q4_page_selection.props !== false, modules: q4_page_selection.modules !== false };
+    }
+    return { props: true, modules: true };
+  }
+
+  async function renderPageSelection() {
+    if (!pageOptProps || !pageOptModules) return;
+    const sel = await getPageSelection();
+    pageOptProps.checked = sel.props;
+    pageOptModules.checked = sel.modules;
+  }
+
+  async function updatePageView() {
+    if (!pageSummary) return;
+    const { q4_page_snapshot } = await chrome.storage.local.get("q4_page_snapshot");
+    const modsEl = document.getElementById("pageModulesList");
+    if (!q4_page_snapshot || !q4_page_snapshot.properties) {
+      pageSummary.textContent = "No page snapshot yet. Open a page editor in the CMS and click Copy.";
+      if (modsEl) modsEl.innerHTML = `<span class="text-on-surface-variant text-[11px]">Modules will be listed here after Copy.</span>`;
+      return;
+    }
+    const n = q4_page_snapshot.properties.count || 0;
+    const skipped = (q4_page_snapshot.properties.skipped || []).length;
+    const when = q4_page_snapshot.extractedAt ? new Date(q4_page_snapshot.extractedAt).toLocaleString() : "";
+    const proj = q4_page_snapshot.projectId ? ` • ${q4_page_snapshot.projectId}` : "";
+    const mods = (q4_page_snapshot.modules && q4_page_snapshot.modules.meta) || [];
+    const modsData = (q4_page_snapshot.modules && q4_page_snapshot.modules.data) || {};
+    const activeMods = mods.filter(m => !m.inactive).length;
+    pageSummary.textContent = `Snapshot (${n} properties${skipped ? `, ${skipped} skipped` : ""} • ${activeMods}/${mods.length} modules • ${Object.keys(modsData).length} contents${proj}) • ${when}`;
+    if (modsEl) {
+      if (!mods.length) {
+        modsEl.innerHTML = `<span class="text-on-surface-variant text-[11px]">No modules table on this page.</span>`;
+      } else {
+        modsEl.innerHTML = mods.map(m => {
+          const d = (m.itemId && modsData[m.itemId]) || null;
+          const state = m.inactive ? "skip" : (d ? `${d.propCount || 0} props` : (m.href ? "listed" : "no link"));
+          const stateCls = m.inactive ? "text-on-surface-variant" : (d ? "text-primary" : "text-on-surface-variant");
+          return `
+          <div class="flex justify-between items-center gap-2 py-[3px] border-b border-outline-variant">
+            <div class="min-w-0">
+              <div class="truncate text-on-surface text-[12px]">${esc(m.name)}${m.inactive ? ' <span class="text-on-surface-variant">(inactive — skipped)</span>' : ""}</div>
+              <div class="text-on-surface-variant font-mono-data text-[10px] truncate">${esc(m.region || "")}${m.itemId ? " • " + esc(m.itemId.slice(0, 8)) : ""}</div>
+            </div>
+            <span class="shrink-0 text-[10px] font-medium ${stateCls}">${esc(state)}</span>
+          </div>`;
+        }).join("");
+      }
+    }
+  }
+
+  function renderPagePasteReport(res) {
+    // v0.7.1 shim: full persistent report below supersedes this.
+    if (!pagePasteReport) return;
+    if (!res) {
+      pagePasteReport.textContent = "No page paste yet.";
+      return;
+    }
+    updatePageReportView();
+  }
+
+  // ---- Page paste report (v0.7.2, persistent via snapshot.lastPaste) ----
+  let pageShowDismissed = false;
+
+  function pageRealMissed(rep) {
+    return ((rep && rep.missed) || []).filter(m => m.panel !== "modules");
+  }
+
+  function pageModulesNote(rep) {
+    return ((rep && rep.missed) || []).some(m => m.panel === "modules");
+  }
+
+  function formatPageMissed(m) {
+    const want = m.wanted != null && m.wanted !== "" ? `copied: "${String(m.wanted).slice(0, 60)}"` : null;
+    return `${m.label || m.id || "field"}${want ? ` — ${want}` : ""}${m.reason ? ` — ${m.reason}` : ""}`;
+  }
+
+  async function setPageItemDismissed(index, dismissed) {
+    const { q4_page_snapshot } = await chrome.storage.local.get("q4_page_snapshot");
+    const rep = q4_page_snapshot && q4_page_snapshot.lastPaste;
+    if (!rep || !rep.missed || !rep.missed[index]) return;
+    if (dismissed) rep.missed[index].dismissed = true;
+    else delete rep.missed[index].dismissed;
+    await chrome.storage.local.set({ q4_page_snapshot });
+  }
+
+  async function setPageDismissedAll() {
+    const { q4_page_snapshot } = await chrome.storage.local.get("q4_page_snapshot");
+    const rep = q4_page_snapshot && q4_page_snapshot.lastPaste;
+    if (!rep || !rep.missed) return 0;
+    let n = 0;
+    rep.missed.forEach(m => { if (!m.dismissed && m.panel !== "modules") { m.dismissed = true; n++; } });
+    if (n) await chrome.storage.local.set({ q4_page_snapshot });
+    return n;
+  }
+
+  async function updatePageReportView() {
+    if (!pagePasteReport) return;
+    const { q4_page_snapshot } = await chrome.storage.local.get("q4_page_snapshot");
+    const rep = q4_page_snapshot && q4_page_snapshot.lastPaste;
+    if (!rep || !rep.missed) {
+      pagePasteReport.textContent = "No page paste yet. Paste a page snapshot to generate one.";
+      return;
+    }
+    const real = pageRealMissed(rep);
+    const active = real.filter(m => !m.dismissed);
+    const dismissedCount = real.length - active.length;
+    const when = rep.at ? new Date(rep.at).toLocaleString() : "";
+    const modsNote = pageModulesNote(rep) ? " • Modules provisioned via gate" : "";
+
+    if (!real.length) {
+      pagePasteReport.innerHTML = `<span class="text-on-surface">✓ Last paste (${esc(when)}): ${rep.applied || 0} applied, 0 skipped.${esc(modsNote)}</span>`;
+      return;
+    }
+    let html = `<div class="mb-1 text-on-surface font-medium">${rep.applied || 0} applied • ${active.length} to review${dismissedCount ? ` • ${dismissedCount} dismissed` : ""} • ${esc(when)}${esc(modsNote)}</div>`;
+    html += `<div class="mb-1.5 flex gap-3 items-center flex-wrap">`;
+    if (active.length) {
+      html += `<button data-page-action="dismiss-all" class="text-error text-[10px] font-medium hover:underline focus:outline-none rounded px-1" title="Dismiss every remaining skipped item">Dismiss all</button>`;
+    }
+    if (dismissedCount) {
+      html += `<button data-page-action="toggle-dismissed" class="text-primary text-[10px] font-medium hover:underline focus:outline-none rounded px-1">${pageShowDismissed ? "Hide dismissed" : "Show dismissed"}</button>`;
+    }
+    html += `<button data-page-action="copy-report" class="text-primary text-[10px] font-medium hover:underline focus:outline-none rounded px-1">Copy report</button>`;
+    html += `<button data-page-action="clear-report" class="text-error text-[10px] font-medium hover:underline focus:outline-none rounded px-1">Clear</button>`;
+    html += `</div>`;
+    if (!active.length) {
+      html += `<div class="text-on-surface">✓ All ${real.length} skipped items dismissed — nothing pending review.</div>`;
+      pagePasteReport.innerHTML = html;
+      wirePageReportActions();
+      return;
+    }
+    real.forEach(m => {
+      const idx = rep.missed.indexOf(m);
+      if (m.dismissed && !pageShowDismissed) return;
+      const locateBtn = m.id ? `<button data-page-locate="${esc(m.id)}" class="text-primary text-[10px] font-medium hover:underline focus:outline-none rounded px-1" title="Show this field on the page">Locate</button>` : "";
+      const dismissBtn = m.dismissed
+        ? `<button data-page-restore="${idx}" class="text-primary text-[10px] font-medium hover:underline focus:outline-none rounded px-1" title="Restore to the review list">Restore</button>`
+        : `<button data-page-dismiss="${idx}" class="text-error text-[10px] font-medium hover:underline focus:outline-none rounded px-1" title="Dismiss this item">✕</button>`;
+      html += `<div class="flex justify-between items-start gap-2 py-[2px] border-b border-outline-variant${m.dismissed ? ' report-item-dismissed' : ''}">
+        <div class="min-w-0"><div class="truncate text-on-surface">${esc(m.label || m.id || "field")}${m.dismissed ? ' <span class="text-on-surface-variant">(dismissed)</span>' : ""}</div>
+        <div class="text-on-surface-variant truncate font-mono-data text-[10px]">${esc(formatPageMissed(m))}</div></div>
+        <span class="shrink-0 flex gap-1 items-start">${locateBtn}${dismissBtn}</span>
+      </div>`;
+    });
+    pagePasteReport.innerHTML = html;
+    wirePageReportActions();
+  }
+
+  function wirePageReportActions() {
+    if (!pagePasteReport) return;
+    pagePasteReport.querySelectorAll("[data-page-locate]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        try {
+          const tab = await getActiveTab();
+          if (!tab?.id) return;
+          const res = await sendMessageToTab(tab.id, { action: "PAGE_LOCATE", id: btn.dataset.pageLocate });
+          if (res && !res.success) showNotification(res.error || "Field not found.", "error");
+          else showNotification("Field located on the page.");
+        } catch (err) {
+          showNotification(err.message, "error");
+        }
+      });
+    });
+    pagePasteReport.querySelectorAll("[data-page-dismiss]").forEach(btn => {
+      btn.addEventListener("click", () => setPageItemDismissed(parseInt(btn.dataset.pageDismiss, 10), true));
+    });
+    pagePasteReport.querySelectorAll("[data-page-restore]").forEach(btn => {
+      btn.addEventListener("click", () => setPageItemDismissed(parseInt(btn.dataset.pageRestore, 10), false));
+    });
+    pagePasteReport.querySelectorAll("[data-page-action]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const a = btn.dataset.pageAction;
+        if (a === "dismiss-all") {
+          const n = await setPageDismissedAll();
+          showNotification(`${n} item(s) dismissed.`);
+        } else if (a === "toggle-dismissed") {
+          pageShowDismissed = !pageShowDismissed;
+          await updatePageReportView();
+        } else if (a === "copy-report") {
+          await copyPageReport();
+        } else if (a === "clear-report") {
+          const { q4_page_snapshot } = await chrome.storage.local.get("q4_page_snapshot");
+          if (q4_page_snapshot && q4_page_snapshot.lastPaste) {
+            delete q4_page_snapshot.lastPaste;
+            await chrome.storage.local.set({ q4_page_snapshot });
+          }
+          await updatePageReportView();
+          showNotification("Page paste report cleared.");
+        }
+      });
+    });
+  }
+
+  async function copyPageReport() {
+    const { q4_page_snapshot } = await chrome.storage.local.get("q4_page_snapshot");
+    const rep = q4_page_snapshot && q4_page_snapshot.lastPaste;
+    if (!rep || !rep.missed) {
+      showNotification("No page paste report to copy.", "error");
+      return;
+    }
+    const real = pageRealMissed(rep);
+    const lines = [];
+    lines.push(`Cola page paste report — ${rep.at ? new Date(rep.at).toLocaleString() : ""}${rep.projectId ? " • project: " + rep.projectId : ""}`);
+    lines.push(`Applied: ${rep.applied || 0} • Skipped: ${real.length}${real.length - real.filter(m => !m.dismissed).length ? ` (${real.length - real.filter(m => !m.dismissed).length} dismissed)` : ""}`);
+    real.forEach(m => {
+      lines.push(`- ${m.dismissed ? "[dismissed] " : ""}${formatPageMissed(m)}${m.id ? ` [id: ${m.id}]` : ""}`);
+    });
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      showNotification("Report copied to clipboard!");
+    } catch (err) {
+      showNotification("Could not copy: " + err.message, "error");
+    }
+  }
+
+  // Refresh page report when a paste finishes in any tab
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes.q4_page_snapshot) {
+        updatePageReportView();
+        updatePageView();
+      }
+      if (area === "local" && (changes.q4_page_crawl || changes.q4_page_snapshot)) {
+        updatePageCrawlView();
+      }
+      if (area === "local" && changes.q4_page_paste) {
+        updatePagePasteView();
+      }
+    });
+  } catch (_) {}
+
+  const btnPageExport = document.getElementById("btnPageExport");
+  const btnPageImportTrigger = document.getElementById("btnPageImportTrigger");
+  const pageImportFile = document.getElementById("pageImportFile");
+
+  if (btnPageExport) {
+    btnPageExport.addEventListener("click", async () => {
+      const { q4_page_snapshot } = await chrome.storage.local.get("q4_page_snapshot");
+      if (!q4_page_snapshot) {
+        showNotification("No page snapshot to export.", "error");
+        return;
+      }
+      const blob = new Blob([JSON.stringify(q4_page_snapshot, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const proj = (q4_page_snapshot.projectId || "page").replace(/[^a-z0-9_-]/gi, "_").toLowerCase();
+      a.href = url;
+      a.download = `q4-page-${proj}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showNotification("Page JSON exported!");
+    });
+  }
+  if (btnPageImportTrigger && pageImportFile) {
+    btnPageImportTrigger.addEventListener("click", () => pageImportFile.click());
+    pageImportFile.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async (event) => {
+        try {
+          const snap = JSON.parse(event.target.result);
+          if (!snap.properties || snap.scope !== "page") throw new Error("Invalid page JSON schema.");
+          await chrome.storage.local.set({ q4_page_snapshot: snap });
+          await updatePageView();
+          await updatePageReportView();
+          showNotification("Page snapshot imported!");
+        } catch (err) {
+          showNotification("Error reading JSON: " + err.message, "error");
+        }
+      };
+      reader.readAsText(file);
+      pageImportFile.value = "";
+    });
+  }
+
+  if (pageOptProps) {
+    pageOptProps.addEventListener("change", async () => {
+      const sel = await getPageSelection();
+      sel.props = pageOptProps.checked;
+      await chrome.storage.local.set({ q4_page_selection: sel });
+    });
+  }
+  if (pageOptModules) {
+    pageOptModules.addEventListener("change", async () => {
+      const sel = await getPageSelection();
+      sel.modules = pageOptModules.checked;
+      await chrome.storage.local.set({ q4_page_selection: sel });
+    });
+  }
+
+  if (btnPageCopy) {
+    btnPageCopy.addEventListener("click", async () => {
+      try {
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        showNotification("Copying page properties…");
+        const res = await sendMessageToTab(tab.id, { action: "PAGE_EXTRACT" });
+        if (res && res.success) {
+          await chrome.storage.local.set({ q4_page_snapshot: res.data });
+          await updatePageView();
+          const n = res.data.properties?.count || 0;
+          showNotification(`Page copied! ${n} properties.`);
+        } else {
+          showNotification("Page copy failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  if (btnPagePaste) {
+    btnPagePaste.addEventListener("click", async () => {
+      try {
+        const { q4_page_snapshot } = await chrome.storage.local.get("q4_page_snapshot");
+        if (!q4_page_snapshot) {
+          showNotification("No page snapshot to paste. Copy first.", "error");
+          return;
+        }
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        const selection = await getPageSelection();
+        if (!selection.props && !selection.modules) {
+          showNotification("Select at least Properties or Modules.", "error");
+          return;
+        }
+        const modsDataCount = Object.keys((q4_page_snapshot.modules && q4_page_snapshot.modules.data) || {}).length;
+        if (selection.modules && modsDataCount > 0) {
+          // Destructive path → explicit confirmation gate (v0.7.5).
+          showModulesPasteConfirm(q4_page_snapshot, selection, tab.id);
+          return;
+        }
+        if (selection.modules && modsDataCount === 0) {
+          showNotification("Modules selected but no contents copied. Run Copy contents first (or uncheck Modules).", "error");
+          return;
+        }
+        showNotification("Pasting page…");
+        const res = await sendMessageToTab(tab.id, { action: "PAGE_INJECT", data: q4_page_snapshot, selection });
+        if (res && res.success) {
+          renderPagePasteReport(res);
+          const skipped = (res.missedProps || []).filter(m => m.panel !== "modules");
+          showNotification(skipped.length
+            ? `${res.appliedCount} pasted, ${skipped.length} skipped. Review, then Save manually.`
+            : `${res.appliedCount} page fields pasted! Review, then Save manually.`);
+        } else {
+          showNotification("Page paste failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  // ---- Modules paste confirmation gate (v0.7.5, destructive) ----
+  async function showModulesPasteConfirm(snapshot, selection, tabId) {
+    if (!pagePasteReport) return;
+    const modsDataCount = Object.keys((snapshot.modules && snapshot.modules.data) || {}).length;
+    const propsNote = selection.props ? `paste ${snapshot.properties?.count || 0} properties, ` : "";
+    pagePasteReport.innerHTML =
+      `<div class="mb-1 text-on-surface font-medium">Confirm modules paste</div>` +
+      `<div class="mb-2 text-on-surface">This will ${propsNote}inactivate the existing modules on this page and provision ${modsDataCount} modules from the snapshot (2-step per module, returning via the Section tab).</div>` +
+      `<div class="flex gap-2">` +
+      `<button data-modules-confirm="proceed" class="flex-1 bg-primary text-on-primary h-[32px] rounded-md font-medium text-[12px]">Proceed</button>` +
+      `<button data-modules-confirm="cancel" class="flex-1 bg-surface-container-high text-on-surface h-[32px] rounded-md font-medium text-[12px] border border-outline-variant">Cancel</button>` +
+      `</div>`;
+    pagePasteReport.querySelector('[data-modules-confirm="cancel"]').addEventListener("click", () => updatePageReportView());
+    pagePasteReport.querySelector('[data-modules-confirm="proceed"]').addEventListener("click", async () => {
+      try {
+        if (selection.props) {
+          showNotification("Pasting properties first…");
+          const r1 = await sendMessageToTab(tabId, { action: "PAGE_INJECT", data: snapshot, selection: { props: true, modules: false } });
+          if (!r1 || !r1.success) {
+            showNotification("Properties paste failed: " + ((r1 && r1.error) || "unknown"), "error");
+            return;
+          }
+          renderPagePasteReport(r1);
+        }
+        showNotification("Starting inactivation… the tab will navigate.");
+        const r2 = await sendMessageToTab(tabId, { action: "PAGE_PASTE_MODULES_START", selection });
+        if (r2 && r2.success) {
+          showNotification(r2.total ? `Inactivating ${r2.total} modules…` : "Nothing to inactivate.");
+          window.close();
+        } else {
+          showNotification("Modules paste failed: " + ((r2 && r2.error) || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  // ---- Paste run status (v0.7.5) ----
+  const pagePasteStatus = document.getElementById("pagePasteStatus");
+
+  async function updatePagePasteView() {
+    if (!pagePasteStatus) return;
+    const { q4_page_paste, q4_page_snapshot } = await chrome.storage.local.get(["q4_page_paste", "q4_page_snapshot"]);
+    if (!q4_page_paste || !q4_page_paste.phase) {
+      const last = q4_page_snapshot && q4_page_snapshot.modulesPaste;
+      const abort = q4_page_snapshot && q4_page_snapshot.pasteAbort;
+      if (abort) {
+        const exp = (abort.expected && abort.expected.section) || "?";
+        const act = (abort.actual && abort.actual.section) || "?";
+        pagePasteStatus.innerHTML = `<span class="text-error">⚠ Last run aborted — wrong page (expected Section ${esc(exp.slice(0, 8))}, now on ${esc(act.slice(0, 8))}). Extension error; nothing else was touched. Start a new Paste to retry.</span>`;
+      } else if (last && last.created) {
+        const errs = Object.keys(last.errors || {}).length;
+        pagePasteStatus.innerHTML = `<span class="text-on-surface">Last provision: ${last.created.length} created${errs ? ` • ${errs} with errors` : ""}.</span>`;
+      } else {
+        pagePasteStatus.innerHTML = "";
+      }
+      return;
+    }
+    const done = (q4_page_paste.done || []).length;
+    const errs = Object.keys(q4_page_paste.errors || {}).length;
+    const total = q4_page_paste.total || 0;
+    const phaseLabel = q4_page_paste.phase === "inactivate" ? "Inactivating existing modules"
+      : q4_page_paste.phase === "create" ? "Creating modules" : ("Phase: " + q4_page_paste.phase);
+    // v0.7.7: last trace + stalled indicator + manual Resume lever.
+    const trace = q4_page_paste.trace || [];
+    const lastTrace = trace.length ? trace[trace.length - 1] : null;
+    let stalled = "";
+    try {
+      if (q4_page_paste.updatedAt && (Date.now() - new Date(q4_page_paste.updatedAt).getTime() > 60000)) {
+        stalled = ` • stalled since ${new Date(q4_page_paste.updatedAt).toLocaleTimeString()}`;
+      }
+    } catch (_) {}
+    pagePasteStatus.innerHTML =
+      `<span class="text-on-surface">${esc(phaseLabel)}: ${done}/${total} done${errs ? ` • ${errs} failed` : ""}${esc(stalled)}.</span> Do not close this window; the tab navigates automatically. ` +
+      `${lastTrace ? `<div class="text-on-surface-variant font-mono-data text-[10px] truncate">last: ${esc(lastTrace.msg)}</div>` : ""}` +
+      `<div class="flex gap-3 mt-1"><button data-page-paste-resume class="text-primary text-[10px] font-medium hover:underline focus:outline-none rounded px-1">Resume</button>` +
+      `<button data-page-paste-cancel class="text-error text-[10px] font-medium hover:underline focus:outline-none rounded px-1">Cancel paste</button></div>`;
+    const resumeBtn = pagePasteStatus.querySelector("[data-page-paste-resume]");
+    if (resumeBtn) {
+      resumeBtn.addEventListener("click", async () => {
+        try {
+          const tab = await getActiveTab();
+          if (!tab?.id) return;
+          const res = await sendMessageToTab(tab.id, { action: "PAGE_PASTE_RESUME" });
+          showNotification(res && res.success ? `Resume requested${res.detail ? ": " + res.detail : "."}` : "Resume failed: " + ((res && res.error) || "unknown"), res && res.success ? "success" : "error");
+          await updatePagePasteView();
+        } catch (err) {
+          showNotification(err.message, "error");
+        }
+      });
+    }
+    const cancelBtn = pagePasteStatus.querySelector("[data-page-paste-cancel]");
+    if (cancelBtn) {
+      cancelBtn.addEventListener("click", async () => {
+        try {
+          const tab = await getActiveTab();
+          if (tab?.id) {
+            try { await sendMessageToTab(tab.id, { action: "PAGE_PASTE_CANCEL" }); } catch (_) {}
+          } else {
+            await chrome.storage.local.remove("q4_page_paste");
+          }
+          await updatePagePasteView();
+          showNotification("Paste cancelled. Progress so far is kept.");
+        } catch (err) {
+          showNotification(err.message, "error");
+        }
+      });
+    }
+  }
+
+  // ---- Page modules crawl (v0.7.4) ----
+  const pageCrawlStatus = document.getElementById("pageCrawlStatus");
+  const btnPageCrawl = document.getElementById("btnPageCrawl");
+  const btnPageCrawlCancel = document.getElementById("btnPageCrawlCancel");
+
+  async function updatePageCrawlView() {
+    if (!pageCrawlStatus) return;
+    const { q4_page_crawl } = await chrome.storage.local.get("q4_page_crawl");
+    const showCancel = (show) => {
+      if (!btnPageCrawlCancel) return;
+      btnPageCrawlCancel.classList.toggle("hidden", !show);
+      btnPageCrawlCancel.classList.toggle("flex", show);
+    };
+    if (!q4_page_crawl || !q4_page_crawl.queue) {
+      pageCrawlStatus.textContent = "No crawl running.";
+      showCancel(false);
+      return;
+    }
+    const done = (q4_page_crawl.done || []).length;
+    const errs = Object.keys(q4_page_crawl.errors || {}).length;
+    const total = q4_page_crawl.total || (done + q4_page_crawl.queue.length + errs);
+    pageCrawlStatus.innerHTML = `<span class="text-on-surface">Crawling module contents: ${done}/${total} done${errs ? ` • ${errs} failed` : ""}.</span> Do not close this window; the tab navigates automatically.`;
+    showCancel(true);
+  }
+
+  if (btnPageCrawl) {
+    btnPageCrawl.addEventListener("click", async () => {
+      try {
+        const { q4_page_snapshot } = await chrome.storage.local.get("q4_page_snapshot");
+        if (!q4_page_snapshot) {
+          showNotification("Copy the page first (Copy button above).", "error");
+          return;
+        }
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        showNotification("Starting module crawl… the tab will navigate.");
+        const res = await sendMessageToTab(tab.id, { action: "PAGE_CRAWL_START" });
+        if (res && res.success) {
+          showNotification(`Crawling ${res.total} modules…`);
+          window.close();
+        } else {
+          showNotification("Crawl failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  if (btnPageCrawlCancel) {
+    btnPageCrawlCancel.addEventListener("click", async () => {
+      try {
+        const tab = await getActiveTab();
+        if (tab?.id) {
+          try { await sendMessageToTab(tab.id, { action: "PAGE_CRAWL_CANCEL" }); } catch (_) {}
+        } else {
+          await chrome.storage.local.remove("q4_page_crawl");
+        }
+        await updatePageCrawlView();
+        await updatePageView();
+        showNotification("Crawl cancelled. Contents already copied are kept.");
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
   // Initial render
   await updateClipboardView();
   await updateHistoryView();
   await updatePresetsView();
+  await renderBrandingPanels();
+  await updateBrandingView();
+  await updatePasteReportView();
+  await renderPageSelection();
+  await updatePageView();
+  await updatePageReportView();
+  await updatePageCrawlView();
+  await updatePagePasteView();
 });
