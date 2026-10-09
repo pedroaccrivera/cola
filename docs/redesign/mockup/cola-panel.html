@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Cola - Side Panel Redesign Mockup</title>
+<style>
+  :root{
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --display: "Hanken Grotesk", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --r: 6px; --r-lg: 10px; --pill: 999px;
+    --dur: 180ms; --ease: cubic-bezier(.16,1,.3,1);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:var(--sans);color:var(--fg);background:transparent}
+  .stage{display:flex;justify-content:center;padding:16px 16px 4px}
+
+  .cola{
+    --bg:#fdf8fd;--surface:#ffffff;--container:#f3edf7;--container-high:#ece6f0;--container-highest:#e6e0e9;
+    --fg:#1d1b20;--fg-var:#49454f;--outline:#79747e;--outline-v:#cac4d0;
+    --primary:#4d3d75;--on-primary:#ffffff;--primary-c:#65558f;--on-primary-c:#e0d2ff;
+    --success:#2e7d32;--success-c:#c8e6c9;--on-success:#ffffff;--on-success-c:#1b5e20;
+    --warning:#f57f17;--warning-c:#fff9c4;--on-warning:#000000;
+    --error:#b3261e;--error-c:#ffdad6;--on-error-c:#93000a;
+    --lane-module:color-mix(in srgb,var(--primary) 7%,transparent);
+    --lane-page:color-mix(in srgb,var(--success) 10%,transparent);
+    --lane-person:color-mix(in srgb,var(--warning) 14%,transparent);
+    --lane-branding:color-mix(in srgb,var(--primary) 5%,transparent);
+    width:380px;max-width:100%;height:660px;display:flex;flex-direction:column;
+    background:var(--bg);color:var(--fg);border:1px solid var(--outline-v);
+    border-radius:var(--r-lg);box-shadow:0 2px 4px rgba(0,0,0,.08);overflow:hidden;
+    font-size:13px;line-height:1.5;
+  }
+  .cola[data-theme="dark"]{
+    --bg:#141317;--surface:#0b0a0d;--container:#1c1a21;--container-high:#2b2831;--container-highest:#36333d;
+    --fg:#e6e0e9;--fg-var:#cac4d0;--outline:#938f99;--outline-v:#4a4650;
+    --primary:#cfbcff;--on-primary:#381e72;--primary-c:#4f378a;--on-primary-c:#e9ddff;
+    --success:#81c784;--success-c:#1b5e20;--on-success:#003300;--on-success-c:#c8e6c9;
+    --warning:#efc34a;--warning-c:#5c5300;--on-warning:#201c00;
+    --error:#ffb4ab;--error-c:#93000a;--on-error-c:#ffdad6;
+    box-shadow:0 4px 12px rgba(0,0,0,.3);
+  }
+  .cola button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+  .cola :focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:4px}
+  .ic{display:inline-flex;flex:none}
+  .ic svg{width:16px;height:16px;fill:currentColor}
+  .ic.sm svg{width:14px;height:14px}.ic.lg svg{width:20px;height:20px}
+
+  /* context bar */
+  .ctx{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--outline-v);background:var(--surface)}
+  .brand{font-family:var(--display);font-weight:600;font-size:17px;letter-spacing:-.01em}
+  .chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:var(--pill);
+    background:var(--container-high);color:var(--fg-var);font-size:11px;font-weight:600;white-space:nowrap}
+  .chip .dot{width:6px;height:6px;border-radius:50%;background:var(--success)}
+  .ctx .grow{flex:1}
+  .iconbtn{width:28px;height:28px;border-radius:var(--r);display:inline-flex;align-items:center;justify-content:center;color:var(--fg-var)}
+  .iconbtn:hover{background:var(--container-high);color:var(--fg)}
+
+  /* command deck */
+  .deck{padding:12px 14px;border-bottom:1px solid var(--outline-v);background:var(--surface)}
+  .split{display:flex;border:1px solid var(--outline-v);border-radius:var(--r);overflow:hidden}
+  .split .half{flex:1;height:36px;display:flex;align-items:center;justify-content:center;gap:7px;font-weight:600;font-size:13px;transition:filter var(--dur) var(--ease),background var(--dur) var(--ease)}
+  .split .half:active{transform:translateY(1px)}
+  .split .copy{background:var(--container-high);color:var(--fg)}
+  .split .copy:hover{background:var(--container-highest)}
+  .split .paste{background:var(--primary);color:var(--on-primary);border-left:1px solid var(--outline-v)}
+  .split .paste:hover{filter:brightness(.92)}
+  .split .paste[aria-disabled="true"]{background:var(--container-high);color:var(--fg-var);cursor:not-allowed;filter:none}
+  .deckline{display:flex;align-items:center;gap:7px;margin-top:9px;font-size:12px;color:var(--fg-var)}
+  .deckline .mono{font-family:var(--mono);font-size:11px;color:var(--fg)}
+  .deckline .ready{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-weight:600;font-size:11px}
+  .deckline .ready .dot{width:6px;height:6px;border-radius:50%;background:var(--success)}
+
+  /* run console */
+  .run{margin:10px 14px;padding:11px 12px;border:1px solid var(--outline-v);border-radius:var(--r-lg);
+    background:var(--surface);box-shadow:0 2px 4px rgba(0,0,0,.06)}
+  .run .top{display:flex;align-items:center;gap:8px}
+  .run .title{font-weight:600;font-size:12.5px}
+  .phase{margin-left:auto;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+    padding:2px 7px;border-radius:var(--pill);background:color-mix(in srgb,var(--primary) 14%,transparent);color:var(--primary)}
+  .bar{height:6px;border-radius:var(--pill);background:var(--container-highest);margin:9px 0 6px;overflow:hidden}
+  .bar > i{display:block;height:100%;border-radius:var(--pill);background:var(--primary);
+    transition:width 600ms var(--ease)}
+  .run .step{font-size:11px;color:var(--fg-var);font-family:var(--mono)}
+  .run .ctrls{display:flex;gap:6px;margin-top:9px}
+  .btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:var(--r);
+    font-size:12px;font-weight:600;background:var(--container-high);color:var(--fg);transition:background var(--dur) var(--ease)}
+  .btn:hover{background:var(--container-highest)}
+  .btn:active{transform:translateY(1px)}
+  .btn.primary{background:var(--primary);color:var(--on-primary)}
+  .btn.primary:hover{filter:brightness(.93);background:var(--primary)}
+  .btn.danger{background:var(--error-c);color:var(--on-error-c)}
+  .btn.ghost{background:transparent;color:var(--primary);padding:0 4px}
+  .btn.ghost:hover{background:transparent;text-decoration:underline}
+  .btn.sm{height:26px;font-size:11px}
+
+  /* body */
+  .body{flex:1;display:flex;min-height:0}
+  .rail{width:132px;flex:none;border-right:1px solid var(--outline-v);padding:10px 8px;display:flex;flex-direction:column;gap:2px;background:var(--surface)}
+  .railitem{display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:var(--r);font-size:12.5px;font-weight:500;color:var(--fg-var);position:relative}
+  .railitem:hover{background:var(--container)}
+  .railitem[aria-current="true"]{background:var(--container);color:var(--primary);font-weight:600}
+  .railitem[aria-current="true"]::before{content:"";position:absolute;left:0;top:7px;bottom:7px;width:2px;border-radius:2px;background:var(--primary)}
+  .railitem .badge{margin-left:auto;font-size:10px;font-weight:700;font-family:var(--mono);padding:1px 6px;border-radius:var(--pill);
+    background:var(--container-highest);color:var(--fg-var)}
+  .railitem[aria-current="true"] .badge{background:color-mix(in srgb,var(--primary) 16%,transparent);color:var(--primary)}
+
+  .ws{flex:1;min-width:0;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:14px}
+  .ws h2{font-family:var(--display);font-size:14px;font-weight:600;margin:0}
+  .sect{display:flex;flex-direction:column;gap:9px}
+  .secthead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .label{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-var)}
+  .hint{font-size:11.5px;color:var(--fg-var)}
+  .hint.mono{font-family:var(--mono)}
+
+  .card{border:1px solid var(--outline-v);border-radius:var(--r-lg);background:var(--surface);padding:11px 12px}
+  .lane{display:flex;align-items:center;gap:10px;padding:10px 11px;border:1px solid var(--outline-v);
+    border-radius:var(--r-lg);background:var(--surface);position:relative;overflow:hidden}
+  .lane::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px}
+  .lane.module::before{background:var(--primary)}
+  .lane.page::before{background:var(--success)}
+  .lane.person::before{background:var(--warning)}
+  .lane.branding::before{background:var(--primary);opacity:.6}
+  .lane .lic{width:30px;height:30px;border-radius:var(--r);display:flex;align-items:center;justify-content:center;
+    background:var(--container-high);color:var(--fg)}
+  .lane .lmeta{min-width:0;flex:1}
+  .lane .lname{font-weight:600;font-size:12.5px;display:flex;align-items:center;gap:6px}
+  .lane .lsub{font-size:11px;color:var(--fg-var);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pill{font-size:10px;font-weight:700;padding:2px 7px;border-radius:var(--pill);text-transform:uppercase;letter-spacing:.04em}
+  .pill.ready{background:var(--success-c);color:var(--on-success-c)}
+  .pill.empty{background:var(--container-highest);color:var(--fg-var)}
+  .pill.attention{background:var(--warning-c);color:var(--on-warning)}
+
+  .row{display:flex;align-items:center;gap:10px;padding:8px 2px;border-top:1px solid var(--outline-v)}
+  .row:first-of-type{border-top:none}
+  .row .rmain{min-width:0;flex:1}
+  .row .rt{font-weight:600;font-size:12.5px}
+  .row .rs{font-size:11px;color:var(--fg-var);font-family:var(--mono)}
+  .grouphead{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-var);padding-top:6px}
+
+  .seg{display:flex;border:1px solid var(--outline-v);border-radius:var(--r);overflow:hidden}
+  .seg button{flex:1;height:30px;font-size:12px;font-weight:600;color:var(--fg-var);background:var(--surface)}
+  .seg button[aria-pressed="true"]{background:color-mix(in srgb,var(--primary) 14%,transparent);color:var(--primary)}
+  .seg button + button{border-left:1px solid var(--outline-v)}
+
+  .checkrow{display:flex;align-items:center;gap:8px;padding:6px 2px;border-top:1px solid var(--outline-v);font-size:12px}
+  .checkrow:first-of-type{border-top:none}
+  .box{width:16px;height:16px;border:1.5px solid var(--outline);border-radius:4px;display:flex;align-items:center;justify-content:center;flex:none;color:transparent}
+  .box.on{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+
+  .notice{display:flex;gap:8px;padding:9px 11px;border-radius:var(--r);font-size:11.5px;
+    background:var(--warning-c);color:var(--on-warning);align-items:flex-start}
+  .notice .ic{margin-top:1px}
+
+  .foot{display:flex;align-items:center;gap:10px;padding:9px 14px;border-top:1px solid var(--outline-v);background:var(--surface);font-size:11px;color:var(--fg-var)}
+  .foot .ver{font-family:var(--mono);font-size:10.5px}
+  .foot .grow{flex:1}
+  .foot a{color:var(--primary);font-weight:600;text-decoration:none}
+  .foot a:hover{text-decoration:underline}
+
+  .wsname{display:none}
+  @media (max-width:420px){ .rail{width:56px} .railitem span.rtxt{display:none} .railitem{justify-content:center} }
+  @media (prefers-reduced-motion:reduce){ .cola *{transition-duration:.001ms !important} }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="cola" id="cola" data-theme="light">
+    <header class="ctx">
+      <span class="brand">Cola</span>
+      <span class="chip" id="ctxChip"><span class="dot"></span>Module editor</span>
+      <span class="grow"></span>
+      <button class="iconbtn" id="themeBtn" title="Toggle theme" aria-label="Toggle theme"></button>
+      <button class="iconbtn" id="gearBtn" title="Settings" aria-label="Settings"></button>
+    </header>
+
+    <div class="deck" id="deck"></div>
+
+    <div id="runMount"></div>
+
+    <div class="body">
+      <nav class="rail" id="rail" role="tablist" aria-label="Workspaces"></nav>
+      <main class="ws" id="ws"></main>
+    </div>
+
+    <footer class="foot">
+      <span class="ver">v1.0.0</span>
+      <span class="grow"></span>
+      <a href="#" id="libLink">Library</a>
+      <a href="#">Export</a>
+      <a href="#">Import</a>
+    </footer>
+  </div>
+</div>
+
+<script>
+const P = {
+  "house":"M219.31,108.68l-80-80a16,16,0,0,0-22.62,0l-80,80A15.87,15.87,0,0,0,32,120v96a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V160h32v56a8,8,0,0,0,8,8h64a8,8,0,0,0,8-8V120A15.87,15.87,0,0,0,219.31,108.68ZM208,208H160V152a8,8,0,0,0-8-8H104a8,8,0,0,0-8,8v56H48V120l80-80,80,80Z",
+  "squares-four":"M104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-96,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Zm0,64H152V152h48v48Z",
+  "file-text":"M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-32-80a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,136Zm0,32a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,168Z",
+  "users-three":"M244.8,150.4a8,8,0,0,1-11.2-1.6A51.6,51.6,0,0,0,192,128a8,8,0,0,1-7.37-4.89,8,8,0,0,1,0-6.22A8,8,0,0,1,192,112a24,24,0,1,0-23.24-30,8,8,0,1,1-15.5-4A40,40,0,1,1,219,117.51a67.94,67.94,0,0,1,27.43,21.68A8,8,0,0,1,244.8,150.4ZM190.92,212a8,8,0,1,1-13.84,8,57,57,0,0,0-98.16,0,8,8,0,1,1-13.84-8,72.06,72.06,0,0,1,33.74-29.92,48,48,0,1,1,58.36,0A72.06,72.06,0,0,1,190.92,212ZM128,176a32,32,0,1,0-32-32A32,32,0,0,0,128,176ZM72,120a8,8,0,0,0-8-8A24,24,0,1,1,87.24,82a8,8,0,1,0,15.5-4A40,40,0,1,0,37,117.51,67.94,67.94,0,0,0,9.6,139.19a8,8,0,1,0,12.8,9.61A51.6,51.6,0,0,1,64,128,8,8,0,0,0,72,120Z",
+  "palette":"M200.77,53.89A103.27,103.27,0,0,0,128,24h-1.07A104,104,0,0,0,24,128c0,43,26.58,79.06,69.36,94.17A32,32,0,0,0,136,192a16,16,0,0,1,16-16h46.21a31.81,31.81,0,0,0,31.2-24.88,104.43,104.43,0,0,0,2.59-24A103.28,103.28,0,0,0,200.77,53.89Zm13,93.71A15.89,15.89,0,0,1,198.21,160H152a32,32,0,0,0-32,32,16,16,0,0,1-21.31,15.07C62.49,194.3,40,164,40,128a88,88,0,0,1,87.09-88h.9a88.35,88.35,0,0,1,88,87.25A88.86,88.86,0,0,1,213.81,147.6ZM140,76a12,12,0,1,1-12-12A12,12,0,0,1,140,76ZM96,100A12,12,0,1,1,84,88,12,12,0,0,1,96,100Zm0,56a12,12,0,1,1-12-12A12,12,0,0,1,96,156Zm88-56a12,12,0,1,1-12-12A12,12,0,0,1,184,100Z",
+  "list-checks":"M224,128a8,8,0,0,1-8,8H128a8,8,0,0,1,0-16h88A8,8,0,0,1,224,128ZM128,72h88a8,8,0,0,0,0-16H128a8,8,0,0,0,0,16Zm88,112H128a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16ZM82.34,42.34,56,68.69,45.66,58.34A8,8,0,0,0,34.34,69.66l16,16a8,8,0,0,0,11.32,0l32-32A8,8,0,0,0,82.34,42.34Zm0,64L56,132.69,45.66,122.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Zm0,64L56,196.69,45.66,186.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z",
+  "copy":"M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z",
+  "clipboard":"M200,32H163.74a47.92,47.92,0,0,0-71.48,0H56A16,16,0,0,0,40,48V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm-72,0a32,32,0,0,1,32,32H96A32,32,0,0,1,128,32Zm72,184H56V48H82.75A47.93,47.93,0,0,0,80,64v8a8,8,0,0,0,8,8h80a8,8,0,0,0,8-8V64a47.93,47.93,0,0,0-2.75-16H200Z",
+  "warning":"M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM222.93,203.8a8.5,8.5,0,0,1-7.48,4.2H40.55a8.5,8.5,0,0,1-7.48-4.2,7.59,7.59,0,0,1,0-7.72L120.52,44.21a8.75,8.75,0,0,1,15,0l87.45,151.87A7.59,7.59,0,0,1,222.93,203.8ZM120,144V104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,180Z",
+  "trash":"M216,48H176V40a24,24,0,0,0-24-24H104A24,24,0,0,0,80,40v8H40a8,8,0,0,0,0,16h8V208a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V64h8a8,8,0,0,0,0-16ZM96,40a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8v8H96Zm96,168H64V64H192ZM112,104v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm48,0v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Z",
+  "play":"M232.4,114.49,88.32,26.35a16,16,0,0,0-16.2-.3A15.86,15.86,0,0,0,64,39.87V216.13A15.94,15.94,0,0,0,80,232a16.07,16.07,0,0,0,8.36-2.35L232.4,141.51a15.81,15.81,0,0,0,0-27ZM80,215.94V40l143.83,88Z",
+  "pause":"M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z",
+  "x":"M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z",
+  "gear-six":"M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Z",
+  "sun":"M120,40V16a8,8,0,0,1,16,0V40a8,8,0,0,1-16,0Zm72,88a64,64,0,1,1-64-64A64.07,64.07,0,0,1,192,128Zm-16,0a48,48,0,1,0-48,48A48.05,48.05,0,0,0,176,128ZM58.34,69.66A8,8,0,0,0,69.66,58.34l-16-16A8,8,0,0,0,42.34,53.66Zm0,116.68-16,16a8,8,0,0,0,11.32,11.32l16-16a8,8,0,0,0-11.32-11.32ZM192,72a8,8,0,0,0,5.66-2.34l16-16a8,8,0,0,0-11.32-11.32l-16,16A8,8,0,0,0,192,72Zm5.66,114.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32-11.32ZM48,128a8,8,0,0,0-8-8H16a8,8,0,0,0,0,16H40A8,8,0,0,0,48,128Zm80,80a8,8,0,0,0-8,8v24a8,8,0,0,0,16,0V216A8,8,0,0,0,128,208Zm112-88H216a8,8,0,0,0,0,16h24a8,8,0,0,0,0-16Z",
+  "moon":"M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z",
+  "arrow-clockwise":"M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,85.8V56a8,8,0,1,1,16,0Z",
+  "check-circle":"M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z",
+  "magnifying-glass":"M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z",
+  "download-simple":"M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z",
+  "push-pin":"M235.32,81.37,174.63,20.69a16,16,0,0,0-22.63,0L98.37,74.49c-10.66-3.34-35-7.37-60.4,13.14a16,16,0,0,0-1.29,23.78L85,159.71,42.34,202.34a8,8,0,0,0,11.32,11.32L96.29,171l48.29,48.29A16,16,0,0,0,155.9,224c.38,0,.75,0,1.13,0a15.93,15.93,0,0,0,11.64-6.33c19.64-26.1,17.75-47.32,13.19-60L235.33,104A16,16,0,0,0,235.32,81.37Z",
+  "arrow-square-out":"M224,104a8,8,0,0,1-16,0V59.32l-66.33,66.34a8,8,0,0,1-11.32-11.32L196.68,48H152a8,8,0,0,1,0-16h64a8,8,0,0,1,8,8Zm-40,24a8,8,0,0,0-8,8v72H48V80h72a8,8,0,0,0,0-16H48A16,16,0,0,0,32,80V208a16,16,0,0,0,16,16H176a16,16,0,0,0,16-16V136A8,8,0,0,0,184,128Z",
+  "caret-down":"M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"
+};
+const ic = (n,s="") => `<span class="ic ${s}"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="${P[n]}"/></svg></span>`;
+
+const RAIL = [
+  {id:"home",   icon:"house",        label:"Home"},
+  {id:"modules",icon:"squares-four", label:"Modules", badge:"5"},
+  {id:"pages",  icon:"file-text",    label:"Pages"},
+  {id:"people", icon:"users-three",  label:"People"},
+  {id:"branding",icon:"palette",     label:"Branding", badge:"3"},
+  {id:"bulk",   icon:"list-checks",  label:"Bulk"}
+];
+
+function runConsole(o){
+  return `<div class="run" role="progressbar" aria-valuemin="0" aria-valuemax="${o.total}" aria-valuenow="${o.done}" aria-label="${o.title}">
+    <div class="top">${ic("arrow-clockwise")}<span class="title">${o.title}</span><span class="phase">${o.phase}</span></div>
+    <div class="bar"><i style="width:${Math.round(o.done/o.total*100)}%"></i></div>
+    <div class="step">${o.step}</div>
+    <div class="ctrls">
+      <button class="btn sm danger">${ic("pause","sm")}Cancel</button>
+      <button class="btn sm">${ic("caret-down","sm")}Trace</button>
+    </div>
+  </div>`;
+}
+
+function lane(o){
+  const p = o.ready ? `<span class="pill ready">Ready</span>` : `<span class="pill empty">Empty</span>`;
+  return `<div class="lane ${o.k}">
+    <span class="lic">${ic(o.icon,"lg")}</span>
+    <span class="lmeta"><span class="lname">${o.name} ${p}</span><span class="lsub">${o.sub}</span></span>
+  </div>`;
+}
+
+// The command deck is context-aware: the detected CMS context drives the
+// primary action, so the operator rarely has to pick a workspace first.
+const DECK = {
+  home:     {copy:"Copy module", paste:"Paste module", ctx:"Module editor", mono:"News 3-col Grid", meta:"128 props · Home", lane:"Module"},
+  modules:  {copy:"Copy module", paste:"Paste module", ctx:"Module editor", mono:"News 3-col Grid", meta:"128 props · Home", lane:"Module"},
+  pages:    {copy:"Copy page",   paste:"Paste page",   ctx:"Page editor",   mono:"Investors / Board", meta:"21 props · 8 modules", lane:"Page"},
+  people:   {copy:"Copy person", paste:"Paste person", ctx:"Person editor", mono:"Marta Rios", meta:"18 fields · 2 images", lane:"Person"},
+  branding: {copy:"Copy branding",paste:"Paste branding",ctx:"Global Branding",mono:"5 of 7 panels", meta:"selection", lane:"Branding"},
+  bulk:     {copy:"Scan list",   paste:"Inactivate",   ctx:"List grid",     mono:"34 pending", meta:"this page", lane:"Bulk"}
+};
+
+function deck(ws){
+  const d = DECK[ws] || DECK.home;
+  const pasteDisabled = ws === "branding" ? false : (ws === "people" ? false : false);
+  return `<div class="split">
+      <button class="half copy">${ic(ws==="bulk"?"magnifying-glass":"copy")}${d.copy}</button>
+      <button class="half paste" ${pasteDisabled?'aria-disabled="true"':""}>${ic(ws==="bulk"?"list-checks":"clipboard")}${d.paste}</button>
+    </div>
+    <div class="deckline">
+      <span class="mono">${d.mono}</span><span>· ${d.meta}</span>
+      <span class="ready"><span class="dot"></span>${d.lane} lane ready</span>
+    </div>`;
+}
+
+const WS = {
+  home: () => ({
+    run: {title:"Copying page contents", phase:"Running", total:7, done:4, step:"module 4 of 7 - Executive team cards"},
+    html: `
+      <div class="sect">
+        <div class="secthead"><h2>Clipboard lanes</h2><span class="hint">4 domains</span></div>
+        ${lane({k:"module",icon:"squares-four",name:"Module",ready:true,sub:"News 3-col Grid · 128 props"})}
+        ${lane({k:"page",icon:"file-text",name:"Page",ready:true,sub:"Investors / Board · 8 modules"})}
+        ${lane({k:"person",icon:"users-three",name:"Person",ready:false,sub:"Open a person editor and Copy"})}
+        ${lane({k:"branding",icon:"palette",name:"Branding",ready:false,sub:"Studio > Global Branding > Copy"})}
+      </div>
+      <div class="sect">
+        <div class="secthead"><h2>Recent modules</h2><a class="btn ghost" href="#">View all</a></div>
+        <div class="card">
+          <div class="row"><span class="rmain"><span class="rt">News 3-col Grid</span><br><span class="rs">Type: News · 128 props</span></span><button class="btn sm">${ic("clipboard","sm")}Load</button></div>
+          <div class="row"><span class="rmain"><span class="rt">FAQ Accordion Default</span><br><span class="rs">Type: FAQ · 64 props</span></span><button class="btn sm">${ic("clipboard","sm")}Load</button></div>
+          <div class="row"><span class="rmain"><span class="rt">Executive Team Cards</span><br><span class="rs">Type: People · 91 props</span></span><button class="btn sm">${ic("clipboard","sm")}Load</button></div>
+        </div>
+      </div>`
+  }),
+
+  modules: () => ({
+    html: `
+      <div class="sect">
+        <div class="secthead"><h2>Clipboard</h2><button class="btn ghost">Clear</button></div>
+        <div class="card">
+          <div class="row"><span class="rmain"><span class="rt">News 3-col Grid</span><br><span class="rs">News · 128 props · region Home · editor: WYSIWYG 4,210 chars</span></span><span class="pill ready">Ready</span></div>
+        </div>
+      </div>
+      <div class="sect">
+        <div class="secthead"><h2>History</h2><button class="btn ghost">Clear all</button></div>
+        <div class="card">
+          <div class="grouphead">Today</div>
+          <div class="row"><span class="rmain"><span class="rt">News 3-col Grid</span><br><span class="rs">128 props</span></span><button class="btn sm">Load</button><button class="iconbtn">${ic("clipboard","sm")}</button><button class="iconbtn">${ic("trash","sm")}</button></div>
+          <div class="row"><span class="rmain"><span class="rt">FAQ Accordion Default</span><br><span class="rs">64 props</span></span><button class="btn sm">Load</button><button class="iconbtn">${ic("clipboard","sm")}</button><button class="iconbtn">${ic("trash","sm")}</button></div>
+          <div class="grouphead">Earlier</div>
+          <div class="row"><span class="rmain"><span class="rt">Executive Team Cards</span><br><span class="rs">91 props</span></span><button class="btn sm">Load</button><button class="iconbtn">${ic("clipboard","sm")}</button><button class="iconbtn">${ic("trash","sm")}</button></div>
+          <div class="row"><span class="rmain"><span class="rt">Hero Carousel Wide</span><br><span class="rs">77 props</span></span><button class="btn sm">Load</button><button class="iconbtn">${ic("clipboard","sm")}</button><button class="iconbtn">${ic("trash","sm")}</button></div>
+        </div>
+      </div>
+      <div class="sect">
+        <div class="secthead"><h2>Presets</h2><span class="hint">2 saved</span></div>
+        <div class="card">
+          <div class="row"><span class="rmain"><span class="rt">News 3-col Grid</span><br><span class="rs">saved 6 days ago</span></span><button class="btn sm">Load</button><button class="iconbtn">${ic("trash","sm")}</button></div>
+          <div class="row"><span class="rmain"><span class="rt">FAQ Accordion Default</span><br><span class="rs">saved 2 weeks ago</span></span><button class="btn sm">Load</button><button class="iconbtn">${ic("trash","sm")}</button></div>
+          <div class="row"><input class="btn" style="flex:1;background:var(--surface);border:1px solid var(--outline);justify-content:flex-start;color:var(--fg-var);font-weight:400" placeholder="Save as preset..." /><button class="btn primary sm">Save</button></div>
+        </div>
+      </div>`
+  }),
+
+  pages: () => ({
+    run:{title:"Provisioning modules", phase:"Running", total:8, done:3, step:"module 3 of 8 - Investor resources grid"},
+    html: `
+      <div class="sect">
+        <div class="secthead"><h2>Page snapshot</h2><span class="pill ready">Ready</span></div>
+        <div class="card"><div class="row"><span class="rmain"><span class="rt">Investors / Board</span><br><span class="rs">21 properties · 7 active modules · 1 inactive</span></span></div></div>
+        <div class="seg"><button aria-pressed="true">Properties</button><button aria-pressed="true">Modules</button></div>
+        <div style="display:flex;gap:6px">
+          <button class="btn" style="flex:1">${ic("copy")}Copy page</button>
+          <button class="btn primary" style="flex:1">${ic("clipboard")}Paste page</button>
+        </div>
+      </div>
+      <div class="sect">
+        <div class="secthead"><h2>Modules to provision</h2><span class="hint mono">7 active · 1 inactive</span></div>
+        <div class="card">
+          <div class="row"><span class="rmain"><span class="rt">Hero carousel</span><br><span class="rs">region Home · active</span></span></div>
+          <div class="row"><span class="rmain"><span class="rt">Investor resources grid</span><br><span class="rs">region Main · active</span></span></div>
+          <div class="row"><span class="rmain"><span class="rt">Board members</span><br><span class="rs">region Main · active</span></span></div>
+        </div>
+        <button class="btn">${ic("arrow-clockwise")}Copy contents (crawl)</button>
+      </div>
+      <div class="notice">${ic("warning")}<span>Paste does not auto-save. Existing destination modules are inactivated (8) and each module is provisioned in 2 steps with a Save between. Review, then confirm.</span></div>`
+  }),
+
+  people: () => ({
+    html: `
+      <div class="sect">
+        <div class="secthead"><h2>Person snapshot</h2><span class="pill ready">Ready</span></div>
+        <div class="card"><div class="row"><span class="rmain"><span class="rt">Marta Rios</span><br><span class="rs">18 fields · 2 images</span></span></div></div>
+        <div style="display:flex;gap:6px">
+          <button class="btn" style="flex:1">${ic("copy")}Copy</button>
+          <button class="btn primary" style="flex:1">${ic("clipboard")}Paste</button>
+        </div>
+        <button class="btn">${ic("download-simple")}Download images ZIP</button>
+      </div>
+      <div class="sect">
+        <div class="secthead"><h2>Entire department</h2><span class="hint mono">23 persons</span></div>
+        <button class="btn">${ic("copy")}Copy department (bulk)</button>
+        <div class="card">
+          <div class="grouphead">Copied persons</div>
+          <div class="row"><span class="rmain"><span class="rt">Ana Duarte</span><br><span class="rs">18 fields</span></span><button class="btn sm">Load</button></div>
+          <div class="row"><span class="rmain"><span class="rt">Bruno Lima</span><br><span class="rs">17 fields</span></span><button class="btn sm">Load</button></div>
+        </div>
+      </div>
+      <div class="sect">
+        <div class="secthead"><h2>Paste department</h2><span class="hint">auto-save</span></div>
+        <button class="btn primary">${ic("clipboard")}Paste department</button>
+      </div>`
+  }),
+
+  branding: () => ({
+    html: `
+      <div class="sect">
+        <div class="secthead"><h2>Global Branding panels</h2><button class="btn ghost">Select all</button></div>
+        <div class="card">
+          ${["Settings","Fonts","Colors","Module styling","Global styling","Navigation styling","Banner styling"].map((n,i)=>
+            `<div class="checkrow"><span class="box ${i<5?"on":""}">${ic("check-circle","sm")}</span>${n}</div>`).join("")}
+        </div>
+        <div style="display:flex;gap:6px">
+          <button class="btn" style="flex:1">${ic("copy")}Copy</button>
+          <button class="btn primary" style="flex:1">${ic("clipboard")}Paste</button>
+        </div>
+      </div>
+      <div class="sect">
+        <div class="secthead"><h2>Review</h2><span class="pill attention">3 pending</span></div>
+        <div class="card">
+          <div class="row"><span class="rmain"><span class="rt">Primary font family</span><br><span class="rs">wanted: Sohne Breit · select not matched</span></span><button class="btn sm">Locate</button><button class="iconbtn">${ic("x","sm")}</button></div>
+          <div class="row"><span class="rmain"><span class="rt">Logo (light)</span><br><span class="rs">wanted: brand-logo-light.svg · file picker blocked</span></span><button class="btn sm">Locate</button><button class="iconbtn">${ic("x","sm")}</button></div>
+          <div class="row"><span class="rmain"><span class="rt">Nav accent color</span><br><span class="rs">wanted: #4D3D75 · input not found</span></span><button class="btn sm">Locate</button><button class="iconbtn">${ic("x","sm")}</button></div>
+        </div>
+      </div>`
+  }),
+
+  bulk: () => ({
+    run:{title:"Inactivating list items", phase:"Running", total:34, done:21, step:"item 21 of 34 - re-reading checkbox after Save"},
+    html: `
+      <div class="sect">
+        <div class="secthead"><h2>Scope</h2><span class="hint">changing scope needs a new scan</span></div>
+        <div class="seg"><button aria-pressed="true">This page</button><button aria-pressed="false">All pages</button></div>
+        <div class="card"><div class="row"><span class="rmain"><span class="rt">Scanned</span><br><span class="rs">34 pending · 12 inactive · 1 page</span></span></div></div>
+        <button class="btn">${ic("magnifying-glass")}Scan again</button>
+      </div>
+      <div class="sect">
+        <button class="btn primary">${ic("list-checks")}Inactivate 34 items</button>
+        <div class="notice">${ic("warning")}<span>Unchecks each item's Active box and clicks Save. Reversible: items can be re-activated later.</span></div>
+      </div>`
+  })
+};
+
+let current = "home";
+function render(){
+  document.getElementById("deck").innerHTML = deck(current);
+  const rail = document.getElementById("rail");
+  rail.innerHTML = RAIL.map(r=>`<button class="railitem" role="tab" data-ws="${r.id}" aria-current="${r.id===current}">${ic(r.icon)}<span class="rtxt">${r.label}</span>${r.badge?`<span class="badge">${r.badge}</span>`:""}</button>`).join("");
+  rail.querySelectorAll(".railitem").forEach(b=>b.addEventListener("click",()=>{current=b.dataset.ws;render();}));
+  const d = WS[current]();
+  document.getElementById("runMount").innerHTML = d.run ? runConsole(d.run) : "";
+  document.getElementById("ws").innerHTML = d.html;
+  const chip = document.getElementById("ctxChip");
+  if (chip) chip.innerHTML = `<span class="dot"></span>${(DECK[current]||DECK.home).ctx}`;
+}
+function paintThemeIcon(){
+  const dark = document.getElementById("cola").dataset.theme === "dark";
+  document.getElementById("themeBtn").innerHTML = ic(dark ? "moon" : "sun");
+}
+document.getElementById("themeBtn").addEventListener("click",()=>{
+  const c = document.getElementById("cola");
+  c.dataset.theme = c.dataset.theme === "dark" ? "light" : "dark";
+  paintThemeIcon();
+});
+document.getElementById("gearBtn").innerHTML = ic("gear-six");
+render(); paintThemeIcon();
+</script>
+</body>
+</html>
