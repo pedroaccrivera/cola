@@ -11,7 +11,7 @@
 | 0. Spike | `0.13.0` | **done** | Dock mounts, toggles, reserves space, drives module copy/paste |
 | 1. Shell | `0.13.1` | **done** | Tab strip, 3 columns, lanes, run console, status bar, resize |
 | 2. Modules | `0.13.2` | **done** | clipboard + history + presets + selective injection + export |
-| 3. Page | `0.13.3` | backlog | props + modules crawl/provision + Dry run |
+| 3. Page | `0.13.3` | **done** | props + modules crawl/provision + Dry run |
 | 4. People | `0.13.4` | backlog | person + department + ZIP |
 | 5. Branding | `0.13.5` | backlog | panels + skipped-field review |
 | 6. Bulk Inactivate | `0.13.6` | backlog | scope + scan + inactivate |
@@ -118,3 +118,38 @@ injection and export/import - reusing the engine and the popup's storage keys.
   Slider autoplay -> slider, Foo -> other).
 
 **Deferred:** nothing within Modules.
+
+---
+
+## Phase 3 - `0.13.3` - Page tab (done)
+
+**Goal:** make the Page tab real - snapshot, selection, copy, contents crawl, paste
+(properties + modules gate), report, dry run, export/import - and wire the run console.
+
+**Delivered**
+- **Column B (Page tab):** snapshot card (route / project / properties / modules counts);
+  **Paste includes** (Properties / Modules checkboxes via `Q4Page.getSelection`/`setSelection`,
+  with All/None); **Copy page** and **Copy contents** (crawl); **Paste page** with the
+  modules confirmation gate (inactivate + provision counts) and **Proceed/Cancel**;
+  **Dry run** (extracts the destination and previews counts, writes nothing); the modules
+  list (name/region + active/inactive chip); the **paste report** (applied/skipped, per-field
+  **Locate / Dismiss / Restore**, Dismiss all, Show dismissed, Copy report, Clear);
+  **Export / Import JSON**.
+- **Run console controls (column C):** **Cancel** and **Resume** are now live for the page
+  engines (`crawl` -> `Q4Page.cancelCrawl` / `maybeResumePageCrawl`; `page-paste` ->
+  `cancelPasteState` / `maybeResumePagePaste`). Bulk engines ride along via the same switcher
+  (`Q4BulkInact.cancelScan`/`cancelInactState`/`resumeBulk`); other engines stay disabled
+  until their phase.
+- **Column A** primary Copy/Paste are now context-aware: on a page editor they call
+  `copyPage` / `pastePage` (module editor still copies modules; person/branding show a
+  "later phase" notice).
+- Storage reused: `q4_page_snapshot`, `q4_page_selection`, `q4_page_crawl`, `q4_page_paste`.
+
+**Verified**
+- `node --check`; headless render of the Page tab with zero console errors.
+- Interactive assertion: Paste page with Modules selected + contents -> gate appears;
+  Proceed -> `pageInject {props:true, modules:false}` then `startModulesPaste {props:true,
+  modules:true}` then the run starts; **Cancel** on the run -> `cancelCrawl` + "Run
+  cancelled" toast.
+
+**Deferred:** person (4), branding (5), bulk scan/inactivate UI (6), audit (9).

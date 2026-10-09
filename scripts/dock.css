@@ -286,6 +286,7 @@
 .cola-input::placeholder { color: var(--cola-muted); }
 .cola-input:focus { outline: none; border-color: var(--cola-accent); box-shadow: 0 0 0 2px var(--cola-glow); }
 .cola-io { display: flex; gap: 10px; align-items: center; }
+.cola-row--dim { opacity: .55; }
 
 /* run console */
 .cola-run { border: 1px solid var(--cola-border); border-radius: var(--cola-r-lg); background: var(--cola-panel); padding: 10px 11px; position: relative; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cola-primary) 32%, transparent); }
