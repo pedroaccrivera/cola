@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Cola",
-  "version": "0.12.5",
+  "version": "0.13.0",
   "description": "Clone, copy and paste full Q4 CMS module configurations across pages and projects with one click.",
   "permissions": [
     "storage",
@@ -42,11 +42,13 @@
         "scripts/page.js",
         "scripts/person.js",
         "scripts/content.js",
-        "scripts/bulk-inactivate.js"
+        "scripts/bulk-inactivate.js",
+        "scripts/dock.js"
       ],
       "css": [
         "scripts/floating-toolbar.css",
-        "scripts/bulk-inactivate.css"
+        "scripts/bulk-inactivate.css",
+        "scripts/dock.css"
       ],
       "run_at": "document_idle"
     }
