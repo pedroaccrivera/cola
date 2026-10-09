@@ -9,47 +9,66 @@ Legend for states: **D**efault, **H**over, **A**ctive/pressed, **F**ocus,
 
 ---
 
-## 1. App shell
+## 1. The DevDock shell
 
-### 1.1 Context bar
-- Contents: Cola wordmark (Hanken Grotesk 18/600), detected-context chip, bound-tab
-  affordance, theme toggle, settings.
-- Context chip variants: `Module editor`, `Page editor`, `Person editor`, `Person list`,
-  `List grid`, `Global Branding`, `Unknown page`. Chip = pill, Phosphor icon + label.
-- **D/H/A/F** standard. On hover the chip reveals the bound tab title (title attribute +
-  a small popover on long-press/click).
+The shell is a **full-width bottom dock**: a tab strip, a three-column work area, and a
+status bar, collapsible to a single bar and resizable by dragging the top grip. It is
+injected by the content script (the same mechanism as today's FAB).
 
-### 1.2 Command deck (signature component)
-The context-aware primary action row, sticky at the top of every workspace.
-- Split button: **Copy | Paste**. The primary half carries the context label
-  ("Copy module"), the second half is Paste.
-- Below the split button: a one-line lane summary (`Title · N props · region`) or an
-  empty hint.
-- **Dis** Paste when the matching lane is empty, with a tooltip "Copy a module first".
-- **L** during copy/paste: the pressed half shows a spinner and is `aria-busy`.
-- Keyboard: `C` copy, `V` paste when the deck is focused (documented on the Library page).
+### 1.1 Tab strip
+- `role="tablist"`. Left: brand mark + `DevDock` badge. Center: six tabs **Modules, Page,
+  People, Branding, Bulk Inactivate, Audit**. Right: detected-context chip, **Pop out**,
+  **Collapse**.
+- Active tab: lavender text + inset violet underline + a `--lane-*` tint.
+- Counts on tabs show pending work (People: persons queued, Branding: pending skipped,
+  Audit: unread actions). **Responsive**: `overflow-x: auto`; never wraps.
 
-### 1.3 Workspace rail
-- `role="tablist"`, vertical. Items: Home, Modules, Pages, People, Branding, Bulk.
-- Active item: violet text + a 2px violet rail on the leading edge + `--lane-*` tint.
-- **Responsive**: ≤360px -> horizontal segmented control; ≤300px -> single `<select>`.
-- Each item shows a count badge when relevant (Modules: history count; Branding: pending
-  skipped count).
+### 1.2 Context chip + window controls
+- Chip variants: `Module editor`, `Page editor`, `Person editor`, `Person list`, `List
+  grid`, `Global Branding`, `Session` (Audit). Pill, Phosphor icon + label.
+- **Pop out** opens the full workspace in a tab/window. **Collapse** reduces the dock to
+  the 40px bar. (No separate "minimize"; it overlaps collapse.)
 
-### 1.4 Run console
-- `role="progressbar"` + `aria-live="polite"`.
-- Header line: engine label + phase chip (`preparing/running/paused/finalizing/done/error`).
-- Progress: bar + `done/total` in mono. Indeterminate when total is unknown.
-- Step line: "Module 4 of 7: Hero carousel" (mono for the numbers).
-- Controls: **Cancel** (danger, always when running) and **Resume** (primary, when paused/
-  stalled). Both map to the existing cancel/resume messages.
-- Trace: a `<details>` disclosure with a bounded ring (last ~50 lines), mono.
-- **Reduced motion**: stepped bar, no smooth fill.
-- **E/Err**: on error, phase chip goes red, the report summary shows, and the console stays
-  until dismissed.
+### 1.3 Column A - Context (3fr)
+- Active-target card: what the dock thinks you are looking at (per tab: module, page,
+  person, grid scope, or audit session), with the fields that matter.
+- Four **clipboard lanes** (Module, Page, Person, Branding), each with state pill, one-line
+  summary, and the context-aware primary **Copy** action.
+- Split button **Copy | <context action>** pinned to the bottom of the column.
 
-### 1.5 Footer
-Version (mono), Library link, global Export / Import. Text-button style, violet.
+### 1.4 Column B - Workspace (5fr)
+- Content of the selected tab. The widest column.
+- Modules: category checkboxes for selective injection + Paste + media notice.
+- Page: clone-matrix checkboxes + Apply / Dry run + inactivate notice.
+- People: field checkboxes + Paste + ZIP + department row.
+- Branding: the 7 panel checkboxes + paste warning.
+- Bulk: scope toggle + filter + item list + notice.
+- Audit: timeline + export.
+
+### 1.5 Column C - Runs & queue (4fr)
+- **Run console** (signature component): `role="progressbar"` + `aria-live="polite"`.
+  - Header: engine label + phase chip (`preparing / running / paused / finalizing / done / error`).
+  - Progress: bar + `done/total` in mono; indeterminate when total is unknown.
+  - Step line: "module 4 of 7 - executive team cards" (mono for the numbers).
+  - Controls: **Cancel** (danger) and **Resume** (primary, when paused/stalled), mapping to
+    the existing cancel/resume messages; a **Trace** `<details>` with a bounded ring.
+  - Reduced motion: stepped bar, no smooth fill. On error the phase chip goes red and the
+    console stays until dismissed.
+- **Recent queue** for the current tab, with inline Load.
+- Export / Import links.
+
+### 1.6 Status bar
+- Version, current workspace, bound page, and fast-paste readiness. In the collapsed bar
+  this becomes: context chip + run progress + Cancel + expand.
+
+### 1.7 Collapse / resize / pop out
+- Collapse to a 40px bar (state remembered). Drag the top grip to resize (height
+  remembered per profile). Pop out to a full tab.
+- Collapsed, the bar **keeps the run + Cancel** so a long job is never hidden.
+
+### 1.8 Reserved space / occlusion
+- When expanded, add bottom padding to the CMS scroll container so Save buttons are not
+  covered. If the container cannot be found, fall back to overlay plus a **Pin** toggle.
 
 ---
 
@@ -169,3 +188,40 @@ honest job.
 - Keyboard shortcut reference.
 - Data: export all snapshots, import, clear history/presets/snapshots, reset theme.
 - Diagnostics: last run report, extension version, storage usage.
+
+---
+
+## 8. Audit components (new scope)
+
+Specified in full in `06-audit-and-safety.md`. Inventory:
+
+### 8.1 Session card (column A)
+- Session id, operator, run counters for the day. Reads only; no PII beyond what the CMS
+  already shows.
+
+### 8.2 Undo last operation
+- Primary button with a short armed countdown. **Meaning**: re-apply the previous restore
+  point to the live DOM, then the operator clicks Save. Label it "Restore previous values".
+
+### 8.3 Timeline row (column B)
+- Time (mono), action tag (`Paste / Branding / Bulk / Rollback`), target, summary, and a
+  per-row **Diff** button.
+- States: **D/H** standard; a failed action shows a red tag and an inline reason.
+
+### 8.4 Diff viewer (column C)
+- Unified value diff: `+` added, `-` removed, context lines muted. Mono. Long values
+  truncate with a copy affordance.
+
+### 8.5 Integrity checklist (column C)
+- Items with ok / warn / bad marks: contrast (computed), required-empty, orphan refs
+  (partial), and a client-side concurrency notice (never claim server lock detection).
+
+### 8.6 Restore-point chip
+- Compact chip shown before an apply ("Restore point captured") and in the run result.
+
+### 8.7 Export log
+- `.json` and `.csv` of the bounded audit ring.
+
+### 8.8 Dry run
+- A button next to each apply action that extracts and diffs without injecting, and reports
+  the planned operations. See `06` §4.4.

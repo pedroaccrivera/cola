@@ -49,57 +49,66 @@ Rules:
 
 ---
 
-## 3. Color
+## 3. Color - Obsidian Vibrant
 
-Keep the existing token names in `DESIGN.md`; the panel adds a small set of **semantic
-status tokens** so state color is used identically everywhere.
+The redesign adopts the **vibrant** palette the user chose from Stitch. The base stays
+Obsidian (charcoal, coal, slate coal) but the accents are boosted: a neon-lavender accent
+for selection and icons, a vivid violet primary for solid actions, and a saturated green
+for success. Light mode remains available; the dock defaults to dark.
 
-### 3.1 Accent lock
-
-- **Violet** (`--color-primary`) is the only brand accent. Used for: primary actions,
-  active workspace, focus ring, links.
-- **Green** (`--success`) = positive/paste/done. **Amber** (`--warning`) = skipped/needs
-  attention. **Red** (`--color-error`) = destructive/error. These are states, never decor.
-
-### 3.2 New semantic status tokens
-
-```css
-/* Status (aliases over existing success/warning/error) */
---status-info:        var(--color-primary);
---status-positive:    var(--success);
---status-attention:   var(--warning);
---status-danger:      var(--color-error);
-
-/* Lane / run surface tints (light) */
---lane-module:   color-mix(in srgb, var(--color-primary) 8%, transparent);
---lane-page:     color-mix(in srgb, var(--success) 10%, transparent);
---lane-person:   color-mix(in srgb, var(--warning) 12%, transparent);
---lane-branding: color-mix(in srgb, var(--color-primary) 8%, transparent);
-```
-
-### 3.3 Dark-mode tonal separation
-
-Deepen the darkest step and lift the card step so adjacent surfaces read:
+### 3.1 DevDock dark (default)
 
 ```css
 [data-theme="dark"] {
-  --color-surface-container-lowest: #0b0a0d; /* panel backdrop, unchanged */
-  --color-surface-container:        #1c1a21; /* was #211f26, lowered for separation */
-  --color-surface-container-high:   #2b2831; /* rows hover */
-  --color-surface-container-highest:#36333d; /* chips, separators */
-  --color-outline-variant:          #4a4650;
+  --bg:      #141317;  /* charcoal night */
+  --surface: #1c1b20;  /* coal - cards */
+  --panel:   #211f26;  /* elevated - inputs, lane background */
+  --high:    #2b2831;  /* hover */
+  --border:  #35343d;
+  --outline: #4a4650;
+  --text:    #e6e0e9;
+  --muted:   #938f99;
+
+  --accent:  #cfbcff;  /* neon lavender - selection, active tab, icons */
+  --primary: #6d4aff;  /* vivid violet - solid buttons (white text) */
+  --glow:    rgba(124,92,255,.30);
+
+  --success: #4ade80;  --on-success: #052e16;
+  --warning: #fbbf24;  --on-warning: #3a2a00;
+  --danger:  #f87171;  --on-danger:  #450a0a;
+  --info:    #67e8f9;  --on-info:    #083344;
 }
+```
+
+### 3.2 Light mode
+
+Light keeps the existing Obsidian tokens (violet `#4d3d75` primary, green `#2e7d32`
+success, amber `#f57f17` warning, red `#b3261e` error). The vibrant accents are
+dark-mode-first; in light mode use the darkened equivalents so contrast holds.
+
+### 3.3 Semantic status tokens
+
+```css
+--status-info:      var(--primary);
+--status-positive:  var(--success);
+--status-attention: var(--warning);
+--status-danger:    var(--danger);
+
+/* Lane fonts / tints */
+--lane-module:   color-mix(in srgb, var(--primary) 12%, transparent);
+--lane-page:     color-mix(in srgb, var(--success) 12%, transparent);
+--lane-person:   color-mix(in srgb, var(--warning) 12%, transparent);
+--lane-branding: color-mix(in srgb, var(--accent) 10%, transparent);
 ```
 
 ### 3.4 Contrast guardrails (WCAG AA)
 
-- Body text ≥ 4.5:1 on its surface; large text ≥ 3:1.
-- `--color-on-surface-variant` must be checked against both `container` and
-  `container-high` in light mode (the current `#49454f` is safe; do not lighten it).
-- **Button contrast**: no light-on-light. Primary = violet bg + white text. Success =
-  green bg + white text (light) / near-black text (dark, per `--on-success`).
-- **Computed vs declared**: `--success` ends up green-on-white text in several places;
-  audit each against its actual background, not against a token assumption.
+- Solid primary is **#6d4aff with white text** (about 5.2:1). Do not lighten it toward
+  `#7c5cff` for small labels; that drops to about 4.4:1.
+- `--accent` (#cfbcff) is for text and icons **on dark**, not for text on white.
+- Status text uses its `--on-*` partner (for example `--on-success` #052e16 on #4ade80),
+  never raw `--success` as a text color on its own tint.
+- Audit each token against the surface it actually sits on, not against an assumption.
 
 ---
 

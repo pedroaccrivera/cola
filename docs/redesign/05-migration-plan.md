@@ -9,7 +9,10 @@ hard-won logic that took v0.6 through v0.12 to stabilize is not touched.
 
 ## 1. Manifest and platform changes
 
-### 1.1 New manifest shape (additions only)
+The dock is a **content-script UI**, the same mechanism the FAB already uses. So the
+manifest changes are small: no `side_panel`, no new permissions.
+
+### 1.1 Manifest shape (additions only)
 
 ```jsonc
 {
@@ -17,52 +20,47 @@ hard-won logic that took v0.6 through v0.12 to stabilize is not touched.
   "name": "Cola",
   "version": "1.0.0",
 
-  // NEW
-  "background": { "service_worker": "scripts/background.js" },
-  "side_panel": { "default_path": "panel/panel.html" },
-  "permissions": ["storage", "activeTab", "scripting", "sidePanel"],
-
-  // action no longer opens a popup; the icon toggles the side panel
+  // toolbar icon toggles the dock (no popup)
   "action": {
     "default_title": "Cola",
     "default_icon": { "16": "icons/icon-16.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" }
   },
 
-  "content_scripts": [ /* UNCHANGED */
-    {
-      "matches": ["https://*.q4web.com/*", "https://*.q4inc.com/*", "http://*/*", "file:///*"],
-      "js": ["scripts/tab-binding.js", "scripts/branding.js", "scripts/page.js",
-             "scripts/person.js", "scripts/content.js", "scripts/bulk-inactivate.js"],
-      "css": ["scripts/floating-toolbar.css", "scripts/bulk-inactivate.css"],
-      "run_at": "document_idle"
-    }
-  ],
-  "web_accessible_resources": [ /* UNCHANGED */ ]
+  "content_scripts": [{
+    "matches": ["https://*.q4web.com/*", "https://*.q4inc.com/*", "http://*/*", "file:///*"],
+    "js": ["scripts/tab-binding.js", "scripts/branding.js", "scripts/page.js",
+           "scripts/person.js", "scripts/content.js", "scripts/bulk-inactivate.js",
+           "scripts/dock.js"],            // NEW controller
+    "css": ["scripts/floating-toolbar.css", "scripts/bulk-inactivate.css",
+            "scripts/dock.css"],           // NEW styles
+    "run_at": "document_idle"
+  }],
+
+  "web_accessible_resources": [{
+    "resources": ["scripts/content-main.js", "popout/popout.html"],
+    "matches": ["https://*.q4web.com/*", "https://*.q4inc.com/*", "http://*/*", "file:///*"]
+  }]
 }
 ```
 
-### 1.2 Service worker (`scripts/background.js`)
+Notes:
+- The dock replaces `floating-toolbar.css`'s FAB styles over time; the file stays until the
+  FAB is retired (Phase 7).
+- The **pop-out / Library** is a normal extension page at `popout/popout.html`, opened with
+  `chrome.tabs.create({ url: chrome.runtime.getURL("popout/popout.html") })`.
 
-Currently there is none. It is needed for exactly two jobs:
+### 1.2 Service worker (optional)
+
+A service worker is **not required** for the dock. Add a tiny one only if we want the
+toolbar icon to toggle the dock without a popup, or to open the popout:
 
 ```js
-// 1. Toolbar icon opens the side panel
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
-});
-
-// 2. Dock can ask to open the panel (Chrome 116+, needs a gesture)
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg?.type === "OPEN_PANEL" && sender.tab?.windowId != null) {
-    chrome.sidePanel.open({ windowId: sender.tab.windowId })
-      .then(() => sendResponse({ ok: true }))
-      .catch((e) => sendResponse({ ok: false, error: String(e) }));
-    return true; // async
-  }
+chrome.action.onClicked.addListener((tab) => {
+  if (tab?.id != null) chrome.tabs.sendMessage(tab.id, { type: "TOGGLE_DOCK" }).catch(() => {});
 });
 ```
 
-Keep it minimal. No engine logic moves into the service worker.
+No engine logic moves into the service worker.
 
 ---
 
@@ -72,13 +70,11 @@ Keep it minimal. No engine logic moves into the service worker.
 
 | Path | Purpose |
 |------|---------|
-| `scripts/background.js` | Side-panel behavior + `OPEN_PANEL` handler |
-| `panel/panel.html` | Side-panel shell markup |
-| `panel/panel.css` | Shell + component styles (built from Tailwind or hand-written on tokens) |
-| `panel/panel.js` | Shell controller: routing, context detection render, run console, storage subscriptions |
-| `panel/workspaces/*.js` | One module per workspace (modules, pages, people, branding, bulk) |
-| `panel/lib/*.js` | Shared helpers (dom, format, messaging, icons) |
-| `library/library.html` | (Phase 8, optional) full-tab Library |
+| `scripts/dock.js` | Dock controller: render, tab switch, context detection, run console, storage subscriptions, reserved-space/occlusion handling |
+| `scripts/dock.css` | Dock styles on the Obsidian Vibrant tokens |
+| `scripts/dock/` | One module per tab (modules, page, people, branding, bulk, audit) + `lib/` helpers (dom, format, messaging, icons) |
+| `scripts/background.js` | (optional) toolbar toggle |
+| `popout/popout.html` | Pop-out full workspace + Library (settings, presets/snapshots, data reset) |
 
 ### 2.2 Reused unchanged
 
@@ -132,20 +128,21 @@ storage does not already expose, add a read-only message, never mutate engine st
 
 ## 4. Phased rollout
 
-Each phase ships behind a feature flag (`q4_shell = "panel" | "popup"`) so the team can
-flip back if the side panel misbehaves on a Chrome build.
+Each phase ships behind a feature flag (`q4_shell = "dock" | "popup"`) so the team can
+flip back if the dock misbehaves on a CMS build.
 
 | Phase | Scope | Exit criteria |
 |-------|-------|---------------|
-| **0. Spike** | `side_panel` + SW + a panel that calls the existing module-copy handler | Panel opens from the icon; module copy works end to end |
-| **1. Shell** | Context bar, command deck, rail, footer, Home cockpit (read-only) | All storage lanes render; context chip reflects the CMS page |
-| **2. Modules** | Clipboard detail, history, presets, module export/import | Full parity with the old Recent + Presets tabs |
-| **3. Pages** | Properties, modules list, crawl, paste gate, report, export/import | Parity; crawl observable in the run console |
+| **0. Spike** | Content-script dock toggles, reserves bottom space, calls the existing module-copy handler | Dock appears/collapses; module copy works end to end |
+| **1. Shell** | Tab strip, three columns, status bar, collapse + resize (columns A and C) | All storage lanes render; context chip reflects the CMS page |
+| **2. Modules** | Clipboard detail, history, presets, selective injection, export/import | Full parity with the old Recent + Presets tabs |
+| **3. Page** | Properties, modules list, crawl, paste gate, report, Dry run, export/import | Parity; crawl observable in the run console |
 | **4. People** | Person, department copy/paste, ZIP, copied-persons list | Parity |
 | **5. Branding** | Panels, copy/paste, Review sub-view | Parity including dismiss/restore/locate |
-| **6. Bulk** | Scope, scan, inactivate, report; simplify tab binding | Parity; run console drives it |
-| **7. Dock** | Slim the FAB to launcher + status; remove duplicate flows | Dock + panel feel like one product |
-| **8. Polish** | Tailwind retirement, Library page, full a11y/dark QA | Pre-flight checklist passes |
+| **6. Bulk Inactivate** | Scope, scan, inactivate, report; simplify tab binding | Parity; run console drives it |
+| **7. Retire the FAB** | The dock replaces the FAB; remove duplicate flows | Dock feels like the only surface |
+| **8. Pop-out + Library + polish** | Pop-out/Library page, Tailwind retirement, a11y/dark QA | Pre-flight checklist passes |
+| **9. Audit** | Restore points, timeline, diff, integrity, export (doc `06`) | Safety scope ships with the honest rollback semantics |
 
 Parallelizable: phases 2-6 are independent because each is a view over existing handlers.
 
@@ -179,6 +176,9 @@ Every current capability must be reachable. Tick before removing the popup.
 - [ ] Tab binding - repin to current tab
 - [ ] Theme toggle (light/dark/system)
 - [ ] Toasts, blocking overlay, in-page field marks and tooltips
+- [ ] (new) Selective injection by category (Modules / People)
+- [ ] (new) Dry run for paste and clone
+- [ ] (new) Audit: timeline, diff, restore points, integrity, export (doc `06`)
 
 ---
 
@@ -186,15 +186,17 @@ Every current capability must be reachable. Tick before removing the popup.
 
 | # | Risk | Likelihood | Impact | Mitigation |
 |---|------|:----------:|:------:|------------|
-| 1 | `sidePanel.open()` gesture unreliable from a content script | Med | Med | Toolbar icon is the guaranteed path; dock button is progressive enhancement with a fallback toast "Open Cola from the toolbar" |
-| 2 | Users on Chrome < 114 | Low | High | Feature-detect; ship the two-column popup fallback with the same IA |
-| 3 | Panel re-render storms on tab switch | Med | Med | Bind once per `onActivated`; debounce; render from storage, not from polling |
+| 1 | Dock covers the CMS Save buttons (occlusion) | High | Med | Reserve space via bottom padding on the CMS scroll container; fall back to overlay + a Pin toggle; keep collapse one click away |
+| 2 | Vertical space loss on laptops | High | Med | Default ~300px, collapse to a 40px bar, drag-resize, remember height per profile |
+| 3 | Dock re-injection across postbacks/navigation | Med | Med | The content script already re-injects (FAB precedent); a boot guard restores collapsed state and re-subscribes to runs |
 | 4 | Tailwind v3 (popup) vs a Panel built on raw tokens diverges | Med | Low | One token source (`DESIGN.md` -> CSS variables). Prefer hand-written token CSS for the panel; retire `tailwind.config.js` |
 | 5 | Long-run state regressions during port | Med | High | Do not touch engines; the panel only reads the same keys and sends the same messages. Keep the popup as a fallback behind the flag until Phase 8 |
 | 6 | Cross-tab confusion returns in a new shape | Low | Med | Keep `ownerTabId`; the console offers "Focus tab" instead of a claim flow |
 | 7 | Storage growth (snapshots + history + reports) | Low | Med | Already bounded; Library surfaces usage and a reset |
 | 8 | Dark-mode contrast regressions from the larger canvas | Med | Low | Audit every surface token against both backgrounds in the QA matrix |
-| 9 | Porting 2,300-line `popup.js` by hand introduces missed handlers | High | High | Port workspace by workspace, against the parity checklist, with the flag on |
+| 9 | Porting 2,300-line `popup.js` by hand introduces missed handlers | High | High | Port tab by tab, against the parity checklist, with the flag on |
+| 10 | Audit "rollback" cannot undo a CMS Save | High | Med | Scope it to "restore previous values, then Save"; never claim a server undo (doc `06` §3.4) |
+| 11 | Audit log / restore-point storage growth | Low | Med | Bound both rings; expose usage + reset in the Library |
 
 ---
 
@@ -202,28 +204,31 @@ Every current capability must be reachable. Tick before removing the popup.
 
 | Axis | Cases |
 |------|-------|
-| Chrome | 114 (no `open()`), 116+ (with `open()`), latest stable |
-| Shell | panel, popup fallback, dock only |
+| Chrome | latest stable + one prior major |
+| Shell | dock expanded, dock collapsed, pop-out page |
 | Theme | light, dark, system; both `prefers-color-scheme` values |
-| Width | 300px, 360px, 420px, 600px; 200% zoom at 320px |
+| Width | 320px (columns stack), 700px, 1100px, 1440px; 200% zoom at 320px |
+| Dock | collapse/expand, drag-resize, height persists, reserve-space vs overlay fallback |
 | Engine | module copy/paste; page crawl; page provision (2-step); bulk scan + inactivate both scopes; department copy + paste; branding paste with skipped fields |
-| Runs | start, cancel, resume, run survives a CMS postback, run across a tab switch |
-| A11y | keyboard-only through every workspace; screen reader on the run console and status pills; reduced motion |
+| Runs | start, cancel, resume, run survives a CMS postback, run across a tab switch, Cancel from the collapsed bar |
+| A11y | keyboard-only through every tab; screen reader on the run console and status pills; reduced motion |
 | Data | export/import all four snapshots; corrupt JSON; empty states for every list |
+| Audit | restore point captured before apply; diff accuracy; rollback restores previous values; integrity flags; log export |
 | Regression | the historical bugs: paste loops/stalls, wrong-page abort, pager bounce, `chkActive` same-boot trust |
 
 ---
 
 ## 8. Suggested PR breakdown
 
-1. `feat(panel): side panel shell + service worker` (Phase 0-1)
-2. `feat(panel): Modules workspace` (Phase 2)
-3. `feat(panel): Pages workspace` (Phase 3)
-4. `feat(panel): People workspace` (Phase 4)
-5. `feat(panel): Branding workspace + Review` (Phase 5)
-6. `feat(panel): Bulk inactivate workspace` (Phase 6)
-7. `refactor(dock): slim FAB to launcher + status` (Phase 7)
-8. `chore(panel): retire popup, add Library, polish` (Phase 8)
+1. `feat(dock): shell + reserved space + collapse/resize` (Phase 0-1)
+2. `feat(dock): Modules tab` (Phase 2)
+3. `feat(dock): Page tab` (Phase 3)
+4. `feat(dock): People tab` (Phase 4)
+5. `feat(dock): Branding tab + Review` (Phase 5)
+6. `feat(dock): Bulk Inactivate tab` (Phase 6)
+7. `refactor(fab): retire the FAB, dock is the only surface` (Phase 7)
+8. `chore(dock): pop-out + Library + polish` (Phase 8)
+9. `feat(audit): restore points, timeline, diff, integrity` (Phase 9)
 
-Each PR keeps the feature flag, adds parity tests for its workspace, and leaves the
-engines untouched.
+Each PR keeps the feature flag, adds parity tests for its tab, and leaves the engines
+untouched.

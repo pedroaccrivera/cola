@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Cola DevDock - Vibrant Design Board</title>
+<style>
+  :root{
+    --sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --display:"Hanken Grotesk","Inter",-apple-system,"Segoe UI",sans-serif;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --r:6px;--r-lg:10px;--pill:999px;--ease:cubic-bezier(.16,1,.3,1);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:var(--sans);background:transparent;font-size:13px;color:#1d1b20}
+  .board{display:flex;flex-direction:column;gap:18px;padding:4px 0}
+  .cap{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.55;margin:0 0 -6px 2px}
+
+  /* ---------- OBSIDIAN VIBRANT (DevDock default, dark) ---------- */
+  .dock{
+    --bg:#141317; --surface:#1c1b20; --panel:#211f26; --high:#2b2831;
+    --border:#35343d; --outline:#4a4650;
+    --text:#e6e0e9; --muted:#938f99;
+    --accent:#cfbcff; --accent-dim:#9a86e0;
+    --primary:#6d4aff; --on-primary:#ffffff; --glow:rgba(124,92,255,.30);
+    --success:#4ade80; --on-success:#052e16; --success-bg:rgba(74,222,128,.12);
+    --warning:#fbbf24; --on-warning:#3a2a00; --warning-bg:rgba(251,191,36,.12);
+    --danger:#f87171; --on-danger:#450a0a; --danger-bg:rgba(248,113,113,.12);
+    --info:#67e8f9; --on-info:#083344; --info-bg:rgba(103,232,249,.12);
+    background:var(--bg); color:var(--text); display:flex; flex-direction:column;
+  }
+  .dock button{font:inherit;color:inherit;background:none;border:none;text-align:left;cursor:pointer}
+  .dock :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+  .ic{display:inline-flex;flex:none}.ic svg{width:15px;height:15px;fill:currentColor}
+  .ic.sm svg{width:13px;height:13px}.ic.lg svg{width:18px;height:18px}
+
+  .grip{height:6px;display:flex;align-items:center;justify-content:center;background:var(--bg);cursor:ns-resize}
+  .grip i{width:44px;height:3px;border-radius:var(--pill);background:var(--border)}
+  .tabs{height:42px;display:flex;align-items:center;gap:3px;padding:0 10px;border-bottom:1px solid var(--border);background:#17161c;flex:none;overflow-x:auto;overflow-y:hidden}
+  .brand{display:flex;align-items:center;gap:6px;font-family:var(--display);font-weight:600;font-size:14px;color:var(--text);margin-right:2px;white-space:nowrap}
+  .brand .lg{color:var(--accent)}
+  .badge-dock{font-size:8.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 6px;border-radius:var(--pill);background:rgba(207,188,255,.12);color:var(--accent);border:1px solid rgba(207,188,255,.28);white-space:nowrap}
+  .tab{display:inline-flex;align-items:center;gap:6px;height:29px;padding:0 9px;border-radius:var(--r);font-size:11.5px;font-weight:500;color:var(--muted);white-space:nowrap;flex:none;transition:background var(--ease),color var(--ease)}
+  .tab:hover{background:var(--panel);color:var(--text)}
+  .tab[aria-selected="true"]{background:rgba(109,74,255,.20);color:var(--accent);font-weight:600;box-shadow:inset 0 -2px 0 var(--primary)}
+  .tab .n{font-family:var(--mono);font-size:10px;font-weight:700;padding:1px 6px;border-radius:var(--pill);background:var(--panel);color:var(--muted)}
+  .tab[aria-selected="true"] .n{background:rgba(207,188,255,.16);color:var(--accent)}
+  .tspacer{flex:1;min-width:8px}
+  .ctxchip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;border-radius:var(--pill);background:var(--panel);color:var(--text);font-size:10.5px;font-weight:600;white-space:nowrap;flex:none;border:1px solid var(--border)}
+  .ctxchip .dot{width:6px;height:6px;border-radius:50%;background:var(--success);box-shadow:0 0 0 3px var(--success-bg)}
+  .iconbtn{width:26px;height:26px;border-radius:var(--r);display:inline-flex;align-items:center;justify-content:center;color:var(--muted);flex:none}
+  .iconbtn:hover{background:var(--panel);color:var(--text)}
+
+  .cols{flex:1;display:grid;grid-template-columns:minmax(0,3fr) minmax(0,5fr) minmax(0,4fr);min-height:0}
+  .col{padding:12px 14px;display:flex;flex-direction:column;gap:9px;min-width:0;overflow:hidden}
+  .col + .col{border-left:1px solid var(--border)}
+  .colhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:7px;border-bottom:1px solid var(--border)}
+  .colhead .lbl{display:inline-flex;align-items:center;gap:6px;font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-family:var(--mono)}
+  .hint{font-size:10.5px;color:var(--muted)}
+  .grow{flex:1}
+
+  .card{border:1px solid var(--border);border-radius:var(--r-lg);background:var(--panel);padding:10px 11px}
+  .kv{display:flex;justify-content:space-between;gap:10px;font-size:11px}
+  .kv + .kv{margin-top:5px}
+  .kv .k{color:var(--muted)}
+  .kv .v{font-family:var(--mono);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right;max-width:62%}
+  .v.good{color:var(--success)}.v.warn{color:var(--warning)}.v.acc{color:var(--accent)}
+
+  .lane{display:flex;align-items:center;gap:9px;padding:8px 9px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--panel);position:relative;overflow:hidden}
+  .lane::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px}
+  .lane.module::before{background:var(--primary)}
+  .lane.page::before{background:var(--success)}
+  .lane.person::before{background:var(--warning)}
+  .lane.branding::before{background:var(--accent)}
+  .lane .lic{width:26px;height:26px;border-radius:var(--r);display:flex;align-items:center;justify-content:center;background:var(--high);flex:none;color:var(--accent)}
+  .lane .lmeta{min-width:0;flex:1}
+  .lane .lname{font-weight:600;font-size:11.5px;display:flex;align-items:center;gap:6px;color:var(--text)}
+  .lane .lsub{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pill{font-size:9px;font-weight:700;padding:2px 7px;border-radius:var(--pill);text-transform:uppercase;letter-spacing:.05em}
+  .pill.ready{background:var(--success-bg);color:var(--success);border:1px solid rgba(74,222,128,.35)}
+  .pill.empty{background:var(--panel);color:var(--muted);border:1px solid var(--border)}
+  .pill.attn{background:var(--warning-bg);color:var(--warning);border:1px solid rgba(251,191,36,.35)}
+  .pill.info{background:var(--info-bg);color:var(--info);border:1px solid rgba(103,232,249,.35)}
+
+  .split{display:flex;border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
+  .half{flex:1;height:32px;display:flex;align-items:center;justify-content:center;gap:7px;font-weight:600;font-size:12px}
+  .half.copy{background:var(--panel);color:var(--text)}
+  .half.paste{background:var(--primary);color:var(--on-primary);border-left:1px solid var(--border);box-shadow:0 0 14px var(--glow)}
+  .btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:var(--r);font-size:11.5px;font-weight:600;background:var(--panel);color:var(--text);border:1px solid var(--border)}
+  .btn:hover{background:var(--high)}
+  .btn.primary{background:var(--primary);color:var(--on-primary);border-color:transparent;box-shadow:0 0 14px var(--glow)}
+  .btn.danger{background:var(--danger-bg);color:var(--danger);border-color:rgba(248,113,113,.35)}
+  .btn.savesecondary{background:transparent;color:var(--muted)}
+  .btn.sm{height:25px;font-size:11px;padding:0 9px}
+  .btn.ghost{background:transparent;border-color:transparent;color:var(--accent)}
+  .btn.ghost:hover{background:rgba(207,188,255,.10)}
+
+  .checks{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .check{display:flex;align-items:flex-start;gap:8px;padding:8px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface)}
+  .check.on{border-color:rgba(109,74,255,.55);background:rgba(109,74,255,.08)}
+  .check .box{width:16px;height:16px;border:1.5px solid var(--outline);border-radius:4px;display:flex;align-items:center;justify-content:center;flex:none;color:transparent}
+  .check.on .box{background:var(--primary);border-color:var(--primary);color:#fff}
+  .check .ct{display:block;font-size:11.5px;font-weight:600;line-height:1.2;color:var(--text)}
+  .check .cs{display:block;font-size:10px;color:var(--muted);font-family:var(--mono);margin-top:2px}
+
+  .run{border:1px solid var(--border);border-radius:var(--r-lg);background:var(--panel);padding:10px 11px;position:relative;overflow:hidden}
+  .run::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(109,74,255,.35);pointer-events:none}
+  .run .top{display:flex;align-items:center;gap:8px}
+  .run .title{font-weight:600;font-size:11.5px;color:var(--text)}
+  .phase{margin-left:auto;font-size:9px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:2px 7px;border-radius:var(--pill);background:rgba(109,74,255,.22);color:var(--accent);border:1px solid rgba(109,74,255,.4)}
+  .bar{height:6px;border-radius:var(--pill);background:var(--high);margin:8px 0 6px;overflow:hidden}
+  .bar>i{display:block;height:100%;border-radius:var(--pill);background:linear-gradient(90deg,var(--primary),var(--accent))}
+  .step{font-size:10.5px;color:var(--muted);font-family:var(--mono)}
+  .ctrls{display:flex;gap:6px;margin-top:8px}
+
+  .row{display:flex;align-items:center;gap:9px;padding:7px 2px;border-top:1px solid var(--border)}
+  .row:first-of-type{border-top:none}
+  .row .rt{font-weight:600;font-size:11.5px;color:var(--text)}
+  .row .rs{font-size:10.5px;color:var(--muted);font-family:var(--mono)}
+  .row .acts{display:flex;gap:4px;flex:none}
+
+  .banner{display:flex;gap:8px;padding:8px 10px;border-radius:var(--r);font-size:11px;align-items:flex-start;border:1px solid}
+  .banner.warn{background:var(--warning-bg);color:var(--warning);border-color:rgba(251,191,36,.35)}
+  .banner.danger{background:var(--danger-bg);color:var(--danger);border-color:rgba(248,113,113,.35)}
+  .banner.info{background:var(--info-bg);color:var(--info);border-color:rgba(103,232,249,.35)}
+  .banner.ok{background:var(--success-bg);color:var(--success);border-color:rgba(74,222,128,.35)}
+
+  .timeline{display:flex;flex-direction:column}
+  .tlrow{display:flex;gap:9px;padding:8px 2px;border-top:1px solid var(--border)}
+  .tlrow:first-child{border-top:none}
+  .tlrow .tm{font-family:var(--mono);font-size:10.5px;color:var(--muted);flex:none;width:58px;padding-top:2px}
+  .tlrow .tb{flex:1;min-width:0}
+  .tlrow .tt{font-size:11.5px;font-weight:600;color:var(--text)}
+  .tlrow .ts{font-size:10.5px;color:var(--muted);font-family:var(--mono)}
+  .tag{display:inline-block;font-size:9px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:1px 6px;border-radius:4px;margin-right:6px}
+  .tag.paste{background:rgba(109,74,255,.2);color:var(--accent)}
+  .tag.brand{background:var(--info-bg);color:var(--info)}
+  .tag.bulk{background:var(--warning-bg);color:var(--warning)}
+  .tag.undo{background:var(--danger-bg);color:var(--danger)}
+
+  .diff{font-family:var(--mono);font-size:10.5px;border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
+  .diffline{display:flex;gap:8px;padding:4px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .diffline .sign{flex:none;width:10px}
+  .diffline.add{background:var(--success-bg);color:var(--success)}
+  .diffline.del{background:var(--danger-bg);color:var(--danger)}
+  .diffline.ctx{color:var(--muted)}
+
+  .checklist{display:flex;flex-direction:column;gap:6px}
+  .ci{display:flex;align-items:center;gap:8px;font-size:11px}
+  .ci .mark{width:16px;height:16px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none}
+  .ci.ok .mark{background:var(--success-bg);color:var(--success)}
+  .ci.bad .mark{background:var(--danger-bg);color:var(--danger)}
+  .ci.warn .mark{background:var(--warning-bg);color:var(--warning)}
+
+  .statusbar{height:28px;display:flex;align-items:center;gap:10px;padding:0 12px;border-top:1px solid var(--border);background:#111015;font-size:10.5px;color:var(--muted);flex:none;font-family:var(--mono)}
+  .statusbar .white{color:var(--text);font-weight:600}
+  .statusbar .acc{color:var(--accent)}
+  .statusbar .ok{color:var(--success)}
+  .statusbar .sep{opacity:.5}
+  .statusbar a{color:var(--accent);font-weight:600;text-decoration:none}
+
+  .dockbar{height:42px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#17161c;border-top:2px solid var(--primary)}
+  .dockbar .brandx{display:flex;align-items:center;gap:7px;font-family:var(--display);font-weight:600;font-size:14px}
+  .dockbar .progress{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);font-family:var(--mono)}
+  .dockbar .pbar{width:120px;height:5px;border-radius:var(--pill);background:var(--high);overflow:hidden}
+  .dockbar .pbar>i{display:block;height:100%;background:linear-gradient(90deg,var(--primary),var(--accent))}
+
+  /* browser frame */
+  .frame{border:1px solid #cfcad6;border-radius:12px;overflow:hidden;background:#e9e6ee}
+  .chrome-top{display:flex;align-items:center;gap:8px;padding:8px 10px 0}
+  .lights{display:flex;gap:6px}.lights i{width:11px;height:11px;border-radius:50%;background:#cfcad6;display:block}
+  .tabx{display:flex;align-items:center;gap:7px;padding:6px 12px;border-radius:8px 8px 0 0;background:#fff;color:#33313a;font-size:11.5px;font-weight:600;max-width:230px}
+  .tabx .fav{width:13px;height:13px;border-radius:3px;background:linear-gradient(135deg,#6d4aff,#cfbcff)}
+  .tabx small{color:#8b8794;font-weight:400}
+  .toolbar{display:flex;align-items:center;gap:8px;padding:6px 10px}
+  .urlbar{flex:1;height:22px;border-radius:var(--pill);background:#fff;color:#6b6675;display:flex;align-items:center;padding:0 12px;font-size:11px;font-family:var(--mono)}
+  .screen{position:relative;background:#f6f6f8;border-top:1px solid rgba(0,0,0,.06)}
+  .cms{padding:16px 20px}
+  .cms .crumbs{font-size:11px;color:#8b8794;margin-bottom:10px}
+  .cms h3{font-size:15px;margin:0 0 12px;font-weight:600;color:#26232e}
+  .cms .frow{display:grid;grid-template-columns:120px 1fr;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid #e7e4eb;font-size:11.5px}
+  .cms .fl{font-size:11px;color:#8b8794}
+  .cms .fld{height:26px;border-radius:var(--r);border:1px solid #dcd8e2;background:#fff;display:flex;align-items:center;padding:0 9px;color:#55515e}
+  .cms .rowsw{display:flex;gap:8px;margin-top:12px}
+  .cms .sav{height:28px;padding:0 15px;border-radius:var(--r);background:#0f5ca3;color:#fff;font-size:11.5px;font-weight:600;display:inline-flex;align-items:center}
+  .cms .swatches{display:flex;gap:6px;margin-top:10px}
+  .cms .sw{width:22px;height:22px;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+
+  .legend{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px}
+  .leg{display:flex;gap:10px;align-items:flex-start}
+  .leg .n{width:20px;height:20px;flex:none;border-radius:50%;background:#ece6f0;color:#1d1b20;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;font-family:var(--mono)}
+  .leg .t{font-size:12px}.leg .t b{font-weight:600}.leg .t span{display:block;color:#49454f;font-size:11px}
+  .swatchrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+  .swatch{display:flex;align-items:center;gap:6px;font-size:10.5px;font-family:var(--mono);color:#49454f}
+  .swatch i{width:16px;height:16px;border-radius:4px;display:block;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+  @media (max-width:700px){ .cols{grid-template-columns:1fr} .col + .col{border-left:none;border-top:1px solid var(--border)} .legend{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+<div class="board" id="board"></div>
+<script>
+const P={
+"palette":"M200.77,53.89A103.27,103.27,0,0,0,128,24h-1.07A104,104,0,0,0,24,128c0,43,26.58,79.06,69.36,94.17A32,32,0,0,0,136,192a16,16,0,0,1,16-16h46.21a31.81,31.81,0,0,0,31.2-24.88,104.43,104.43,0,0,0,2.59-24A103.28,103.28,0,0,0,200.77,53.89Zm13,93.71A15.89,15.89,0,0,1,198.21,160H152a32,32,0,0,0-32,32,16,16,0,0,1-21.31,15.07C62.49,194.3,40,164,40,128a88,88,0,0,1,87.09-88h.9a88.35,88.35,0,0,1,88,87.25A88.86,88.86,0,0,1,213.81,147.6ZM140,76a12,12,0,1,1-12-12A12,12,0,0,1,140,76ZM96,100A12,12,0,1,1,84,88,12,12,0,0,1,96,100Zm0,56a12,12,0,1,1-12-12A12,12,0,0,1,96,156Zm88-56a12,12,0,1,1-12-12A12,12,0,0,1,184,100Z",
+"copy":"M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z",
+"clipboard":"M200,32H163.74a47.92,47.92,0,0,0-71.48,0H56A16,16,0,0,0,40,48V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm-72,0a32,32,0,0,1,32,32H96A32,32,0,0,1,128,32Zm72,184H56V48H82.75A47.93,47.93,0,0,0,80,64v8a8,8,0,0,0,8,8h80a8,8,0,0,0,8-8V64a47.93,47.93,0,0,0-2.75-16H200Z",
+"warning":"M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM222.93,203.8a8.5,8.5,0,0,1-7.48,4.2H40.55a8.5,8.5,0,0,1-7.48-4.2,7.59,7.59,0,0,1,0-7.72L120.52,44.21a8.75,8.75,0,0,1,15,0l87.45,151.87A7.59,7.59,0,0,1,222.93,203.8ZM120,144V104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,180Z",
+"x":"M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z",
+"gear-six":"M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Z",
+"caret-down":"M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z",
+"caret-up":"M213.66,154.34l-80-80a8,8,0,0,1,11.32-11.32l80,80Z",
+"caret-right":"M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66A8,8,0,0,1,101.66,42.34l80,80A8,8,0,0,1,181.66,133.66Z",
+"arrow-square-out":"M224,104a8,8,0,0,1-16,0V59.32l-66.33,66.34a8,8,0,0,1-11.32-11.32L196.68,48H152a8,8,0,0,1,0-16h64a8,8,0,0,1,8,8Zm-40,24a8,8,0,0,0-8,8v72H48V80h72a8,8,0,0,0,0-16H48A16,16,0,0,0,32,80V208a16,16,0,0,0,16,16H176a16,16,0,0,0,16-16V136A8,8,0,0,0,184,128Z",
+"arrow-clockwise":"M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,85.8V56a8,8,0,1,1,16,0Z",
+"arrow-counter-clockwise":"M224,128a96,96,0,0,1-94.71,96H128A95.38,95.38,0,0,1,62.1,197.8a8,8,0,0,1,11-11.63A80,80,0,1,0,71.43,71.39a3.07,3.07,0,0,1-.26.25L44.59,96H72a8,8,0,0,1,0,16H24a8,8,0,0,1-8-8V56a8,8,0,0,1,16,0V85.8L60.25,60A96,96,0,0,1,224,128Z",
+"check":"M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z",
+"check-circle":"M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z",
+"x-circle":"M165.66,101.66,139.31,128l26.35,26.34a8,8,0,0,1-11.32,11.32L128,139.31l-26.34,26.35a8,8,0,0,1-11.32-11.32L116.69,128,90.34,101.66a8,8,0,0,1,11.32-11.32L128,116.69l26.34-26.35a8,8,0,0,1,11.32,11.32ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z",
+"pause":"M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z",
+"squares-four":"M104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-96,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Zm0,64H152V152h48v48Z",
+"file-text":"M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Zm-32-80a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,136Zm0,32a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,168Z",
+"users-three":"M244.8,150.4a8,8,0,0,1-11.2-1.6A51.6,51.6,0,0,0,192,128a8,8,0,0,1-7.37-4.89,8,8,0,0,1,0-6.22A8,8,0,0,1,192,112a24,24,0,1,0-23.24-30,8,8,0,1,1-15.5-4A40,40,0,1,1,219,117.51a67.94,67.94,0,0,1,27.43,21.68A8,8,0,0,1,244.8,150.4ZM190.92,212a8,8,0,1,1-13.84,8,57,57,0,0,0-98.16,0,8,8,0,1,1-13.84-8,72.06,72.06,0,0,1,33.74-29.92,48,48,0,1,1,58.36,0A72.06,72.06,0,0,1,190.92,212ZM128,176a32,32,0,1,0-32-32A32,32,0,0,0,128,176ZM72,120a8,8,0,0,0-8-8A24,24,0,1,1,87.24,82a8,8,0,1,0,15.5-4A40,40,0,1,0,37,117.51,67.94,67.94,0,0,0,9.6,139.19a8,8,0,1,0,12.8,9.61A51.6,51.6,0,0,1,64,128,8,8,0,0,0,72,120Z",
+"list-checks":"M224,128a8,8,0,0,1-8,8H128a8,8,0,0,1,0-16h88A8,8,0,0,1,224,128ZM128,72h88a8,8,0,0,0,0-16H128a8,8,0,0,0,0,16Zm88,112H128a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16ZM82.34,42.34,56,68.69,45.66,58.34A8,8,0,0,0,34.34,69.66l16,16a8,8,0,0,0,11.32,0l32-32A8,8,0,0,0,82.34,42.34Zm0,64L56,132.69,45.66,122.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Zm0,64L56,196.69,45.66,186.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z",
+"shield-check":"M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0ZM82.34,141.66a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32l-56,56a8,8,0,0,1-11.32,0Z",
+"shield-warning":"M120,136V96a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm8,48a12,12,0,1,0-12-12A12,12,0,0,0,128,184ZM224,56v56c0,52.72-25.52,84.67-46.93,102.19-23.06,18.86-46,25.27-47,25.53a8,8,0,0,1-4.2,0c-1-.26-23.91-6.67-47-25.53C57.52,196.67,32,164.72,32,112V56A16,16,0,0,1,48,40H208A16,16,0,0,1,224,56Zm-16,0L48,56l0,56c0,37.3,13.82,67.51,41.07,89.81A128.25,128.25,0,0,0,128,223.62a129.3,129.3,0,0,0,39.41-22.2C194.34,179.16,208,149.07,208,112Z",
+"clock":"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H128a8,8,0,0,1-8-8V72a8,8,0,0,1,16,0v48h48A8,8,0,0,1,192,128Z",
+"git-diff":"M112,152a8,8,0,0,0-8,8v28.69L66.34,151A8,8,0,0,1,64,145.37V95a32,32,0,1,0-16,0v50.38a23.85,23.85,0,0,0,7,17L92.69,200H64a8,8,0,0,0,0,16h48a8,8,0,0,0,8-8V160A8,8,0,0,0,112,152ZM40,64A16,16,0,1,1,56,80,16,16,0,0,1,40,64Zm168,97V110.63a23.85,23.85,0,0,0-7-17L163.31,56H192a8,8,0,0,0,0-16H144a8,8,0,0,0-8,8V96a8,8,0,0,0,16,0V67.31L189.66,105a8,8,0,0,1,2.34,5.66V161a32,32,0,1,0,16,0Zm-8,47a16,16,0,1,1,16-16A16,16,0,0,1,200,208Z",
+"magnifying-glass":"M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z",
+"scan":"M224,40V80a8,8,0,0,1-16,0V48H176a8,8,0,0,1,0-16h40A8,8,0,0,1,224,40ZM80,208H48V176a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H80a8,8,0,0,0,0-16Zm136-40a8,8,0,0,0-8,8v32H176a8,8,0,0,0,0,16h40a8,8,0,0,0,8-8V176A8,8,0,0,0,216,168ZM40,88a8,8,0,0,0,8-8V48H80a8,8,0,0,0,0-16H40a8,8,0,0,0-8,8V80A8,8,0,0,0,40,88ZM80,72h96a8,8,0,0,1,8,8v96a8,8,0,0,1-8,8H80a8,8,0,0,1-8-8V80A8,8,0,0,1,80,72Zm8,96h80V88H88Z",
+"download-simple":"M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z",
+"push-pin":"M235.32,81.37,174.63,20.69a16,16,0,0,0-22.63,0L98.37,74.49c-10.66-3.34-35-7.37-60.4,13.14a16,16,0,0,0-1.29,23.78L85,159.71,42.34,202.34a8,8,0,0,0,11.32,11.32L96.29,171l48.29,48.29A16,16,0,0,0,155.9,224c.38,0,.75,0,1.13,0a15.93,15.93,0,0,0,11.64-6.33c19.64-26.1,17.75-47.32,13.19-60L235.33,104A16,16,0,0,0,235.32,81.37Z"
+};
+const ic=(n,s="")=>`<span class="ic ${s}"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="${P[n]}"/></svg></span>`;
+const kv=(k,v,c="")=>`<div class="kv"><span class="k">${k}</span><span class="v ${c}">${v}</span></div>`;
+const card=x=>`<div class="card">${x}</div>`;
+const head=(icn,label,right="")=>`<div class="colhead"><span class="lbl">${ic(icn,"sm")}${label}</span>${right}</div>`;
+const banner=(kind,text,icn="warning")=>`<div class="banner ${kind}">${ic(icn,"sm")}<span>${text}</span></div>`;
+const row=(title,sub,acts="")=>`<div class="row"><span class="grow"><span class="rt">${title}</span><br><span class="rs">${sub}</span></span>${acts?`<span class="acts">${acts}</span>`:""}</div>`;
+const chk=(name,sub,on)=>`<label class="check ${on?'on':''}"><span class="box">${ic("check","sm")}</span><span><span class="ct">${name}</span><span class="cs">${sub}</span></span></label>`;
+const lane=(k,icon,name,ready,sub)=>`<div class="lane ${k}"><span class="lic">${ic(icon,"sm")}</span><span class="lmeta"><span class="lname">${name} <span class="pill ${ready?'ready':'empty'}">${ready?'Ready':'Empty'}</span></span><span class="lsub">${sub}</span></span></div>`;
+const run=o=>`<div class="run" role="progressbar" aria-valuemin="0" aria-valuemax="${o.total}" aria-valuenow="${o.done}" aria-label="${o.title}">
+  <div class="top">${ic("arrow-clockwise","sm")}<span class="title">${o.title}</span><span class="phase">${o.phase||"Running"}</span></div>
+  <div class="bar"><i style="width:${Math.round(o.done/o.total*100)}%"></i></div>
+  <div class="step">${o.step}</div>
+  <div class="ctrls"><button class="btn sm danger">${ic("pause","sm")}Cancel</button><button class="btn sm savesecondary">${ic("caret-down","sm")}Trace</button></div></div>`;
+
+const TABS=[
+  {id:"modules", icon:"squares-four", label:"Modules", n:"5"},
+  {id:"page",    icon:"file-text",    label:"Page"},
+  {id:"people",  icon:"users-three",  label:"People", n:"23"},
+  {id:"branding",icon:"palette",      label:"Branding", n:"3"},
+  {id:"bulk",    icon:"list-checks",  label:"Bulk Inactivate"},
+  {id:"audit",   icon:"shield-check", label:"Audit"}
+];
+const CTX={
+  modules:{chip:"Module editor", copy:"Copy module", paste:"Paste to active"},
+  page:{chip:"Page editor", copy:"Capture page snapshot", paste:"Clone to active"},
+  people:{chip:"Person editor", copy:"Capture person", paste:"Paste person data"},
+  branding:{chip:"Global Branding", copy:"Capture tokens", paste:"Update live"},
+  bulk:{chip:"List grid", copy:"Scan", paste:"Inactivate"},
+  audit:{chip:"Session", copy:"Export log", paste:"Rollback"}
+};
+
+function colA(tab){
+  const c=CTX[tab];
+  const target={
+    modules:[["Inspected","Home Hero Banner"],["Properties","118 · 4,210 chars"],["Node","#node_01 (active)"]],
+    page:[["Route","/investor-relations/overview"],["Tenant","#22990"],["Mapped","4 regions · 8 modules"]],
+    people:[["Profile","Marta Rios"],["Node","#p_4471"],["Assets","2 headshots · CDN cached"]],
+    branding:[["Workspace","Global Branding"],["Tenant","CarParts.com (22990)"],["Detected","42 tokens"]],
+    bulk:[["Grid","Press releases list"],["Scope","This page"],["Pending","34 · inactive 12"]],
+    audit:[["Session","a17f · this window"],["Operator","web-ops@carparts.com"],["Today","34 runs · 31 ok · 0 err"]]
+  }[tab];
+  return `<section class="col">
+    ${head("push-pin","Active target",`<span class="pill ready">Ready</span>`)}
+    ${card(target.map(([k,v])=>kv(k,v)).join(""))}
+    ${head("squares-four","Clipboard lanes",`<span class="hint">4 domains</span>`)}
+    ${lane("module","squares-four","Module",1,"News 3-col Grid · 128 props")}
+    ${lane("page","file-text","Page",1,"Investors / Board · 8 modules")}
+    ${lane("person","users-three","Person",tab==="people"?1:0,tab==="people"?"Marta Rios · 18 fields":"Copy a person to fill")}
+    ${lane("branding","palette","Branding",tab==="branding"?1:0,tab==="branding"?"6 of 7 panels selected":"Copy branding to fill")}
+    <div class="grow"></div>
+    <div class="split"><button class="half copy">${ic(tab==="bulk"?"scan":"copy")}${c.copy}</button>
+      <button class="half paste">${ic(tab==="bulk"?"shield-warning":"clipboard")}${c.paste}</button></div>
+  </section>`;
+}
+
+function colB(tab){
+  if(tab==="modules") return `<section class="col">
+    ${head("squares-four","Payload & injection rules",`<span class="hint">128 props detected</span>`)}
+    <div class="checks">${chk("Text & headlines","42 fields",1)}${chk("CTAs & links","9 fields",1)}${chk("Style classes","14 classes",1)}${chk("Slider settings","6 options",0)}</div>
+    <button class="btn primary" style="justify-content:center">${ic("clipboard","sm")}Paste to active module</button>
+    ${banner("info","Media (images) is never injected. Re-upload assets in the destination CMS; exports include them as a ZIP.","warning")}
+  </section>`;
+  if(tab==="page") return `<section class="col">
+    ${head("file-text","Clone matrix & remapping",`<span class="hint">dry run available</span>`)}
+    <div class="checks">${chk("Page properties","meta · canonical · type",1)}${chk("Module architecture","regions · grids",1)}${chk("Module payloads","content + styles",1)}${chk("Auto-remap IDs","avoid collisions",1)}</div>
+    ${banner("warn","Cloning inactivates the destination's existing modules and provisions each one in 2 steps with a Save between. Review, then apply.","warning-octagon")}
+    <div style="display:flex;gap:6px"><button class="btn">${ic("git-diff")}Dry run</button><button class="btn primary" style="flex:1;justify-content:center">${ic("clipboard")}Apply clone to active CMS</button></div>
+  </section>`;
+  if(tab==="people") return `<section class="col">
+    ${head("users-three","Person data fields",`<span class="hint">Marta Rios</span>`)}
+    <div class="checks">${chk("Bio & schema","6 fields",1)}${chk("Headshot photo","2 assets",1)}${chk("Profile banner","1 asset",0)}${chk("Contact & governance","5 fields",1)}</div>
+    <button class="btn primary" style="justify-content:center">${ic("clipboard")}Paste person data</button>
+    <button class="btn">${ic("download-simple")}Download image ZIP (batch upload)</button>
+    <div style="display:flex;gap:6px"><button class="btn ghost">${ic("copy","sm")}Copy department (23)</button><button class="btn ghost">${ic("clipboard","sm")}Paste department</button></div>
+  </section>`;
+  if(tab==="branding"){
+    const panels=[["Settings","8 fields"],["Fonts","5 tokens"],["Colors","9 variables"],["Module styling","6 classes"],["Global styling","5 primitives"],["Navigation","4 rules"],["Banner styling","4 rules"]];
+    return `<section class="col">
+      ${head("palette","Global Branding panels",`<span class="hint">6 of 7 · <a style="color:var(--accent);font-weight:600">Select all</a></span>`)}
+      <div class="checks">${panels.map((p,i)=>chk(p[0],p[1],i<6)).join("")}</div>
+      ${banner("warn","Paste does not auto-save. Review the skipped fields after pasting, then click Save in the CMS.","warning")}
+    </section>`;
+  }
+  if(tab==="bulk") return `<section class="col">
+    ${head("list-checks","Scanned items",`<span class="hint">34 pending · 12 inactive</span>`)}
+    <div class="split" style="max-width:240px"><button class="half" style="background:rgba(109,74,255,.18);color:var(--accent);border-right:1px solid var(--border)">This page</button><button class="half" style="background:var(--panel)">All pages</button></div>
+    <div class="card" style="display:flex;gap:8px;align-items:center">${ic("magnifying-glass","sm")}<span class="hint">Filter items...</span><span class="grow"></span><a style="color:var(--accent);font-size:11px;font-weight:600">Select all</a></div>
+    ${row("2025 Q3 earnings release","pending · Press Release","<button class='btn sm'>Skip</button>")}
+    ${row("Legacy investor FAQ","pending · FAQ","<button class='btn sm'>Skip</button>")}
+    ${row("Old board announcement","inactive · News","<span class='pill empty'>Inactive</span>")}
+    ${banner("warn","Unchecks each item's Active box and clicks Save. Reversible: items can be re-activated later.","warning")}
+  </section>`;
+  return `<section class="col">
+    ${head("clock","Operation timeline",`<span class="hint">this session</span>`)}
+    <div class="timeline">
+      <div class="tlrow"><span class="tm">15:46:12</span><span class="tb"><span class="tt"><span class="tag paste">Paste</span>Home Hero Banner</span><br><span class="ts">18 fields applied · 0 skipped</span></span><span class="acts"><button class="btn sm">Diff</button></span></div>
+      <div class="tlrow"><span class="tm">15:44:08</span><span class="tb"><span class="tt"><span class="tag brand">Branding</span>Colors panel</span><br><span class="ts">9 tokens · 2 skipped</span></span><span class="acts"><button class="btn sm">Diff</button></span></div>
+      <div class="tlrow"><span class="tm">15:41:55</span><span class="tb"><span class="tt"><span class="tag bulk">Bulk</span>Press releases</span><br><span class="ts">17 items inactivated · verified</span></span><span class="acts"><button class="btn sm">Diff</button></span></div>
+      <div class="tlrow"><span class="tm">15:39:02</span><span class="tb"><span class="tt"><span class="tag undo">Rollback</span>FAQ module</span><br><span class="ts">restored pre-paste snapshot</span></span></div>
+    </div>
+    <div class="grow"></div>
+    <button class="btn" style="justify-content:center">${ic("download-simple")}Export log (.json / .csv)</button>
+  </section>`;
+}
+
+function colC(tab){
+  if(tab==="audit") return `<section class="col">
+    ${head("git-diff","Change inspector",`<span class="pill info">Diff</span>`)}
+    <div class="diff">
+      <div class="diffline ctx"><span class="sign"></span>"title": "Home Hero Banner"</div>
+      <div class="diffline del"><span class="sign">-</span>"headline": "Old headline"</div>
+      <div class="diffline add"><span class="sign">+</span>"headline": "Invest with confidence"</div>
+      <div class="diffline add"><span class="sign">+</span>"brand1-color": "#6CD4FC"</div>
+      <div class="diffline ctx"><span class="sign"></span>"region": "ContentPane"</div>
+    </div>
+    ${head("shield-check","Integrity check",`<span class="pill attn">2 notes</span>`)}
+    <div class="checklist">
+      <div class="ci ok"><span class="mark">${ic("check","sm")}</span>Color contrast meets WCAG AA</div>
+      <div class="ci ok"><span class="mark">${ic("check","sm")}</span>No orphan module IDs detected</div>
+      <div class="ci warn"><span class="mark">${ic("warning","sm")}</span>2 required fields left empty</div>
+      <div class="ci ok"><span class="mark">${ic("check","sm")}</span>No concurrent editor session</div>
+    </div>
+  </section>`;
+  const runMap={
+    modules:{title:"Copying page contents",done:4,total:7,step:"module 4 of 7 · executive team cards"},
+    page:{title:"Provisioning modules",done:3,total:8,step:"module 3 of 8 · investor resources grid"},
+    people:{title:"Copying department",done:9,total:23,step:"person 9 of 23 · Ana Duarte"},
+    branding:{title:"Pasting branding",done:5,total:7,step:"panel 5 of 7 · navigation styling"},
+    bulk:{title:"Inactivating list items",done:21,total:34,step:"item 21 of 34 · re-reading checkbox after Save"}
+  };
+  const recent={
+    modules:[["News 3-col Grid","Today"],["FAQ Accordion Default","Today"],["Executive Team Cards","Yesterday"]],
+    page:[["Snapshot · Investors / Board","Today"],["Snapshot · Home Page","Yesterday"]],
+    people:[["Marta Rios","loaded"],["Ana Duarte","Today"],["Bruno Lima","Today"]],
+    branding:[["CarParts.com · colors","Today"],["Stage baseline","Yesterday"]],
+    bulk:[["Press releases · 17 inactivated","Today"],["FAQ list · 6 inactivated","Yesterday"]]
+  }[tab];
+  return `<section class="col">
+    ${head("arrow-clockwise","Runs",`<span class="hint">1 active</span>`)}
+    ${run(runMap[tab])}
+    ${head("clock","Recent",`<span class="hint">queue</span>`)}
+    <div>${recent.map(r=>row(r[0],r[1],"<button class='btn sm'>Load</button>")).join("")}</div>
+    <div class="grow"></div>
+    <div style="display:flex;gap:12px;font-size:11px;color:var(--accent);font-weight:600"><a>Export</a><a>Import</a></div>
+  </section>`;
+}
+
+function dock(tab){
+  return `<div class="dock">
+    <div class="grip"><i></i></div>
+    <div class="tabs">
+      <span class="brand">${ic("palette","lg")}<span class="lg">Cola</span></span>
+      <span class="badge-dock">DevDock</span>
+      ${TABS.map(t=>`<button class="tab" data-tab="${t.id}" ${t.id===tab?'aria-selected="true"':''}>${ic(t.icon,"sm")}${t.label}${t.n?`<span class="n">${t.n}</span>`:""}</button>`).join("")}
+      <span class="tspacer"></span>
+      <span class="ctxchip"><span class="dot"></span>${CTX[tab].chip}</span>
+      <button class="iconbtn" title="Pop out">${ic("arrow-square-out","sm")}</button>
+      <button class="iconbtn" title="Collapse">${ic("caret-down","sm")}</button>
+    </div>
+    <div class="cols">${colA(tab)}${colB(tab)}${colC(tab)}</div>
+    <div class="statusbar">
+      <span class="white">Cola DevDock v0.12.5</span><span class="sep">·</span>
+      <span class="acc">${TABS.find(t=>t.id===tab).label}</span><span class="sep">·</span>
+      <span>bound: Investors / Board</span>
+      <span class="grow"></span>
+      <span>Export JSON</span><span>Import JSON</span>
+      <span class="ok">${ic("check-circle","sm")}Ready for fast paste</span>
+    </div>
+  </div>`;
+}
+
+function cms(){
+  return `<div class="cms">
+    <div class="crumbs">Studio / Global Branding / Colors</div>
+    <h3>Global Branding</h3>
+    <div class="frow"><span class="fl">Body text color</span><div class="fld">#111F30</div></div>
+    <div class="frow"><span class="fl">Primary brand color</span><div class="fld">#004C80</div></div>
+    <div class="frow"><span class="fl">Alt brand color</span><div class="fld">#FF7C1F</div></div>
+    <div class="frow"><span class="fl">Navigation styling</span><div class="fld">Dark</div></div>
+    <div class="swatches">${["#111F30","#BEBECE","#004C80","#FF7C1F","#6CD4FC","#C2ECFF","#FFCD05"].map(c=>`<span class="sw" style="background:${c}"></span>`).join("")}</div>
+    <div class="rowsw"><span class="sav">Save</span></div>
+  </div>`;
+}
+function frame(tab){
+  return `<div class="frame">
+    <div class="chrome-top"><div class="lights"><i></i><i></i><i></i></div>
+      <div class="tabx"><span class="fav"></span>Q4 CMS <small>· Global Branding</small></div></div>
+    <div class="toolbar"><span class="urlbar">carparts2026ir.s4.q4web.com/admin/studio/#/global-branding</span></div>
+    <div class="screen">${cms()}${dock(tab)}</div>
+  </div>`;
+}
+function dockbar(){
+  return `<div class="dock"><div class="dockbar">
+    <span class="brandx">${ic("palette","lg")}<span class="lglg" style="color:var(--accent)">Cola</span></span>
+    <span class="ctxchip"><span class="dot"></span>Global Branding</span>
+    <span class="progress">${ic("arrow-clockwise","sm")}Pasting branding
+      <span class="pbar"><i style="width:71%"></i></span>5/7</span>
+    <span class="grow"></span>
+    <button class="btn sm danger">${ic("x","sm")}Cancel</button>
+    <button class="iconbtn" title="Expand">${ic("caret-down","sm")}</button>
+  </div></div>`;
+}
+function sceneCollapsed(){
+  return `<div class="frame">
+    <div class="chrome-top"><div class="lights"><i></i><i></i><i></i></div>
+      <div class="tabx"><span class="fav"></span>Q4 CMS <small>· Global Branding</small></div></div>
+    <div class="toolbar"><span class="urlbar">carparts2026ir.s4.q4web.com/admin/studio/#/global-branding</span></div>
+    <div class="screen">${cms()}${dockbar()}</div>
+  </div>`;
+}
+
+const LEGEND=[
+  ["Tab strip","Six workspaces: Modules, Page, People, Branding, Bulk Inactivate, Audit. Counts show pending work."],
+  ["Context chip + controls","Detected CMS surface; Pop out opens the full workspace; the chevron collapses the dock."],
+  ["Column A - Context","Active target (module / page / person / grid / session) plus the four clipboard lanes and the context copy action."],
+  ["Column B - Workspace","Content of the selected tab. Here the 7 Global Branding panels and the paste warning."],
+  ["Column C - Runs / queue","Active run with progress, Cancel and Trace, then the recent queue and Export/Import."],
+  ["Status bar","Version, workspace, bound page and fast-paste readiness. Collapsed, the run + Cancel stay here."],
+  ["Audit tab","Timeline, per-action Diff and rollback, plus an integrity check. New scope; see doc 06 for what is feasible."]
+];
+const SWATCHES=[["#141317","bg"],["#1c1b20","surface"],["#211f26","panel"],["#35343d","border"],["#cfbcff","accent"],["#6d4aff","primary"],["#4ade80","success"],["#fbbf24","warning"],["#f87171","danger"]];
+
+let current="branding";
+function render(){
+  document.getElementById("board").innerHTML=
+    `<p class="cap">Cola DevDock - vibrant palette, six tabs (tab = Branding)</p>`+frame(current)+
+    `<p class="cap">Collapsed dock</p>`+sceneCollapsed()+
+    `<p class="cap">Regions & palette</p>`+
+    `<div class="legend">${LEGEND.map((l,i)=>`<div class="leg"><span class="n">${i+1}</span><div class="t"><b>${l[0]}</b><span>${l[1]}</span></div></div>`).join("")}</div>`+
+    `<div class="swatchrow">${SWATCHES.map(s=>`<span class="swatch"><i style="background:${s[0]}"></i>${s[1]} ${s[0]}</span>`).join("")}</div>`;
+  document.querySelectorAll("#board .dock .tab").forEach(b=>b.addEventListener("click",()=>{current=b.dataset.tab;render();}));
+}
+render();
+</script>
+</body>
+</html>

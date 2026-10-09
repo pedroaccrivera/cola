@@ -12,9 +12,10 @@ Branch: `design/sidepanel-redesign`
 
 **Reading this as: a redesign of a power-user CMS operator tool whose feature set has
 outgrown a 380x520 popup - a dense, clinical "mission control" product UI (not a
-marketing page), leaning toward the Chrome MV3 Side Panel as the primary surface plus a
-slimmed in-page companion dock, keeping the Obsidian Utility identity (deep-violet brand,
-Hanken Grotesk / Inter / JetBrains Mono, tonal dark mode).**
+marketing page), leaning toward an in-page bottom dock (rodapé) as the primary surface
+with a pop-out full-tab workspace as the escape hatch, keeping the Obsidian Utility
+identity but boosted to the **vibrant** palette (neon lavender accent, vivid violet
+primary, #4ade80 success) with Hanken Grotesk / Inter / JetBrains Mono.**
 
 Because this is a dense product UI, the landing-page machinery of the taste skill
 (hero discipline, marquee limits, logo walls, section rhythm) does **not** apply - see
@@ -35,10 +36,11 @@ support, and truthful copy.
 
 ## 2. The one-line verdict
 
-> **Cola is an app trapped in a popup. Move the primary surface to the Chrome Side Panel,
-> keep a minimal in-page dock for context, reorganize the six tabs into five context-aware
-> workspaces plus a persistent run console, and preserve the entire content-script engine
-> unchanged.**
+> **Cola is an app trapped in a popup. Move the primary surface to a full-width bottom dock
+> injected into the CMS page (context column, workspace column, runs column), add a pop-out
+> full-tab workspace for deep work, and preserve the entire content-script engine unchanged.**
+> The redesign adopts the **vibrant Obsidian** palette and adds a sixth tab, **Audit**
+> (timeline, restore points, diff, integrity), as net-new safety scope.
 
 The engine (extract/inject/crawl/provision/bulk engines, message contract, storage keys)
 is the valuable, hard-won part and it stays. Only the **shell** changes.
@@ -74,12 +76,17 @@ See `01-format-decision.md` for the full audit and option matrix.
 
 | File | What it covers |
 |------|----------------|
-| `01-format-decision.md` | Audit of the current shell; popup vs side panel vs in-page footer vs full tab, scored. The recommendation and why. |
-| `02-information-architecture.md` | The new context-first model, the five workspaces, the run console, clipboard lanes, navigation map, key flows. |
-| `03-visual-system.md` | Obsidian Utility retuned for a taller/wider canvas: type, color, shape, iconography, motion, elevation, accessibility. |
-| `04-components.md` | Component inventory with all interaction states, plus the slimmed in-page dock. |
-| `05-migration-plan.md` | Manifest/API changes, file map, phased rollout, risk register, QA matrix, what must not change. |
-| `mockup/cola-panel.html` | Self-contained, interactive high-fidelity mockup (workspace switcher + light/dark toggle). |
+| `01-format-decision.md` | Audit of the current shell; popup vs bottom dock vs side panel vs full tab, scored. The recommendation and why. |
+| `02-information-architecture.md` | The dock shell (tab strip, three columns, status bar), context-first actions, clipboard lanes, run console, key flows. |
+| `03-visual-system.md` | Obsidian Utility retuned for the dock: type, color, shape, iconography, motion, elevation, accessibility. |
+| `04-components.md` | Component inventory with all interaction states, including the dock chrome and Audit parts. |
+| `05-migration-plan.md` | Content-script dock, reserved space, re-injection, pop-out page, phased rollout, risk register, QA matrix. |
+| `06-audit-and-safety.md` | The Audit tab: timeline, restore points, diff, integrity checks, and the honest limits of rollback. |
+| `07-prd-alignment.md` | Maps the Stitch PRD to real / new / adjust / drop, so we build the right thing. |
+| `mockup/cola-devdock.html` | Design board: vibrant DevDock, six tabs (incl. Audit), collapsed state, region legend, palette. |
+| `mockup/cola-dock.html` | Earlier bottom-dock board (Obsidian standard palette). |
+| `mockup/cola-board.html` | Side-panel board, kept for comparison. |
+| `mockup/cola-panel.html` | Interactive side-panel mock, kept for comparison. |
 
 ---
 
@@ -87,15 +94,16 @@ See `01-format-decision.md` for the full audit and option matrix.
 
 | Phase | Deliverable | Engine risk |
 |-------|-------------|-------------|
-| 0 | Shell spike: `chrome.sidePanel` opens, reuses one existing handler (module copy) | none |
-| 1 | App shell + Home cockpit (read-only status, clipboard lanes, run console) | none |
-| 2 | Modules workspace (clipboard + history + presets + export) | none |
-| 3 | Pages workspace (props + modules crawl/provision) | low (UI only) |
-| 4 | People workspace (person + department + ZIP) | low |
-| 5 | Branding workspace (panels + skipped review) | low |
-| 6 | Bulk inactivate workspace | low |
-| 7 | Slim in-page dock; retire duplicate FAB flows | none |
-| 8 | Polish, a11y, dark mode, keyboard, performance QA | none |
+| 0 | Dock spike: content-script dock toggles, reserves bottom space, drives one existing handler (module copy) | none |
+| 1 | Dock shell: tab strip, three columns, status bar, collapse + resize (columns A and C) | none |
+| 2 | Modules tab (clipboard + history + presets + export) | none |
+| 3 | Pages tab (props + modules crawl/provision) | low (UI only) |
+| 4 | People tab (person + department + ZIP) | low |
+| 5 | Branding tab (panels + skipped review) | low |
+| 6 | Bulk tab | low |
+| 7 | Retire the FAB (the dock replaces it); simplify tab binding | none |
+| 8 | Pop-out page + Library; polish, a11y, dark mode, keyboard, performance QA | none |
+| 9 | **Audit tab**: restore points, timeline, diff, integrity, export (doc `06`) | new scope |
 
 The engine-facing order (Phases 2-6) can be parallelized because each workspace is a
 presentation layer over already-existing message handlers.
@@ -104,8 +112,9 @@ presentation layer over already-existing message handlers.
 
 ## 6. Acceptance criteria for the redesign
 
-- [ ] Clicking the toolbar icon opens a persistent Side Panel; it survives CMS navigation.
-- [ ] No workflow requires the panel to stay focused; long runs are visible and controllable at all times.
+- [ ] The dock sits at the foot of the CMS, keeps the page full width, and survives a run that navigates the page.
+- [ ] The dock collapses to a 40px bar and can be resized; height is remembered.
+- [ ] No workflow requires the dock to stay focused; long runs are visible and cancellable at all times.
 - [ ] Every current capability is reachable in the new IA with feature parity (checklist in `05`).
 - [ ] Zero changes to message names, storage keys, or engine data shapes.
 - [ ] Both themes pass WCAG AA; reduced-motion is honored; keyboard-only operation is complete.
