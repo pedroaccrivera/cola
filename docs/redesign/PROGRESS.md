@@ -9,7 +9,7 @@
 | Phase | Version | Status | Notes |
 |-------|---------|--------|-------|
 | 0. Spike | `0.13.0` | **done** | Dock mounts, toggles, reserves space, drives module copy/paste |
-| 1. Shell | `0.13.1` | backlog | Tab strip, 3 columns, lanes, run console, status bar, resize |
+| 1. Shell | `0.13.1` | **done** | Tab strip, 3 columns, lanes, run console, status bar, resize |
 | 2. Modules | `0.13.2` | backlog | clipboard + history + presets + selective injection + export |
 | 3. Page | `0.13.3` | backlog | props + modules crawl/provision + Dry run |
 | 4. People | `0.13.4` | backlog | person + department + ZIP |
@@ -54,3 +54,34 @@ with zero console errors; the copy/paste buttons call the existing handler.
 **Notes:** the popup still works (removed only in Phase 7). The FAB is hidden while the dock
 is on, which is reversible via the flag.
 
+---
+
+## Phase 1 - `0.13.1` - Shell (done)
+
+**Goal:** the full dock shell - tab strip, three columns, status bar, collapse + resize -
+reading the same storage the popup reads. No engine change.
+
+**Delivered**
+- `scripts/dock.js` - replaced the Phase 0 spike body with the real shell:
+  - **Tab strip**: 6 tabs (Modules, Page, People, Branding, Bulk, Audit), DevDock badge,
+    context chip, collapse control; `role="tablist"`, active tab persisted.
+  - **Column A - Context**: active-target card + the four typed clipboard lanes (Module,
+    Page, Person, Branding) with state pills + summaries, and the context-aware
+    `Copy | Paste` split pinned at the bottom.
+  - **Column B - Workspace**: per-tab content (Modules shows the clipboard detail; other
+    tabs show their phase stub).
+  - **Column C - Runs**: read-only run console derived from the engine's run storage
+    (`q4_page_crawl`, `q4_page_paste`, `q4_bulk_inact_scan/_state`, `q4_person_bulk/_paste`),
+    plus a Recent placeholder.
+  - **Status bar**: version, active tab, bound tab, module-lane readiness.
+  - Columns scroll (`.cola-col__scroll`) with pinned heads and the pinned split; live
+    refresh via `chrome.storage.onChanged`; context re-detect on DOM mutation.
+- `scripts/dock.css` - scroll container, `flex: none` on fixed regions, split-button
+  no-wrap, status bar.
+- `manifest.json` / `package.json` - version -> `0.13.1`.
+
+**Verified:** `node --check`; headless harness renders the shell with zero console errors
+(tab strip, three columns, run console reading a live crawl state, status bar).
+
+**Deferred to later phases:** tab bodies (2-6), run-console controls (with the owning tab),
+Audit (9).

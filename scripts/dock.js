@@ -314,42 +314,50 @@
       if (!this.el) return;
       var ctx = this.ctxData;
       var lane = this.laneSummary('module', this.lanes.module);
+      var run = this.run;
 
       // collapsed bar
       var bar =
         '<div class="cola-dock__bar">' +
           '<span class="cola-dock__brandx">' + ic('palette', 'ic--lg') + 'Cola</span>' +
           '<span class="cola-ctxchip"><span class="cola-ctxchip__dot"></span>' + esc(ctx.label) + '</span>' +
+          (run ? '<span class="cola-muted">' + ic('arrowClockwise', 'ic--sm') + ' ' + esc(run.label) + ' ' + (run.total ? run.done + '/' + run.total : '') + '</span>' : '') +
           '<span class="cola-grow"></span>' +
           '<button class="cola-iconbtn" data-cola-action="expand" title="Expand dock" aria-label="Expand dock">' + ic('caretDown') + '</button>' +
         '</div>';
 
-      // Phase 0: header + quick actions only. Tab strip + 3 columns land in Phase 1.
-      var head =
-        '<div class="cola-dock__tabs">' +
+      // tab strip
+      var tabs =
+        '<div class="cola-dock__tabs" role="tablist">' +
           '<span class="cola-dock__brand">' + ic('palette', 'ic--lg') + 'Cola</span>' +
           '<span class="cola-dock__badge">DevDock</span>' +
+          TABS.map(function (t) {
+            return '<button class="cola-tab" role="tab" data-cola-action="tab" data-cola-tab="' + t.id + '" aria-selected="' + (t.id === this.state.tab) + '">' +
+              ic(t.icon, 'ic--sm') + esc(t.label) + '</button>';
+          }, this).join('') +
           '<span class="cola-dock__spacer"></span>' +
           '<span class="cola-ctxchip"><span class="cola-ctxchip__dot"></span>' + esc(ctx.label) + '</span>' +
           '<button class="cola-iconbtn" data-cola-action="collapse" title="Collapse dock" aria-label="Collapse dock">' + ic('caretDown') + '</button>' +
         '</div>';
 
+      // body: Phase 1 = 3 columns
       var body =
         '<div class="cola-dock__cols">' +
-          '<section class="cola-col" aria-label="Quick actions">' +
-            '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('shieldCheck', 'ic--sm') + 'Quick actions</span>' +
-              '<span class="cola-pill ' + (ctx.kind === 'module' ? 'cola-pill--ready' : 'cola-pill--empty') + '">' + esc(ctx.label) + '</span></div>' +
-            '<div class="cola-banner cola-banner--info">' + ic('warning', 'ic--sm') + '<span>Phase 0 spike: copy and paste a module, and check the reserved space and the collapse toggle. The full shell lands in Phase 1.</span></div>' +
-            (lane ? '<div class="cola-card"><div class="cola-kv"><span class="cola-kv__k">Clipboard</span><span class="cola-kv__v">' + esc(lane.title + ' · ' + lane.sub) + '</span></div></div>' : '') +
-            '<span class="cola-grow"></span>' +
-            '<div class="cola-split">' +
-              '<button class="cola-split__half" data-cola-action="copy-module">Copy module</button>' +
-              '<button class="cola-split__half cola-split__half--primary" data-cola-action="paste-module"' + (lane ? '' : ' disabled') + '>Paste module</button>' +
-            '</div>' +
-          '</section>' +
+          this.renderColA() +
+          this.renderColB() +
+          this.renderColC() +
         '</div>';
 
-      this.el.innerHTML = bar + '<div class="cola-dock__grip"></div>' + head + body;
+      var status =
+        '<div class="cola-dock__status">' +
+          '<span class="w">Cola DevDock v' + esc(this.version || '') + '</span><span class="sep">·</span>' +
+          '<span class="acc">' + esc((TABS.filter(function (t) { return t.id === this.state.tab; }, this)[0] || {}).label || '') + '</span><span class="sep">·</span>' +
+          '<span>bound: this tab</span>' +
+          '<span class="cola-grow"></span>' +
+          (lane ? '<span class="ok">' + ic('checkCircle', 'ic--sm') + 'module ready</span>' : '<span>module lane empty</span>') +
+        '</div>';
+
+      this.el.innerHTML = bar + '<div class="cola-dock__grip"></div>' + tabs + body + status;
     },
 
     renderColA() {
