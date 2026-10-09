@@ -1,5 +1,5 @@
 /**
- * Cola - CMS Module Duplicator
+ * Cola
  * Content Script (v0.5.0)
  * - Adds support for Embed HTML (CodeMirror) and WYSIWYG (TinyMCE) content editors
  */
@@ -287,6 +287,129 @@ const Q4Cloner = {
       return await window.Q4Page.locateField(key);
     }
     return { ok: false, reason: 'Page module not loaded. Reload the page.' };
+  },
+
+  // --- Person (v0.12.0): full person copy + text paste + ZIP export ---
+  isPersonEditPage() {
+    try {
+      if (typeof window !== 'undefined' && window.Q4Person) return window.Q4Person.isPersonEditPage();
+    } catch (_) {}
+    return false;
+  },
+
+  async personExtract() {
+    if (typeof window !== 'undefined' && window.Q4Person) {
+      const P = window.Q4Person;
+      if (!P.isPersonEditPage()) {
+        throw new Error('This is not a Person editor. Open a Person in the CMS and try again.');
+      }
+      const snap = await P.extractAll();
+      await P.setSnapshot(snap);
+      const n = (snap.counts && snap.counts.fields) || 0;
+      const imgs = (snap.counts && snap.counts.images) || 0;
+      this.showToast('Person copied! ' + n + ' fields' + (imgs ? ' + ' + imgs + ' images' : '') + '.', 'success');
+      return snap;
+    }
+    throw new Error('Person module not loaded. Reload the page.');
+  },
+
+  async personInject(snapshot) {
+    if (typeof window !== 'undefined' && window.Q4Person) {
+      const P = window.Q4Person;
+      if (!P.isPersonEditPage()) {
+        throw new Error('This is not a Person editor. Open the destination Person in the CMS and try again.');
+      }
+      const snap = snapshot || await P.getSnapshot();
+      if (!snap || !snap.fields) throw new Error('No person snapshot. Copy a person first.');
+      const res = await P.injectAll(snap);
+      this.showToast(res.appliedCount + ' person fields pasted!' + (res.missedProps.length ? ' (' + res.missedProps.length + ' need review)' : ''), res.missedProps.length ? 'warn' : 'success');
+      return res;
+    }
+    throw new Error('Person module not loaded. Reload the page.');
+  },
+
+  async personExportZip(snapshot) {
+    if (typeof window !== 'undefined' && window.Q4Person) {
+      const P = window.Q4Person;
+      const snap = snapshot || await P.getSnapshot();
+      if (!snap || !snap.fields) throw new Error('No person snapshot. Copy a person first.');
+      this.showToast('Downloading images and building ZIP…', 'success');
+      const zip = await P.exportZip(snap);
+      this.showToast('ZIP ready: ' + zip.downloaded + ' images, ' + zip.failed + ' failed.', zip.failed ? 'warn' : 'success');
+      return zip;
+    }
+    throw new Error('Person module not loaded. Reload the page.');
+  },
+
+  // --- Person department bulk (v0.13.0): same-tab crawl, resumed on load ---
+  async personBulkStart(owner) {
+    if (typeof window !== 'undefined' && window.Q4Person) {
+      const P = window.Q4Person;
+      const state = await P.startBulk(owner);
+      this.showToast('Department copy started: ' + state.total + ' persons. The tab will navigate.', 'success');
+      return state;
+    }
+    throw new Error('Person module not loaded. Reload the page.');
+  },
+
+  async personBulkExportZip() {
+    if (typeof window !== 'undefined' && window.Q4Person) {
+      const P = window.Q4Person;
+      this.showToast('Downloading department images and building ZIP…', 'success');
+      const zip = await P.exportBulkZip();
+      this.showToast('Department ZIP ready: ' + zip.persons + ' persons, ' + zip.downloaded + ' images.', zip.failed ? 'warn' : 'success');
+      return zip;
+    }
+    throw new Error('Person module not loaded. Reload the page.');
+  },
+
+  // --- Person department bulk paste (assisted, auto-save per person) ---
+  async personBulkPasteStart(owner) {
+    if (typeof window !== 'undefined' && window.Q4Person) {
+      const P = window.Q4Person;
+      const state = await P.startBulkPaste(owner);
+      this.showToast('Department paste started: ' + state.total + ' persons. The tab will navigate.', 'success');
+      return state;
+    }
+    throw new Error('Person module not loaded. Reload the page.');
+  },
+
+  async maybeResumePersonBulkPaste() {
+    try {
+      if (typeof window === 'undefined') return { resumed: false };
+      if (window.__q4personBulkPasteRunning) return { resumed: false, reason: 'already running' };
+      window.__q4personBulkPasteRunning = true;
+      try {
+        if (window.Q4Person && window.Q4Person.resumeBulkPaste) {
+          return await window.Q4Person.resumeBulkPaste(this);
+        }
+      } finally {
+        window.__q4personBulkPasteRunning = false;
+      }
+    } catch (e) {
+      try { this.showToast('Department paste failed: ' + String((e && e.message) || e), 'warn'); } catch (_) {}
+      return { resumed: false, error: String((e && e.message) || e) };
+    }
+    return { resumed: false };
+  },
+
+  async maybeResumePersonBulk() {
+    try {
+      if (typeof window === 'undefined') return { resumed: false };
+      if (window.__q4personBulkRunning) return { resumed: false, reason: 'already running' };
+      window.__q4personBulkRunning = true;
+      try {
+        if (window.Q4Person && window.Q4Person.resumeBulk) {
+          return await window.Q4Person.resumeBulk();
+        }
+      } finally {
+        window.__q4personBulkRunning = false;
+      }
+    } catch (e) {
+      try { this.showToast('Department copy failed: ' + String((e && e.message) || e), 'warn'); } catch (_) {}
+      return { resumed: false, error: String((e && e.message) || e) };
+    }
+    return { resumed: false };
   },
 
   /**
@@ -1491,7 +1614,7 @@ const Q4Cloner = {
           }
         });
 
-    // v0.8.6: bulk run row (scan/delete) — status + Cancel/Resume, so a run
+    // v0.8.6: bulk run row (scan/inactivate) — status + Cancel/Resume, so a run
     // is controllable with the popup closed. Hidden unless a run is active.
     const bulkRow = document.createElement('div');
     bulkRow.className = 'q4-cloner-bulkrow';
@@ -1509,16 +1632,17 @@ const Q4Cloner = {
 
     async function refreshBulkRow() {
       try {
-        const st = await Q4Cloner.getStorage('q4_bulk_state');
-        const sc = await Q4Cloner.getStorage('q4_bulk_scan');
+        const st = await Q4Cloner.getStorage('q4_bulk_inact_state');
+        const sc = await Q4Cloner.getStorage('q4_bulk_inact_scan');
         let label = null;
         if (st && st.phase) {
           const done = (st.done || []).length;
           const errs = Object.keys(st.errors || {}).length;
-          label = (st.phase === 'verify' ? 'Verifying' : 'Deleting') + ' ' + done + '/' + (st.total || '?') + (errs ? ' • ' + errs + ' failed' : '');
+          const runScope = st.scope === 'single' && st.scopePage != null ? ` (page ${st.scopePage})` : '';
+          label = (st.phase === 'verify' ? 'Verifying' : 'Inactivating') + ' ' + done + '/' + (st.total || '?') + runScope + (errs ? ' • ' + errs + ' failed' : '');
         } else if (sc && !sc.done) {
-          const t = sc.totals || { pending: 0, deleted: 0 };
-          label = 'Scanning… ' + (t.pending + t.deleted) + ' rows';
+          const t = sc.totals || { pending: 0, inactivated: 0 };
+          label = 'Scanning… ' + (t.pending + t.inactivated) + ' rows';
         }
         if (!label) {
           bulkRow.hidden = true;
@@ -1535,13 +1659,13 @@ const Q4Cloner = {
       e.preventDefault();
       e.stopPropagation();
       try {
-        if (window.Q4Bulk) {
-          await window.Q4Bulk.cancelDelState();
-          await window.Q4Bulk.cancelScan();
-          try { window.Q4Bulk.hideOverlay(); } catch (_) {}
+        if (window.Q4BulkInact) {
+          await window.Q4BulkInact.cancelInactState();
+          await window.Q4BulkInact.cancelScan();
+          try { window.Q4BulkInact.hideOverlay(); } catch (_) {}
         } else {
-          await Q4Cloner.setStorage('q4_bulk_state', null);
-          await Q4Cloner.setStorage('q4_bulk_scan', null);
+          await Q4Cloner.setStorage('q4_bulk_inact_state', null);
+          await Q4Cloner.setStorage('q4_bulk_inact_scan', null);
         }
         Q4Cloner.showToast('Bulk run cancelled. Progress so far is kept.', 'success');
         await refreshBulkRow();
@@ -1554,8 +1678,8 @@ const Q4Cloner = {
       e.preventDefault();
       e.stopPropagation();
       try {
-        if (window.Q4Bulk && window.Q4Bulk.resumeBulk) {
-          const r = await window.Q4Bulk.resumeBulk();
+        if (window.Q4BulkInact && window.Q4BulkInact.resumeBulk) {
+          const r = await window.Q4BulkInact.resumeBulk();
           if (!r || !r.resumed) Q4Cloner.showToast('Nothing to resume.', 'warn');
         } else {
           Q4Cloner.showToast('Bulk module not loaded. Reload the page.', 'warn');
@@ -1572,7 +1696,7 @@ const Q4Cloner = {
         if (!Q4Cloner._bulkRowListenerInstalled) {
           Q4Cloner._bulkRowListenerInstalled = true;
           chrome.storage.onChanged.addListener((changes, area) => {
-            if (area === 'local' && (changes.q4_bulk_state || changes.q4_bulk_scan || changes.q4_bulk_last)) {
+            if (area === 'local' && (changes.q4_bulk_inact_state || changes.q4_bulk_inact_scan || changes.q4_bulk_inact_last)) {
               try { refreshBulkRow(); } catch (_) {}
             }
           });
@@ -1615,17 +1739,26 @@ if (typeof document !== 'undefined') {
       try {
         if (window.Q4Page) {
           const P = window.Q4Page;
+          const ownsRun = (key, state) => {
+            try {
+              if (typeof window !== 'undefined' && window.Q4TabBinding) return window.Q4TabBinding.owns(key, state);
+            } catch (_) {}
+            return true;
+          };
           const crawl = await P.getCrawlState();
           // v0.7.10: only with pending items — an empty queue means finalize
           // is imminent (which hides the overlay); never orphan a spinner.
-          if (crawl && crawl.queue && crawl.queue.length) {
+          // v0.12.4: only on the owner tab — other tabs must stay quiet.
+          if (crawl && crawl.queue && crawl.queue.length && ownsRun('q4_page_crawl', crawl)) {
             const done = (crawl.done || []).length;
             P.showOverlay('Copying module contents. Please wait…',
               'Resuming — ' + done + '/' + (crawl.total || '?') + ' done. Do not close this tab.');
           } else {
             const ps = await P.getPasteState();
             // v0.7.10: only with pending work (same orphan-spinner guard).
+            // v0.12.4: only on the owner tab.
             const psPending = ps && ps.phase &&
+              ownsRun('q4_page_paste', ps) &&
               ((ps.phase === 'inactivate' && (ps.queue || []).length) ||
                (ps.phase === 'create' && (ps.createQueue || []).length) ||
                (ps.phase !== 'inactivate' && ps.phase !== 'create'));
@@ -1652,6 +1785,14 @@ if (typeof document !== 'undefined') {
         if (r && (r.navigated || r.waiting)) return;
       } catch (_) {}
       try { await Q4Cloner.maybeResumePageCrawl(); } catch (_) {}
+      try {
+        const r = await Q4Cloner.maybeResumePersonBulk();
+        if (r && (r.navigated || r.finished)) return;
+      } catch (_) {}
+      try {
+        const rp = await Q4Cloner.maybeResumePersonBulkPaste();
+        if (rp && (rp.navigated || rp.waiting || rp.finished)) return;
+      } catch (_) {}
     })();
   };
   if (document.readyState === 'loading') {
@@ -1668,8 +1809,8 @@ if (typeof document !== 'undefined') {
     }
   });
   observer.observe(document.body, { childList: true, subtree: true });
-  // v0.8.1: bulk resume is owned SOLELY by bulk-delete.js self-boot
-  // (content.js executes first, when Q4Bulk is still undefined).
+  // v0.8.1: bulk resume is owned SOLELY by bulk-inactivate.js self-boot
+  // (content.js executes first, when Q4BulkInact is still undefined).
 }
 
 // Listen for messages from the extension popup (if in extension environment)
@@ -1770,7 +1911,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
       (async () => {
         try {
           if (!window.Q4Page) throw new Error('Page module not loaded. Reload the page.');
-          const st = await window.Q4Page.startCrawl();
+          const st = await window.Q4Page.startCrawl(request.owner || null);
           sendResponse({ success: true, total: st.total });
           const first = st.queue[0];
           setTimeout(() => { try { window.location.href = first.href; } catch (_) {} }, 400);
@@ -1800,11 +1941,25 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
         }
       })();
       return true; // async
+    } else if (request.action === 'PAGE_CRAWL_CLAIM') {
+      // v0.12.4: adopt the crawl into this tab (popup "Retomar aqui").
+      (async () => {
+        try {
+          if (!window.Q4Page || !window.Q4Page.claimCrawl) throw new Error('Page module not loaded. Reload the page.');
+          await window.Q4Page.claimCrawl(request.owner || null);
+          let r = { resumed: false, reason: '' };
+          try { r = await Q4Cloner.maybeResumePageCrawl(); } catch (_) {}
+          sendResponse({ success: true, resumed: !!(r && r.resumed), detail: (r && (r.reason || (r.finished ? 'finished' : ''))) || '' });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
     } else if (request.action === 'PAGE_PASTE_MODULES_START') {
       (async () => {
         try {
           if (!window.Q4Page) throw new Error('Page module not loaded. Reload the page.');
-          const st = await window.Q4Page.startModulesPaste(request.selection);
+          const st = await window.Q4Page.startModulesPaste(request.selection, request.owner || null);
           sendResponse({ success: true, phase: st.phase, total: st.total });
           if (st.phase === 'inactivate' && st.queue.length) {
             const first = st.queue[0];
@@ -1851,11 +2006,193 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
         }
       })();
       return true; // async
+    } else if (request.action === 'PAGE_PASTE_CLAIM') {
+      // v0.12.4: adopt the modules paste into this tab (popup "Retomar aqui").
+      (async () => {
+        try {
+          if (!window.Q4Page || !window.Q4Page.claimPaste) throw new Error('Page module not loaded. Reload the page.');
+          try { window.__q4pagePasteRunning = false; } catch (_) {}
+          await window.Q4Page.claimPaste(request.owner || null);
+          const r = await Q4Cloner.maybeResumePagePaste();
+          sendResponse({ success: true, resumed: !!(r && r.resumed), detail: (r && (r.reason || (r.finished ? 'finished' : ''))) || '' });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PERSON_PING') {
+      sendResponse({ success: true, isPersonEditPage: Q4Cloner.isPersonEditPage() });
+    } else if (request.action === 'PERSON_EXTRACT') {
+      (async () => {
+        try {
+          const snap = await Q4Cloner.personExtract();
+          sendResponse({ success: true, data: snap });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PERSON_INJECT') {
+      (async () => {
+        try {
+          const result = await Q4Cloner.personInject(request.data);
+          sendResponse(result);
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PERSON_EXPORT_ZIP') {
+      (async () => {
+        try {
+          const zip = await Q4Cloner.personExportZip(request.data);
+          sendResponse({ success: true, data: zip });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PERSON_BULK_START') {
+      (async () => {
+        try {
+          const state = await Q4Cloner.personBulkStart(request.owner || null);
+          sendResponse({ success: true, total: state.total, department: state.department });
+          // Fire-and-continue: stepping navigates (response already sent).
+          try {
+            const r = await Q4Cloner.maybeResumePersonBulk();
+            void r;
+          } catch (stepErr) {
+            try { Q4Cloner.showToast('Department copy failed: ' + String((stepErr && stepErr.message) || stepErr), 'warn'); } catch (_) {}
+          }
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PERSON_BULK_STATUS') {
+      (async () => {
+        try {
+          if (!window.Q4Person) throw new Error('Person module not loaded.');
+          sendResponse({ success: true, bulk: await window.Q4Person.getBulkState() });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PERSON_BULK_CANCEL') {
+      (async () => {
+        try {
+          if (window.Q4Person) await window.Q4Person.cancelBulk();
+          else await Q4Cloner.setStorage('q4_person_bulk', null);
+          sendResponse({ success: true });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PERSON_BULK_RESUME') {
+      (async () => {
+        try {
+          try { window.__q4personBulkRunning = false; } catch (_) {}
+          const r = await Q4Cloner.maybeResumePersonBulk();
+          sendResponse({ success: true, resumed: !!(r && r.resumed), detail: (r && (r.reason || (r.finished ? 'finished' : ''))) || '' });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PERSON_BULK_CLAIM') {
+      // v0.12.4: adopt the department copy into this tab.
+      (async () => {
+        try {
+          if (!window.Q4Person || !window.Q4Person.claimBulk) throw new Error('Person module not loaded. Reload the page.');
+          try { window.__q4personBulkRunning = false; } catch (_) {}
+          await window.Q4Person.claimBulk(request.owner || null);
+          const r = await Q4Cloner.maybeResumePersonBulk();
+          sendResponse({ success: true, resumed: !!(r && r.resumed), detail: (r && (r.reason || (r.finished ? 'finished' : ''))) || '' });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PERSON_BULK_EXPORT_ZIP') {
+      (async () => {
+        try {
+          const zip = await Q4Cloner.personBulkExportZip();
+          sendResponse({ success: true, data: zip });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PERSON_BULK_PASTE_START') {
+      (async () => {
+        try {
+          const state = await Q4Cloner.personBulkPasteStart(request.owner || null);
+          sendResponse({ success: true, total: state.total, department: state.department });
+          // Fire-and-continue: the AddNew submit navigates (response already sent).
+          try {
+            const r = await Q4Cloner.maybeResumePersonBulkPaste();
+            void r;
+          } catch (stepErr) {
+            try { Q4Cloner.showToast('Department paste failed: ' + String((stepErr && stepErr.message) || stepErr), 'warn'); } catch (_) {}
+          }
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PERSON_BULK_PASTE_STATUS') {
+      (async () => {
+        try {
+          if (!window.Q4Person) throw new Error('Person module not loaded.');
+          sendResponse({ success: true, paste: await window.Q4Person.getBulkPasteState() });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PERSON_BULK_PASTE_CANCEL') {
+      (async () => {
+        try {
+          if (window.Q4Person) await window.Q4Person.cancelBulkPaste();
+          else await Q4Cloner.setStorage('q4_person_paste', null);
+          sendResponse({ success: true });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PERSON_BULK_PASTE_RESUME') {
+      (async () => {
+        try {
+          try { window.__q4personBulkPasteRunning = false; } catch (_) {}
+          const r = await Q4Cloner.maybeResumePersonBulkPaste();
+          sendResponse({ success: true, resumed: !!(r && r.resumed), detail: (r && (r.reason || (r.finished ? 'finished' : ''))) || '' });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'PERSON_BULK_PASTE_CLAIM') {
+      // v0.12.4: adopt the department paste into this tab.
+      (async () => {
+        try {
+          if (!window.Q4Person || !window.Q4Person.claimBulkPaste) throw new Error('Person module not loaded. Reload the page.');
+          try { window.__q4personBulkPasteRunning = false; } catch (_) {}
+          await window.Q4Person.claimBulkPaste(request.owner || null);
+          const r = await Q4Cloner.maybeResumePersonBulkPaste();
+          sendResponse({ success: true, resumed: !!(r && r.resumed), detail: (r && (r.reason || (r.finished ? 'finished' : ''))) || '' });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
     }
      else if (request.action === 'BULK_PING') {
       try {
-        if (!window.Q4Bulk) throw new Error('Bulk module not loaded. Reload the page.');
-        const g = window.Q4Bulk.findListGrid();
+        if (!window.Q4BulkInact) throw new Error('Bulk module not loaded. Reload the page.');
+        const g = window.Q4BulkInact.findListGrid();
         sendResponse({ success: true, isListPage: !!g.table, error: g.error || null });
       } catch (e) {
         sendResponse({ success: false, error: String((e && e.message) || e) });
@@ -1863,16 +2200,16 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
     } else if (request.action === 'BULK_SCAN_START') {
       (async () => {
         try {
-          if (!window.Q4Bulk) throw new Error('Bulk module not loaded. Reload the page.');
-          await window.Q4Bulk.startScan();
+          if (!window.Q4BulkInact) throw new Error('Bulk module not loaded. Reload the page.');
+          await window.Q4BulkInact.startScan(request.owner || null);
           sendResponse({ success: true, started: true });
           // Fire-and-forget: stepping navigates (response already sent).
           try {
-            const r = await window.Q4Bulk.scanStep();
+            const r = await window.Q4BulkInact.scanStep();
             void r;
           } catch (stepErr) {
             try { Q4Cloner.showToast('Scan failed: ' + String((stepErr && stepErr.message) || stepErr), 'warn'); } catch (_) {}
-            try { window.Q4Bulk.hideOverlay(); } catch (_) {}
+            try { window.Q4BulkInact.hideOverlay(); } catch (_) {}
           }
         } catch (e) {
           sendResponse({ success: false, error: String((e && e.message) || e) });
@@ -1882,8 +2219,8 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
     } else if (request.action === 'BULK_SCAN_STATUS') {
       (async () => {
         try {
-          if (!window.Q4Bulk) throw new Error('Bulk module not loaded.');
-          sendResponse({ success: true, scan: await window.Q4Bulk.getScan() });
+          if (!window.Q4BulkInact) throw new Error('Bulk module not loaded.');
+          sendResponse({ success: true, scan: await window.Q4BulkInact.getScan() });
         } catch (e) {
           sendResponse({ success: false, error: String((e && e.message) || e) });
         }
@@ -1892,9 +2229,9 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
     } else if (request.action === 'BULK_SCAN_CANCEL') {
       (async () => {
         try {
-          if (window.Q4Bulk) {
-            await window.Q4Bulk.cancelScan();
-            try { window.Q4Bulk.hideOverlay(); } catch (_) {}
+          if (window.Q4BulkInact) {
+            await window.Q4BulkInact.cancelScan();
+            try { window.Q4BulkInact.hideOverlay(); } catch (_) {}
           }
           sendResponse({ success: true });
         } catch (e) {
@@ -1902,41 +2239,41 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
         }
       })();
       return true; // async
-    } else if (request.action === 'BULK_DELETE_START') {
+    } else if (request.action === 'BULK_INACTIVATE_START') {
       (async () => {
         try {
-          if (!window.Q4Bulk) throw new Error('Bulk module not loaded. Reload the page.');
-          const st = await window.Q4Bulk.startDelete(request.initials);
+          if (!window.Q4BulkInact) throw new Error('Bulk module not loaded. Reload the page.');
+          const st = await window.Q4BulkInact.startInactivate(request.owner || null);
           sendResponse({ success: true, total: st.total });
           // Fire-and-forget: stepping navigates (response already sent).
           try {
-            const r = await window.Q4Bulk.resumeBulk();
+            const r = await window.Q4BulkInact.resumeBulk();
             void r;
           } catch (stepErr) {
-            try { Q4Cloner.showToast('Delete failed: ' + String((stepErr && stepErr.message) || stepErr), 'warn'); } catch (_) {}
-            try { window.Q4Bulk.hideOverlay(); } catch (_) {}
+            try { Q4Cloner.showToast('Inactivate failed: ' + String((stepErr && stepErr.message) || stepErr), 'warn'); } catch (_) {}
+            try { window.Q4BulkInact.hideOverlay(); } catch (_) {}
           }
         } catch (e) {
           sendResponse({ success: false, error: String((e && e.message) || e) });
         }
       })();
       return true; // async
-    } else if (request.action === 'BULK_DELETE_STATUS') {
+    } else if (request.action === 'BULK_INACTIVATE_STATUS') {
       (async () => {
         try {
-          if (!window.Q4Bulk) throw new Error('Bulk module not loaded.');
-          sendResponse({ success: true, state: await window.Q4Bulk.getDelState() });
+          if (!window.Q4BulkInact) throw new Error('Bulk module not loaded.');
+          sendResponse({ success: true, state: await window.Q4BulkInact.getInactState() });
         } catch (e) {
           sendResponse({ success: false, error: String((e && e.message) || e) });
         }
       })();
       return true; // async
-    } else if (request.action === 'BULK_DELETE_CANCEL') {
+    } else if (request.action === 'BULK_INACTIVATE_CANCEL') {
       (async () => {
         try {
-          if (window.Q4Bulk) {
-            await window.Q4Bulk.cancelDelState();
-            try { window.Q4Bulk.hideOverlay(); } catch (_) {}
+          if (window.Q4BulkInact) {
+            await window.Q4BulkInact.cancelInactState();
+            try { window.Q4BulkInact.hideOverlay(); } catch (_) {}
           }
           sendResponse({ success: true });
         } catch (e) {
@@ -1945,11 +2282,24 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
       })();
       return true; // async
     } else if (request.action === 'BULK_RESUME') {
-      // v0.8.5: manual recovery lever — re-run scan/delete resume now.
+      // v0.8.5: manual recovery lever — re-run scan/inactivate resume now.
       (async () => {
         try {
-          if (!window.Q4Bulk) throw new Error('Bulk module not loaded. Reload the page.');
-          const r = await window.Q4Bulk.resumeBulk();
+          if (!window.Q4BulkInact) throw new Error('Bulk module not loaded. Reload the page.');
+          const r = await window.Q4BulkInact.resumeBulk();
+          sendResponse({ success: true, resumed: !!(r && r.resumed), detail: (r && (r.reason || (r.finished ? 'finished' : ''))) || '' });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'BULK_CLAIM') {
+      // v0.12.4: adopt the bulk scan/inactivate run into this tab.
+      (async () => {
+        try {
+          if (!window.Q4BulkInact || !window.Q4BulkInact.claimBulk) throw new Error('Bulk module not loaded. Reload the page.');
+          await window.Q4BulkInact.claimBulk(request.owner || null);
+          const r = await window.Q4BulkInact.resumeBulk();
           sendResponse({ success: true, resumed: !!(r && r.resumed), detail: (r && (r.reason || (r.finished ? 'finished' : ''))) || '' });
         } catch (e) {
           sendResponse({ success: false, error: String((e && e.message) || e) });

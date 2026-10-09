@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cola - CMS Module Duplicator</title>
+  <title>Cola</title>
   <link rel="stylesheet" href="tailwind.css" />
 </head>
 <body class="bg-surface-container text-on-surface font-body-md">
@@ -12,7 +12,6 @@
     <header class="fixed top-0 w-full h-12 flex justify-between items-center px-container-padding bg-surface-container border-b border-outline-variant z-10 shadow-none">
       <div class="flex gap-2 items-baseline">
         <span class="font-headline-sm tracking-tight text-on-surface font-bold">Cola</span>
-        <span class="text-on-surface-variant opacity-80 font-body-sm text-[10px]">CMS Module Duplicator</span>
       </div>
       <div class="flex items-center gap-2">
         <button id="btnThemeToggle" aria-label="Toggle theme" class="text-on-surface flex items-center justify-center p-1 rounded hover:bg-surface-container-high focus:ring-2 focus:ring-primary focus:outline-none">
@@ -27,6 +26,11 @@
 
     <!-- Main Scrollable Content -->
     <main class="flex-1 overflow-y-auto mt-12 mb-10 pb-2 bg-surface-bright dark:bg-surface-container">
+      <!-- Tab pin banner (v0.12.4): shows the CMS tab this popup is bound to -->
+      <section class="px-container-padding pt-2">
+        <div id="tabPinBanner" class="border border-outline-variant rounded-md p-2 bg-surface-container-high text-[11px]"></div>
+      </section>
+
       <!-- Clipboard Section -->
       <section class="px-container-padding py-3">
         <div class="flex justify-between items-center mb-2">
@@ -62,6 +66,7 @@
         <div class="flex border-b border-outline-variant">
           <button class="tab-btn active px-3 py-1.5 font-body-sm font-medium text-on-surface border-b-2 border-primary -mb-[1px] focus:outline-none" data-tab="tab-history" aria-label="Recent tab">Recent</button>
           <button class="tab-btn px-3 py-1.5 font-body-sm text-on-surface-variant hover:text-on-surface transition-colors focus:outline-none" data-tab="tab-page" aria-label="Page tab">Page</button>
+          <button class="tab-btn px-3 py-1.5 font-body-sm text-on-surface-variant hover:text-on-surface transition-colors focus:outline-none" data-tab="tab-person" aria-label="People tab">People</button>
           <button class="tab-btn px-3 py-1.5 font-body-sm text-on-surface-variant hover:text-on-surface transition-colors focus:outline-none" data-tab="tab-branding" aria-label="Branding tab">Branding</button>
           <button class="tab-btn px-3 py-1.5 font-body-sm text-on-surface-variant hover:text-on-surface transition-colors focus:outline-none" data-tab="tab-bulk" aria-label="Bulk tab">Bulk</button>
           <button class="tab-btn px-3 py-1.5 font-body-sm text-on-surface-variant hover:text-on-surface transition-colors focus:outline-none" data-tab="tab-presets" aria-label="Presets tab">Presets</button>
@@ -128,6 +133,84 @@
         <p class="text-on-surface-variant text-[10px] mt-2">Paste never auto-saves. Review, then click Save in the CMS deliberately. Modules are inactivated + provisioned automatically (saves required).</p>
       </section>
 
+<!-- Tab Pane: People (v0.12.0: person copy + paste + ZIP) -->
+      <section class="tab-pane px-container-padding hidden" id="tab-person">
+        <div class="flex justify-between items-center mb-1">
+          <span class="font-body-sm text-on-surface-variant">Person snapshot</span>
+        </div>
+        <div id="personSummary" class="text-on-surface-variant text-[11px] mb-2">No person copied yet. Open a Person editor in the CMS and click Copy.</div>
+        <div id="personImagesList" class="flex flex-col mb-2 max-h-[160px] overflow-y-auto border border-outline-variant rounded-md p-2">
+          <span class="text-on-surface-variant text-[11px]">Images will be listed here after Copy.</span>
+        </div>
+        <div class="flex rounded-lg overflow-hidden border border-outline-variant w-full shadow-sm mb-2">
+          <button id="btnPersonCopy" aria-label="Copy person" class="flex-1 bg-surface-container-high text-on-surface h-[36px] flex items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest border-r border-outline-variant focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">content_copy</span> Copy
+          </button>
+          <button id="btnPersonPaste" aria-label="Paste person" class="flex-1 bg-primary text-on-primary h-[36px] flex items-center justify-center gap-2 font-medium transition-opacity hover:opacity-90 focus:ring-2 focus:ring-inset focus:ring-inverse-primary focus:outline-none font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">content_paste</span> Paste
+          </button>
+        </div>
+        <div id="personPasteReport" class="text-on-surface-variant text-[11px] mb-2 max-h-[160px] overflow-y-auto border border-outline-variant rounded-md p-2">No person paste yet.</div>
+        <div class="flex rounded-lg overflow-hidden border border-outline-variant w-full shadow-sm mb-2">
+          <button id="btnPersonZip" aria-label="Download person ZIP" class="flex-1 bg-surface-container-high text-on-surface h-[36px] flex items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">folder_zip</span> Download ZIP
+          </button>
+        </div>
+        <div id="personZipStatus" class="text-on-surface-variant text-[11px] mb-2"></div>
+        <div class="flex justify-between items-center mb-1 mt-3">
+          <span class="font-body-sm text-on-surface-variant">Entire department (bulk copy)</span>
+        </div>
+        <div id="personBulkSummary" class="text-on-surface-variant text-[11px] mb-2">Open a Person List in the CMS, select the department filter, then start the bulk copy.</div>
+        <div class="flex rounded-lg overflow-hidden border border-outline-variant w-full shadow-sm mb-2">
+          <button id="btnPersonBulkStart" aria-label="Copy entire department" class="flex-1 bg-surface-container-high text-on-surface h-[36px] flex items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest border-r border-outline-variant focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">copy_all</span> Copy department
+          </button>
+          <button id="btnPersonBulkCancel" aria-label="Cancel department copy" class="flex-1 bg-surface-container-high text-error h-[36px] items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest focus:ring-2 focus:ring-inset focus:ring-error focus:outline-none font-body-sm hidden">
+            Cancel
+          </button>
+          <button id="btnPersonBulkResume" aria-label="Resume department copy" class="flex-1 bg-surface-container-high text-primary h-[36px] items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm hidden">
+            Resume
+          </button>
+        </div>
+        <div class="flex rounded-lg overflow-hidden border border-outline-variant w-full shadow-sm mb-2">
+          <button id="btnPersonBulkZip" aria-label="Download department ZIP" class="flex-1 bg-surface-container-high text-on-surface h-[36px] flex items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">folder_zip</span> Download department ZIP
+          </button>
+        </div>
+        <div id="personBulkStatus" class="text-on-surface-variant text-[11px] mb-2"></div>
+        <div class="flex justify-between items-center mb-1 mt-2">
+          <span class="font-body-sm text-on-surface-variant">Copied persons (load one to paste it)</span>
+        </div>
+        <div id="personBulkPersons" class="flex flex-col mb-2 max-h-[160px] overflow-y-auto border border-outline-variant rounded-md p-2">
+          <span class="text-on-surface-variant text-[11px]">Persons will be listed here after a department copy.</span>
+        </div>
+        <div class="flex justify-between items-center mb-1 mt-3">
+          <span class="font-body-sm text-on-surface-variant">Paste department (bulk, auto-save)</span>
+        </div>
+        <div id="personBulkPasteSummary" class="text-on-surface-variant text-[11px] mb-2">Open the destination Person List, then start the bulk paste. Each person is created, filled and saved automatically.</div>
+        <div class="flex rounded-lg overflow-hidden border border-outline-variant w-full shadow-sm mb-2">
+          <button id="btnPersonBulkPasteStart" aria-label="Paste entire department" class="flex-1 bg-primary text-on-primary h-[36px] flex items-center justify-center gap-2 font-medium transition-opacity hover:opacity-90 border-r border-outline-variant focus:ring-2 focus:ring-inset focus:ring-inverse-primary focus:outline-none font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">content_paste</span> Paste department
+          </button>
+          <button id="btnPersonBulkPasteCancel" aria-label="Cancel department paste" class="flex-1 bg-surface-container-high text-error h-[36px] items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest focus:ring-2 focus:ring-inset focus:ring-error focus:outline-none font-body-sm hidden">
+            Cancel
+          </button>
+          <button id="btnPersonBulkPasteResume" aria-label="Resume department paste" class="flex-1 bg-surface-container-high text-primary h-[36px] items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm hidden">
+            Resume
+          </button>
+        </div>
+        <div id="personBulkPasteAlert" class="hidden mb-2 p-2 bg-error-container text-on-error-container border border-error rounded-lg text-[11px] font-medium"></div>
+        <div id="personBulkPasteReport" class="flex flex-col mb-2 max-h-[160px] overflow-y-auto border border-outline-variant rounded-md p-2">
+          <span class="text-on-surface-variant text-[11px]">Paste results will be listed here.</span>
+        </div>
+        <div class="flex gap-4">
+          <button id="btnPersonExport" aria-label="Export person JSON" class="text-primary text-[11px] font-medium hover:underline opacity-80 hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Export JSON</button>
+          <button id="btnPersonImportTrigger" aria-label="Import person JSON" class="text-primary text-[11px] font-medium hover:underline opacity-80 hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Import JSON</button>
+          <input type="file" id="personImportFile" accept=".json" style="display: none;" />
+        </div>
+        <p class="text-on-surface-variant text-[10px] mt-2">Paste never auto-saves. Images must be re-uploaded in the destination CMS — the ZIP contains every image plus an import guide.</p>
+      </section>
+
 <!-- Tab Pane: Branding (v0.6.2) -->
       <section class="tab-pane px-container-padding hidden" id="tab-branding">
         <div class="flex justify-between items-center mb-1">
@@ -162,13 +245,21 @@
         <p class="text-on-surface-variant text-[10px] mt-2">Paste never auto-saves. Review, then click Save in the CMS deliberately.</p>
       </section>
 
-<!-- Tab Pane: Bulk delete (v0.8.0: scan only) -->
+<!-- Tab Pane: Bulk inactivate (v0.11.0: page scope) -->
       <section class="tab-pane px-container-padding hidden" id="tab-bulk">
         <div class="flex justify-between items-center mb-1">
-          <span class="font-body-sm text-on-surface-variant">Batch delete list items</span>
+          <span class="font-body-sm text-on-surface-variant">Batch inactivate list items</span>
+        </div>
+        <div class="flex rounded-lg overflow-hidden border border-outline-variant w-full shadow-sm mb-2" role="group" aria-label="Bulk page scope">
+          <button id="btnBulkScopeSingle" aria-label="Only the current page" aria-pressed="true" class="flex-1 bg-surface-container-high text-on-surface h-[30px] flex items-center justify-center gap-1 font-medium transition-colors hover:bg-surface-container-highest border-r border-outline-variant focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">crop</span> This page
+          </button>
+          <button id="btnBulkScopeAll" aria-label="All pages" aria-pressed="false" class="flex-1 bg-surface-container-high text-on-surface-variant h-[30px] flex items-center justify-center gap-1 font-medium transition-colors hover:bg-surface-container-highest focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">copy_all</span> All pages
+          </button>
         </div>
         <div id="bulkStatus" class="text-on-surface-variant text-[11px] mb-2">Open a CMS list page and click Scan.</div>
-        <div id="bulkDeleteStatus" class="text-on-surface-variant text-[11px] mb-2"></div>
+        <div id="bulkInactivateStatus" class="text-on-surface-variant text-[11px] mb-2"></div>
         <div class="flex rounded-lg overflow-hidden border border-outline-variant w-full shadow-sm mb-2">
           <button id="btnBulkScan" aria-label="Scan list" class="flex-1 bg-surface-container-high text-on-surface h-[36px] flex items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest border-r border-outline-variant focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm">
             <span class="material-symbols-outlined text-[16px]">content_copy</span> Scan
@@ -180,21 +271,18 @@
             Resume
           </button>
         </div>
-        <div id="bulkProceedRow" class="hidden flex rounded-lg overflow-hidden border border-error w-full shadow-sm mb-2">
-          <button id="btnBulkProceed" aria-label="Delete scanned items" class="flex-1 bg-error-container text-on-error-container h-[36px] flex items-center justify-center gap-2 font-medium transition-opacity hover:opacity-90 focus:ring-2 focus:ring-inset focus:ring-error focus:outline-none font-body-sm">
-            <span class="material-symbols-outlined text-[16px]">delete</span> <span id="btnBulkProceedLabel">Delete</span>
+        <div id="bulkProceedRow" class="hidden flex rounded-lg overflow-hidden border border-primary w-full shadow-sm mb-2">
+          <button id="btnBulkProceed" aria-label="Inactivate scanned items" class="flex-1 bg-primary-container text-on-primary-container h-[36px] flex items-center justify-center gap-2 font-medium transition-opacity hover:opacity-90 focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm">
+            <span class="material-symbols-outlined text-[16px]">toggle_off</span> <span id="btnBulkProceedLabel">Inactivate</span>
           </button>
-          <button id="btnBulkDeleteCancel" aria-label="Cancel delete" class="flex-1 bg-surface-container-high text-error h-[36px] items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest focus:ring-2 focus:ring-inset focus:ring-error focus:outline-none font-body-sm hidden">
+          <button id="btnBulkInactivateCancel" aria-label="Cancel inactivate" class="flex-1 bg-surface-container-high text-error h-[36px] items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest focus:ring-2 focus:ring-inset focus:ring-error focus:outline-none font-body-sm hidden">
             Cancel
           </button>
-          <button id="btnBulkDeleteResume" aria-label="Resume delete" class="flex-1 bg-surface-container-high text-primary h-[36px] items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm hidden">
+          <button id="btnBulkInactivateResume" aria-label="Resume inactivate" class="flex-1 bg-surface-container-high text-primary h-[36px] items-center justify-center gap-2 font-medium transition-colors hover:bg-surface-container-highest focus:ring-2 focus:ring-inset focus:ring-primary focus:outline-none font-body-sm hidden">
             Resume
           </button>
         </div>
-        <div class="mt-1 flex border border-outline-variant rounded-lg overflow-hidden h-[30px] focus-within:ring-1 focus-within:ring-primary focus-within:border-primary">
-          <input id="bulkInitialsInput" aria-label="Your initials for delete comments" class="flex-1 border-none focus:ring-0 font-body-sm px-2 py-0 placeholder:text-on-surface-variant outline-none bg-surface-container text-on-surface" placeholder="Initials for delete comments..." type="text" />
-        </div>
-        <p class="text-on-surface-variant text-[10px] mt-2">Scan counts pending vs deleted items across all pages. Deleting writes your initials into each item's Comments and clicks Delete.</p>
+        <p class="text-on-surface-variant text-[10px] mt-2">Scan counts pending vs inactive items on this page or across all pages. Inactivating unchecks each item's Active box and clicks Save — items can be re-activated later. Changing scope needs a new Scan.</p>
       </section>
 
       <!-- Tab Pane: Presets -->
@@ -213,7 +301,7 @@
 
     <!-- Footer -->
     <footer class="fixed bottom-0 w-full p-[8px] px-container-padding bg-surface-container border-t border-outline-variant flex justify-between items-center z-10">
-<      <span class="font-label-caps text-on-surface-variant">v0.9.0</span>
+<      <span class="font-label-caps text-on-surface-variant">v0.12.5</span>
       <div class="flex gap-4">
         <button id="btnExportJson" aria-label="Export JSON" class="text-primary text-[11px] font-medium hover:underline opacity-80 hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Export JSON</button>
         <button id="btnImportJsonTrigger" aria-label="Import JSON" class="text-primary text-[11px] font-medium hover:underline opacity-80 hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm">Import JSON</button>

@@ -1,4 +1,4 @@
-# Cola - CMS Module Duplicator (v0.9.0)
+# Cola (v0.11.1)
 
 **Cola** is a lightweight Google Chrome Extension (Manifest V3) built to clone and duplicate full module configurations in the Q4 CMS (Evergreen and Legacy) across pages, sections, and client projects with a single click.
 
@@ -20,7 +20,7 @@ Follow these steps to load the extension in Developer Mode:
 4. In the top-left corner, click **"Load unpacked"**.
 5. Select this project folder:
    `clone-module/`
-6. **"Cola - CMS Module Duplicator"** is now active and ready to use!
+6. **"Cola"** is now active and ready to use!
 7. *(Tip)*: Click the puzzle icon 🧩 on the Chrome toolbar and pin 📌 **Cola** for instant access.
 
 ---
@@ -53,8 +53,8 @@ Follow these steps to load the extension in Developer Mode:
 - Copy a page's properties (incl. Select2, document pickers, Page Type) and all its active modules (sequential crawl reusing the module cloner).
 - Paste with Properties ✓ / Modules ✓ checkboxes: applies properties, inactivates existing destination modules, provisions each module 2-step (top-3 → Save → full → Save) returning via the Section tab, saving the mother page between creations. Closest-match selects, wrong-page abort, full trace. Manual page Save for props.
 
-### 7. Bulk Delete List Items
-- Scan a CMS list grid across all pages (directed pager walk, termination guaranteed), then delete every pending item: fills required Comments with your initials and clicks Delete per item, verifying the delete badge. Cancel/Resume anytime, FAB controls, last-run report.
+### 7. Bulk Inactivate List Items
+- Scan a CMS list grid on the current page or across all pages (page-scope selector, this-page default; all-pages keeps the directed pager walk with guaranteed termination), then inactivate every pending item: unchecks each item's Active box and clicks Save per item, verifying the checkbox on the reloaded item page. Cancel/Resume anytime, FAB controls, last-run report. Reversible — items can be re-activated.
 
 ---
 
@@ -107,10 +107,10 @@ clone-module/
 │   └── popup.css            # Clean popup styling
 ├── scripts/
 │   ├── content.js           # Content script: module/page extract+inject, toolbars, message router
-│   ├── content-main.js      # MAIN-world bridge (editors, Save/Delete clicks, postbacks)
+ │   ├── content-main.js      # MAIN-world bridge (editors, Save/inactivate clicks, postbacks)
 │   ├── branding.js          # Global Branding 7-panel clone engine
 │   ├── page.js              # Page properties + modules crawl/provision engine
-│   ├── bulk-delete.js       # List scan + batch delete engine (+ own overlay CSS)
+ │   ├── bulk-inactivate.js # List scan + batch inactivate engine (+ own overlay CSS)
 │   └── floating-toolbar.css # In-page toolbar and toast styles
 ├── icons/
 │   ├── icon-16.png

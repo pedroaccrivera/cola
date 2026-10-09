@@ -61,10 +61,155 @@ document.addEventListener("DOMContentLoaded", async () => {
     }, 3000);
   }
 
-  // Get active tab helper
-  async function getActiveTab() {
+  // Get active tab helper (raw query — used only to (re)pin, see below)
+  async function queryActiveTab() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     return tab;
+  }
+
+  // ---- Tab pinning (v0.12.4) ----
+  // The popup is bound to the tab where it was OPENED. Every action targets
+  // the pinned tab — never "whatever tab is active now" — so leaving the
+  // popup in the background while opening other CMS tabs can't redirect
+  // copy/paste/crawl/bulk runs into the wrong tab.
+  let pinnedTab = null; // { id, url, title }
+  let pinnedTabMissing = false;
+
+  async function getActiveTab() {
+    if (!pinnedTab) {
+      try {
+        const tab = await queryActiveTab();
+        if (tab?.id != null) {
+          pinnedTab = { id: tab.id, url: tab.url || "", title: tab.title || "" };
+        }
+      } catch (_) {}
+    }
+    if (pinnedTabMissing) {
+      throw new Error("The pinned tab was closed. Click 'Use current tab' in the banner above and try again.");
+    }
+    return pinnedTab;
+  }
+
+  async function repinToCurrentTab() {
+    const tab = await queryActiveTab();
+    if (!tab?.id) throw new Error("No active tab found.");
+    pinnedTab = { id: tab.id, url: tab.url || "", title: tab.title || "" };
+    pinnedTabMissing = false;
+    await renderPinBanner();
+    return pinnedTab;
+  }
+
+  /** Advisory owner payload stored on long runs (content scripts persist it). */
+  function ownerOf(tab) {
+    if (!tab || tab.id == null) return null;
+    return { ownerTabId: tab.id, ownerUrl: String(tab.url || "").slice(0, 200) };
+  }
+
+  function shortTabLabel(tab) {
+    if (!tab) return "unknown tab";
+    const t = (tab.title || "").trim();
+    if (t) return t.length > 44 ? t.slice(0, 43) + "…" : t;
+    try {
+      const u = new URL(tab.url || "");
+      return (u.hostname + u.pathname).slice(0, 44);
+    } catch (_) {}
+    return "tab " + (tab.id ?? "?");
+  }
+
+  // Long-run states watched for cross-tab conflicts.
+  const PIN_RUNS = [
+    { key: "q4_page_crawl", label: "Page contents crawl", claim: "PAGE_CRAWL_CLAIM",
+      isActive: (s) => !!(s && s.queue) },
+    { key: "q4_page_paste", label: "Page modules paste", claim: "PAGE_PASTE_CLAIM",
+      isActive: (s) => !!(s && s.phase) },
+    { key: "q4_bulk_inact_scan", label: "Bulk scan", claim: "BULK_CLAIM",
+      isActive: (s) => !!(s && !s.done) },
+    { key: "q4_bulk_inact_state", label: "Bulk inactivate", claim: "BULK_CLAIM",
+      isActive: (s) => !!(s && s.phase) },
+    { key: "q4_person_bulk", label: "Department copy", claim: "PERSON_BULK_CLAIM",
+      isActive: (s) => !!(s && s.queue && !s.finished) },
+    { key: "q4_person_paste", label: "Department paste", claim: "PERSON_BULK_PASTE_CLAIM",
+      isActive: (s) => !!(s && s.queue && !s.finished) },
+  ];
+
+  async function getPinConflicts() {
+    const keys = PIN_RUNS.map(r => r.key);
+    let stored = {};
+    try { stored = await chrome.storage.local.get(keys); } catch (_) {}
+    const active = [];
+    PIN_RUNS.forEach(r => {
+      const s = stored[r.key];
+      if (r.isActive(s)) {
+        active.push({
+          ...r,
+          ownerTabId: (s && s.ownerTabId != null) ? s.ownerTabId : null,
+          foreign: !!(pinnedTab && s && s.ownerTabId != null && s.ownerTabId !== pinnedTab.id),
+        });
+      }
+    });
+    return active;
+  }
+
+  async function renderPinBanner() {
+    const el = document.getElementById("tabPinBanner");
+    if (!el) return;
+    // Pin on first render so the banner reflects the opening tab.
+    if (!pinnedTab) {
+      try {
+        const tab = await queryActiveTab();
+        if (tab?.id != null) pinnedTab = { id: tab.id, url: tab.url || "", title: tab.title || "" };
+      } catch (_) {}
+    }
+    const conflicts = await getPinConflicts();
+    const foreign = conflicts.filter(c => c.foreign);
+    let html = `<div class="flex items-center justify-between gap-2">` +
+      `<span class="text-on-surface-variant text-[11px]">📌 <span class="text-on-surface font-medium">${esc(shortTabLabel(pinnedTab))}</span></span>` +
+      `<button data-pin-action="repin" class="text-primary text-[11px] font-medium hover:underline focus:outline-none focus:ring-1 focus:ring-primary rounded px-1" title="Bind the popup to the tab that is active now">Use current tab</button>` +
+      `</div>`;
+    if (foreign.length) {
+      html += `<div class="mt-1 p-1.5 bg-error-container text-on-error-container border border-error rounded-md text-[11px]">` +
+        `⚠ Active run (${esc(foreign.map(f => f.label).join(", "))}) belongs to another tab. ` +
+        `Actions below target the pinned tab and the run will NOT follow.` +
+        `<div class="mt-1"><button data-pin-action="claim" class="font-medium underline focus:outline-none rounded px-1" title="Move the active run(s) into the pinned tab and resume there">Resume runs here instead</button></div>` +
+        `</div>`;
+    } else if (conflicts.length) {
+      html += `<div class="mt-1 text-primary text-[11px]">▶ Run active on this tab (${esc(conflicts.map(c => c.label).join(", "))}). Keep this tab focused until it finishes.</div>`;
+    }
+    el.innerHTML = html;
+    el.querySelectorAll("[data-pin-action]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        try {
+          if (btn.dataset.pinAction === "repin") {
+            await repinToCurrentTab();
+            showNotification("Popup now bound to the current tab.");
+          } else if (btn.dataset.pinAction === "claim") {
+            const tab = await getActiveTab();
+            if (!tab?.id) return;
+            const runs = await getPinConflicts();
+            const todo = runs.filter(r => r.foreign);
+            if (!todo.length) {
+              showNotification("Nothing foreign to claim.");
+              return;
+            }
+            const sent = new Set();
+            let ok = 0, fail = "";
+            for (const r of todo) {
+              if (sent.has(r.claim)) continue;
+              sent.add(r.claim);
+              try {
+                const res = await sendMessageToTab(tab.id, { action: r.claim, owner: ownerOf(tab) });
+                if (res && res.success) ok++;
+                else fail = (res && res.error) || "unknown";
+              } catch (e) { fail = e.message; }
+            }
+            await renderPinBanner();
+            showNotification(ok ? `Run(s) moved to this tab (${ok}).` : ("Claim failed: " + fail), ok ? "success" : "error");
+          }
+        } catch (err) {
+          showNotification(err.message, "error");
+        }
+      });
+    });
   }
 
   // Send message to active tab with injection fallback
@@ -72,14 +217,20 @@ document.addEventListener("DOMContentLoaded", async () => {
     try {
       return await chrome.tabs.sendMessage(tabId, message);
     } catch (err) {
+      const firstMsg = String((err && err.message) || err);
+      if (/no tab with id|tab.*closed|no longer exists/i.test(firstMsg)) {
+        pinnedTabMissing = true;
+        try { await renderPinBanner(); } catch (_) {}
+        throw new Error("The pinned tab was closed. Click 'Use current tab' in the banner above and try again.");
+      }
       try {
         await chrome.scripting.insertCSS({
           target: { tabId },
-          files: ["scripts/floating-toolbar.css", "scripts/bulk-delete.css"]
+          files: ["scripts/floating-toolbar.css", "scripts/bulk-inactivate.css"]
         });
         await chrome.scripting.executeScript({
           target: { tabId },
-          files: ["scripts/branding.js", "scripts/page.js", "scripts/content.js", "scripts/bulk-delete.js"]
+          files: ["scripts/tab-binding.js", "scripts/branding.js", "scripts/page.js", "scripts/person.js", "scripts/content.js", "scripts/bulk-inactivate.js"]
         });
         return await chrome.tabs.sendMessage(tabId, message);
       } catch (injectErr) {
@@ -1136,7 +1287,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const modsDataCount = Object.keys((q4_page_snapshot.modules && q4_page_snapshot.modules.data) || {}).length;
         if (selection.modules && modsDataCount > 0) {
           // Destructive path → explicit confirmation gate (v0.7.5).
-          showModulesPasteConfirm(q4_page_snapshot, selection, tab.id);
+          showModulesPasteConfirm(q4_page_snapshot, selection, tab);
           return;
         }
         if (selection.modules && modsDataCount === 0) {
@@ -1161,8 +1312,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // ---- Modules paste confirmation gate (v0.7.5, destructive) ----
-  async function showModulesPasteConfirm(snapshot, selection, tabId) {
+  async function showModulesPasteConfirm(snapshot, selection, tab) {
     if (!pagePasteReport) return;
+    const tabId = tab?.id;
     const modsDataCount = Object.keys((snapshot.modules && snapshot.modules.data) || {}).length;
     const propsNote = selection.props ? `paste ${snapshot.properties?.count || 0} properties, ` : "";
     pagePasteReport.innerHTML =
@@ -1185,7 +1337,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           renderPagePasteReport(r1);
         }
         showNotification("Starting inactivation… the tab will navigate.");
-        const r2 = await sendMessageToTab(tabId, { action: "PAGE_PASTE_MODULES_START", selection });
+        const r2 = await sendMessageToTab(tabId, { action: "PAGE_PASTE_MODULES_START", selection, owner: ownerOf(tab) });
         if (r2 && r2.success) {
           showNotification(r2.total ? `Inactivating ${r2.total} modules…` : "Nothing to inactivate.");
           window.close();
@@ -1307,7 +1459,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const tab = await getActiveTab();
         if (!tab?.id) return;
         showNotification("Starting module crawl… the tab will navigate.");
-        const res = await sendMessageToTab(tab.id, { action: "PAGE_CRAWL_START" });
+        const res = await sendMessageToTab(tab.id, { action: "PAGE_CRAWL_START", owner: ownerOf(tab) });
         if (res && res.success) {
           showNotification(`Crawling ${res.total} modules…`);
           window.close();
@@ -1320,11 +1472,44 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  // ---- Bulk delete scan (v0.8.0, read-only) ----
+  // ---- Bulk inactivate scan (v0.8.0, read-only) ----
   const bulkStatus = document.getElementById("bulkStatus");
   const btnBulkScan = document.getElementById("btnBulkScan");
   const btnBulkCancel = document.getElementById("btnBulkCancel");
-  const bulkInitialsInput = document.getElementById("bulkInitialsInput");
+
+  // ---- Bulk page scope (v0.11.0): 'single' (this page, default) | 'all' ----
+  const btnBulkScopeSingle = document.getElementById("btnBulkScopeSingle");
+  const btnBulkScopeAll = document.getElementById("btnBulkScopeAll");
+
+  async function getBulkScope() {
+    try {
+      const { q4_bulk_scope } = await chrome.storage.local.get("q4_bulk_scope");
+      return q4_bulk_scope === "all" ? "all" : "single";
+    } catch (_) { return "single"; }
+  }
+
+  function paintBulkScope(scope) {
+    const single = scope !== "all";
+    if (btnBulkScopeSingle) {
+      btnBulkScopeSingle.setAttribute("aria-pressed", String(single));
+      btnBulkScopeSingle.classList.toggle("text-on-surface", single);
+      btnBulkScopeSingle.classList.toggle("text-on-surface-variant", !single);
+    }
+    if (btnBulkScopeAll) {
+      btnBulkScopeAll.setAttribute("aria-pressed", String(!single));
+      btnBulkScopeAll.classList.toggle("text-on-surface", !single);
+      btnBulkScopeAll.classList.toggle("text-on-surface-variant", single);
+    }
+  }
+
+  async function setBulkScope(scope) {
+    try { await chrome.storage.local.set({ q4_bulk_scope: scope }); } catch (_) {}
+    paintBulkScope(scope);
+    try { await updateBulkView(); } catch (_) {}
+  }
+
+  if (btnBulkScopeSingle) btnBulkScopeSingle.addEventListener("click", () => setBulkScope("single"));
+  if (btnBulkScopeAll) btnBulkScopeAll.addEventListener("click", () => setBulkScope("all"));
 
   function setBulkCancelVisible(show) {
     if (!btnBulkCancel) return;
@@ -1333,7 +1518,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   const btnBulkResume = document.getElementById("btnBulkResume");
-  const btnBulkDeleteResume = document.getElementById("btnBulkDeleteResume");
+  const btnBulkInactivateResume = document.getElementById("btnBulkInactivateResume");
 
   function setBulkResumeVisible(show) {
     if (!btnBulkResume) return;
@@ -1341,10 +1526,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     btnBulkResume.classList.toggle("flex", show);
   }
 
-  function setBulkDeleteResumeVisible(show) {
-    if (!btnBulkDeleteResume) return;
-    btnBulkDeleteResume.classList.toggle("hidden", !show);
-    btnBulkDeleteResume.classList.toggle("flex", show);
+  function setBulkInactivateResumeVisible(show) {
+    if (!btnBulkInactivateResume) return;
+    btnBulkInactivateResume.classList.toggle("hidden", !show);
+    btnBulkInactivateResume.classList.toggle("flex", show);
   }
 
   async function sendBulkResume() {
@@ -1364,78 +1549,86 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   if (btnBulkResume) btnBulkResume.addEventListener("click", sendBulkResume);
-  if (btnBulkDeleteResume) btnBulkDeleteResume.addEventListener("click", sendBulkResume);
+  if (btnBulkInactivateResume) btnBulkInactivateResume.addEventListener("click", sendBulkResume);
 
   async function updateBulkView() {
     if (!bulkStatus) return;
-    const { q4_bulk_scan } = await chrome.storage.local.get("q4_bulk_scan");
-    if (!q4_bulk_scan) {
+    const { q4_bulk_inact_scan } = await chrome.storage.local.get("q4_bulk_inact_scan");
+    if (!q4_bulk_inact_scan) {
       bulkStatus.textContent = "Open a CMS list page and click Scan.";
       setBulkCancelVisible(false);
-      await updateBulkDeleteView();
+      await updateBulkInactivateView();
       return;
     }
-    const t = q4_bulk_scan.totals || { pending: 0, deleted: 0 };
-    const pages = (q4_bulk_scan.visited || []).length;
-    if (q4_bulk_scan.done) {
-      bulkStatus.innerHTML = `<span class="text-on-surface">✓ Scan complete: ${t.pending} pending, ${t.deleted} already deleted, across ${pages} page(s).</span>`;
+    const t = q4_bulk_inact_scan.totals || { pending: 0, inactivated: 0 };
+    const pages = (q4_bulk_inact_scan.visited || []).length;
+    const single = (q4_bulk_inact_scan.scope || "all") !== "all";
+    const scopePage = q4_bulk_inact_scan.scopePage;
+    if (q4_bulk_inact_scan.done) {
+      bulkStatus.innerHTML = single
+        ? `<span class="text-on-surface">✓ Scan complete (this page${scopePage != null ? " " + scopePage : ""}): ${t.pending} pending, ${t.inactivated} already inactive.</span>`
+        : `<span class="text-on-surface">✓ Scan complete: ${t.pending} pending, ${t.inactivated} already inactive, across ${pages} page(s).</span>`;
       setBulkCancelVisible(false);
     } else {
-      bulkStatus.innerHTML = `<span class="text-on-surface">Scanning… ${t.pending + t.deleted} rows seen on ${pages} page(s).</span> Do not close the tab; it paginates automatically.`;
+      bulkStatus.innerHTML = `<span class="text-on-surface">Scanning… ${t.pending + t.inactivated} rows seen on ${pages} page(s).</span> Do not close the tab; it paginates automatically.`;
       setBulkCancelVisible(true);
     }
     // v0.8.5: Resume offered whenever an unfinished scan exists.
     try {
-      const active = q4_bulk_scan && !q4_bulk_scan.done;
+      const active = q4_bulk_inact_scan && !q4_bulk_inact_scan.done;
       setBulkResumeVisible(!!active);
     } catch (_) {}
-    await updateBulkDeleteView();
+    await updateBulkInactivateView();
   }
 
-  // ---- Bulk delete run (v0.8.4) ----
-  const bulkDeleteStatus = document.getElementById("bulkDeleteStatus");
+  // ---- Bulk inactivate run (v0.10.0; delete run before it) ----
+  const bulkInactivateStatus = document.getElementById("bulkInactivateStatus");
   const bulkProceedRow = document.getElementById("bulkProceedRow");
   const btnBulkProceed = document.getElementById("btnBulkProceed");
   const btnBulkProceedLabel = document.getElementById("btnBulkProceedLabel");
-  const btnBulkDeleteCancel = document.getElementById("btnBulkDeleteCancel");
+  const btnBulkInactivateCancel = document.getElementById("btnBulkInactivateCancel");
 
-  function setBulkDeleteCancelVisible(show) {
-    if (!btnBulkDeleteCancel) return;
-    btnBulkDeleteCancel.classList.toggle("hidden", !show);
-    btnBulkDeleteCancel.classList.toggle("flex", show);
+  function setBulkInactivateCancelVisible(show) {
+    if (!btnBulkInactivateCancel) return;
+    btnBulkInactivateCancel.classList.toggle("hidden", !show);
+    btnBulkInactivateCancel.classList.toggle("flex", show);
   }
 
-  async function updateBulkDeleteView() {
+  async function updateBulkInactivateView() {
     if (!bulkProceedRow) return;
-    const { q4_bulk_scan, q4_bulk_state, q4_bulk_last } = await chrome.storage.local.get(["q4_bulk_scan", "q4_bulk_state", "q4_bulk_last"]);
-    const pending = (q4_bulk_scan && q4_bulk_scan.done) ? ((q4_bulk_scan.totals || {}).pending || 0) : 0;
-    if (q4_bulk_state && q4_bulk_state.phase) {
+    const { q4_bulk_inact_scan, q4_bulk_inact_state, q4_bulk_inact_last } = await chrome.storage.local.get(["q4_bulk_inact_scan", "q4_bulk_inact_state", "q4_bulk_inact_last"]);
+    const pending = (q4_bulk_inact_scan && q4_bulk_inact_scan.done) ? ((q4_bulk_inact_scan.totals || {}).pending || 0) : 0;
+    const scanSingle = !!(q4_bulk_inact_scan && q4_bulk_inact_scan.scope === "single");
+    const scanPage = q4_bulk_inact_scan ? q4_bulk_inact_scan.scopePage : null;
+    if (q4_bulk_inact_state && q4_bulk_inact_state.phase) {
       bulkProceedRow.classList.remove("hidden");
-      const done = (q4_bulk_state.done || []).length;
-      const errs = Object.keys(q4_bulk_state.errors || {}).length;
-      const total = q4_bulk_state.total || pending;
-      const phaseLabel = q4_bulk_state.phase === "verify" ? "Verifying" : "Deleting";
-      if (btnBulkProceedLabel) btnBulkProceedLabel.textContent = `${phaseLabel}… ${done}/${total}`;
+      const done = (q4_bulk_inact_state.done || []).length;
+      const errs = Object.keys(q4_bulk_inact_state.errors || {}).length;
+      const total = q4_bulk_inact_state.total || pending;
+      const phaseLabel = q4_bulk_inact_state.phase === "verify" ? "Verifying" : "Inactivating";
+      const runScope = q4_bulk_inact_state.scope === "single" && q4_bulk_inact_state.scopePage != null ? ` (page ${q4_bulk_inact_state.scopePage})` : "";
+      if (btnBulkProceedLabel) btnBulkProceedLabel.textContent = `${phaseLabel}… ${done}/${total}${runScope}`;
       if (btnBulkProceed) btnBulkProceed.disabled = true;
-      if (bulkDeleteStatus) bulkDeleteStatus.innerHTML = `<span class="text-on-surface">${phaseLabel}… ${done}/${total} done${errs ? ` • ${errs} failed` : ""}.</span> Do not close the tab.`;
-      setBulkDeleteCancelVisible(true);
-      setBulkDeleteResumeVisible(true);
+      if (bulkInactivateStatus) bulkInactivateStatus.innerHTML = `<span class="text-on-surface">${phaseLabel}… ${done}/${total} done${runScope}${errs ? ` • ${errs} failed` : ""}.</span> Do not close the tab.`;
+      setBulkInactivateCancelVisible(true);
+      setBulkInactivateResumeVisible(true);
       return;
     }
     if (btnBulkProceed) btnBulkProceed.disabled = false;
-    setBulkDeleteCancelVisible(false);
-    setBulkDeleteResumeVisible(false);
+    setBulkInactivateCancelVisible(false);
+    setBulkInactivateResumeVisible(false);
     if (pending > 0) {
       bulkProceedRow.classList.remove("hidden");
-      if (btnBulkProceedLabel) btnBulkProceedLabel.textContent = `Delete ${pending} items`;
-      if (bulkDeleteStatus) bulkDeleteStatus.innerHTML = `<span class="text-error">This will delete ${pending} items (initials required above). Deleted items stay deleted — Cancel keeps progress.</span>`;
+      if (btnBulkProceedLabel) btnBulkProceedLabel.textContent = scanSingle && scanPage != null ? `Inactivate ${pending} items (page ${scanPage})` : `Inactivate ${pending} items`;
+      if (bulkInactivateStatus) bulkInactivateStatus.innerHTML = `<span class="text-on-surface">This will inactivate ${pending} items${scanSingle && scanPage != null ? " on page " + scanPage : ""} (uncheck Active + Save each). Items can be re-activated — Cancel keeps progress.</span>`;
     } else {
       bulkProceedRow.classList.add("hidden");
-      if (q4_bulk_last) {
-        const errs = Object.keys(q4_bulk_last.errors || {}).length;
-        if (bulkDeleteStatus) bulkDeleteStatus.innerHTML = `<span class="text-on-surface">✓ Last run: ${q4_bulk_last.deleted} of ${q4_bulk_last.total} deleted${errs ? ` • ${errs} failed` : ""}.</span>`;
-      } else if (bulkDeleteStatus) {
-        bulkDeleteStatus.innerHTML = "";
+      if (q4_bulk_inact_last) {
+        const errs = Object.keys(q4_bulk_inact_last.errors || {}).length;
+        const lastScope = q4_bulk_inact_last.scope === "single" && q4_bulk_inact_last.scopePage != null ? ` (page ${q4_bulk_inact_last.scopePage})` : "";
+        if (bulkInactivateStatus) bulkInactivateStatus.innerHTML = `<span class="text-on-surface">✓ Last run: ${q4_bulk_inact_last.inactivated} of ${q4_bulk_inact_last.total} inactivated${lastScope}${errs ? ` • ${errs} failed` : ""}.</span>`;
+      } else if (bulkInactivateStatus) {
+        bulkInactivateStatus.innerHTML = "";
       }
     }
   }
@@ -1443,23 +1636,17 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (btnBulkProceed) {
     btnBulkProceed.addEventListener("click", async () => {
       try {
-        const initials = (bulkInitialsInput && bulkInitialsInput.value.trim()) || "";
-        if (!initials) {
-          showNotification("Enter your initials first (required Comments).", "error");
-          return;
-        }
-        await chrome.storage.local.set({ q4_bulk_initials: initials });
         const tab = await getActiveTab();
         if (!tab?.id) return;
-        const ok = confirm(`Delete scanned pending items with initials "${initials}"? This cannot be undone.`);
+        const ok = confirm(`Inactivate scanned pending items? Each item's Active box will be unchecked and saved. Items can be re-activated later.`);
         if (!ok) return;
-        showNotification("Starting delete… the tab will navigate.");
-        const res = await sendMessageToTab(tab.id, { action: "BULK_DELETE_START", initials });
+        showNotification("Starting inactivate… the tab will navigate.");
+        const res = await sendMessageToTab(tab.id, { action: "BULK_INACTIVATE_START", owner: ownerOf(tab) });
         if (res && res.success) {
-          showNotification(`Deleting ${res.total} items…`);
+          showNotification(`Inactivating ${res.total} items…`);
           window.close();
         } else {
-          showNotification("Delete failed: " + (res?.error || "unknown"), "error");
+          showNotification("Inactivate failed: " + (res?.error || "unknown"), "error");
         }
       } catch (err) {
         showNotification(err.message, "error");
@@ -1485,45 +1672,30 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  if (btnBulkDeleteCancel) {
-    btnBulkDeleteCancel.addEventListener("click", async () => {
+  if (btnBulkInactivateCancel) {
+    btnBulkInactivateCancel.addEventListener("click", async () => {
       try {
         const tab = await getActiveTab();
         if (tab?.id) {
-          try { await sendMessageToTab(tab.id, { action: "BULK_DELETE_CANCEL" }); } catch (_) {}
+          try { await sendMessageToTab(tab.id, { action: "BULK_INACTIVATE_CANCEL" }); } catch (_) {}
         } else {
-          await chrome.storage.local.remove("q4_bulk_state");
+          await chrome.storage.local.remove("q4_bulk_inact_state");
         }
-        await updateBulkDeleteView();
-        showNotification("Delete cancelled. Deleted items stay deleted.");
+        await updateBulkInactivateView();
+        showNotification("Inactivate cancelled. Already inactivated items stay inactive.");
       } catch (err) {
         showNotification(err.message, "error");
       }
     });
   }
 
-  async function loadBulkInitials() {
-    if (!bulkInitialsInput) return;
-    const { q4_bulk_initials } = await chrome.storage.local.get("q4_bulk_initials");
-    if (q4_bulk_initials) bulkInitialsInput.value = q4_bulk_initials;
-  }
-
-  if (bulkInitialsInput) {
-    bulkInitialsInput.addEventListener("change", async () => {
-      await chrome.storage.local.set({ q4_bulk_initials: bulkInitialsInput.value.trim() });
-    });
-  }
-
   if (btnBulkScan) {
     btnBulkScan.addEventListener("click", async () => {
       try {
-        if (bulkInitialsInput && bulkInitialsInput.value.trim()) {
-          await chrome.storage.local.set({ q4_bulk_initials: bulkInitialsInput.value.trim() });
-        }
         const tab = await getActiveTab();
         if (!tab?.id) return;
         showNotification("Scanning list… the tab will paginate.");
-        const res = await sendMessageToTab(tab.id, { action: "BULK_SCAN_START" });
+        const res = await sendMessageToTab(tab.id, { action: "BULK_SCAN_START", owner: ownerOf(tab) });
         if (res && res.success) {
           showNotification("Scan running…");
           window.close();
@@ -1543,7 +1715,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (tab?.id) {
           try { await sendMessageToTab(tab.id, { action: "BULK_SCAN_CANCEL" }); } catch (_) {}
         } else {
-          await chrome.storage.local.remove("q4_bulk_scan");
+          await chrome.storage.local.remove("q4_bulk_inact_scan");
         }
         await updateBulkView();
         showNotification("Scan cancelled. Progress so far is kept.");
@@ -1555,12 +1727,568 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   try {
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === "local" && changes.q4_bulk_scan) updateBulkView();
-      if (area === "local" && (changes.q4_bulk_state || changes.q4_bulk_last)) updateBulkDeleteView();
+      if (area === "local" && changes.q4_bulk_inact_scan) updateBulkView();
+      if (area === "local" && (changes.q4_bulk_inact_state || changes.q4_bulk_inact_last)) updateBulkInactivateView();
+    });
+  } catch (_) {}
+
+  // ---- People (v0.12.0: person copy + paste + ZIP) ----
+  const personSummary = document.getElementById("personSummary");
+  const personImagesList = document.getElementById("personImagesList");
+  const personPasteReport = document.getElementById("personPasteReport");
+  const personZipStatus = document.getElementById("personZipStatus");
+  const btnPersonCopy = document.getElementById("btnPersonCopy");
+  const btnPersonPaste = document.getElementById("btnPersonPaste");
+  const btnPersonZip = document.getElementById("btnPersonZip");
+  const btnPersonExport = document.getElementById("btnPersonExport");
+  const btnPersonImportTrigger = document.getElementById("btnPersonImportTrigger");
+  const personImportFile = document.getElementById("personImportFile");
+
+  async function updatePersonView() {
+    if (!personSummary) return;
+    const { q4_person_snapshot } = await chrome.storage.local.get("q4_person_snapshot");
+    if (!q4_person_snapshot || !q4_person_snapshot.fields) {
+      personSummary.textContent = "No person copied yet. Open a Person editor in the CMS and click Copy.";
+      if (personImagesList) personImagesList.innerHTML = `<span class="text-on-surface-variant text-[11px]">Images will be listed here after Copy.</span>`;
+      return;
+    }
+    const n = Object.keys(q4_person_snapshot.fields).length;
+    const imgs = (q4_person_snapshot.images || []).filter(im => im.cmsPath);
+    const when = q4_person_snapshot.extractedAt ? new Date(q4_person_snapshot.extractedAt).toLocaleString() : "";
+    const proj = q4_person_snapshot.projectId ? ` • ${q4_person_snapshot.projectId}` : "";
+    const dept = q4_person_snapshot.department && q4_person_snapshot.department.text ? ` • ${q4_person_snapshot.department.text}` : "";
+    personSummary.textContent = `"${q4_person_snapshot.name || "Person"}" (${n} fields • ${imgs.length} images${proj}${dept}) • ${when}`;
+    if (personImagesList) {
+      if (!(q4_person_snapshot.images || []).length) {
+        personImagesList.innerHTML = `<span class="text-on-surface-variant text-[11px]">No image slots found on this person.</span>`;
+      } else {
+        personImagesList.innerHTML = q4_person_snapshot.images.map(im => {
+          const state = im.cmsPath ? "set" : "empty";
+          const stateCls = im.cmsPath ? "text-primary" : "text-on-surface-variant";
+          return `
+          <div class="flex justify-between items-center gap-2 py-[3px] border-b border-outline-variant">
+            <div class="min-w-0">
+              <div class="truncate text-on-surface text-[12px]">${esc(im.label || im.slot)}</div>
+              <div class="text-on-surface-variant font-mono-data text-[10px] truncate">${esc(im.cmsPath || "(empty)")}</div>
+            </div>
+            <span class="shrink-0 text-[10px] font-medium ${stateCls}">${esc(state)}</span>
+          </div>`;
+        }).join("");
+      }
+    }
+  }
+
+  function renderPersonPasteReport(res) {
+    if (!personPasteReport) return;
+    if (!res) {
+      personPasteReport.textContent = "No person paste yet.";
+      return;
+    }
+    updatePersonReportView();
+  }
+
+  async function updatePersonReportView() {
+    if (!personPasteReport) return;
+    const { q4_person_snapshot } = await chrome.storage.local.get("q4_person_snapshot");
+    const rep = q4_person_snapshot && q4_person_snapshot.lastPaste;
+    if (!rep || !rep.missed) {
+      personPasteReport.textContent = "No person paste yet. Paste a person snapshot to generate one.";
+      return;
+    }
+    const active = rep.missed;
+    const when = rep.at ? new Date(rep.at).toLocaleString() : "";
+    if (!active.length) {
+      personPasteReport.innerHTML = `<span class="text-on-surface">✓ Last paste (${esc(when)}): ${rep.applied || 0} applied, 0 need review.</span>`;
+      return;
+    }
+    let html = `<div class="mb-1 text-on-surface font-medium">${rep.applied || 0} applied • ${active.length} need review • ${esc(when)}</div>`;
+    active.forEach(m => {
+      html += `<div class="flex justify-between items-start gap-2 py-[2px] border-b border-outline-variant">
+        <div class="min-w-0"><div class="truncate text-on-surface">${esc(m.label || m.key || "field")}</div>
+        <div class="text-on-surface-variant truncate font-mono-data text-[10px]">${esc((m.wanted ? `copied: "${String(m.wanted).slice(0, 60)}" — ` : "") + (m.reason || ""))}</div></div>
+      </div>`;
+    });
+    if (rep.editorNote) {
+      html += `<div class="text-on-surface-variant text-[10px] mt-1">Editor: ${esc(rep.editorNote)}</div>`;
+    }
+    personPasteReport.innerHTML = html;
+  }
+
+  function downloadBase64Zip(filename, base64) {
+    const bin = atob(base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i) & 0xFF;
+    const blob = new Blob([bytes], { type: "application/zip" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  if (btnPersonCopy) {
+    btnPersonCopy.addEventListener("click", async () => {
+      try {
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        showNotification("Copying person…");
+        const res = await sendMessageToTab(tab.id, { action: "PERSON_EXTRACT" });
+        if (res && res.success) {
+          await chrome.storage.local.set({ q4_person_snapshot: res.data });
+          await updatePersonView();
+          await updatePersonReportView();
+          const n = Object.keys(res.data.fields || {}).length;
+          const imgs = (res.data.images || []).filter(im => im.cmsPath).length;
+          showNotification(`Person copied! ${n} fields${imgs ? ` + ${imgs} images` : ""}.`);
+        } else {
+          showNotification("Person copy failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  if (btnPersonPaste) {
+    btnPersonPaste.addEventListener("click", async () => {
+      try {
+        const { q4_person_snapshot } = await chrome.storage.local.get("q4_person_snapshot");
+        if (!q4_person_snapshot) {
+          showNotification("No person snapshot to paste. Copy first.", "error");
+          return;
+        }
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        showNotification("Pasting person…");
+        const res = await sendMessageToTab(tab.id, { action: "PERSON_INJECT", data: q4_person_snapshot });
+        if (res && res.success) {
+          renderPersonPasteReport(res);
+          const skipped = (res.missedProps || []).length;
+          showNotification(skipped
+            ? `${res.appliedCount} pasted, ${skipped} need review (images need manual re-upload).`
+            : `${res.appliedCount} person fields pasted! Review, then Save manually.`);
+        } else {
+          showNotification("Person paste failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  if (btnPersonZip) {
+    btnPersonZip.addEventListener("click", async () => {
+      try {
+        const { q4_person_snapshot } = await chrome.storage.local.get("q4_person_snapshot");
+        if (!q4_person_snapshot) {
+          showNotification("No person snapshot. Copy first.", "error");
+          return;
+        }
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        showNotification("Downloading images and building ZIP…");
+        if (personZipStatus) personZipStatus.textContent = "Downloading images and building ZIP…";
+        const res = await sendMessageToTab(tab.id, { action: "PERSON_EXPORT_ZIP", data: q4_person_snapshot });
+        if (res && res.success && res.data) {
+          downloadBase64Zip(res.data.filename, res.data.base64);
+          const firstErr = (res.data.errors && res.data.errors[0]) || "";
+          if (personZipStatus) personZipStatus.innerHTML = `<span class="text-on-surface">✓ ${esc(res.data.filename)} (${res.data.downloaded} images downloaded${res.data.failed ? `, ${res.data.failed} failed` : ""}${res.data.empty ? `, ${res.data.empty} empty` : ""}).</span>${firstErr ? `<div class="text-error text-[10px] mt-1">First error: ${esc(firstErr.slice(0, 200))} — details in the ZIP manifest.json.</div>` : ""}`;
+          showNotification(res.data.failed
+            ? `ZIP downloaded with ${res.data.failed} missing images. Re-upload them manually.`
+            : "Person ZIP downloaded!");
+        } else {
+          if (personZipStatus) personZipStatus.textContent = "";
+          showNotification("ZIP export failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        if (personZipStatus) personZipStatus.textContent = "";
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  if (btnPersonExport) {
+    btnPersonExport.addEventListener("click", async () => {
+      const { q4_person_snapshot } = await chrome.storage.local.get("q4_person_snapshot");
+      if (!q4_person_snapshot) {
+        showNotification("No person snapshot to export.", "error");
+        return;
+      }
+      const blob = new Blob([JSON.stringify(q4_person_snapshot, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const slug = (q4_person_snapshot.name || "person").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "person";
+      a.href = url;
+      a.download = `q4-person-${slug}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showNotification("Person JSON exported!");
+    });
+  }
+
+  if (btnPersonImportTrigger && personImportFile) {
+    btnPersonImportTrigger.addEventListener("click", () => personImportFile.click());
+    personImportFile.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async (event) => {
+        try {
+          const snap = JSON.parse(event.target.result);
+          if (!snap.fields || snap.scope !== "person") throw new Error("Invalid person JSON schema.");
+          await chrome.storage.local.set({ q4_person_snapshot: snap });
+          await updatePersonView();
+          await updatePersonReportView();
+          showNotification("Person snapshot imported!");
+        } catch (err) {
+          showNotification("Error reading JSON: " + err.message, "error");
+        }
+      };
+      reader.readAsText(file);
+      personImportFile.value = "";
+    });
+  }
+
+  // ---- People department bulk (v0.13.0) ----
+  const personBulkSummary = document.getElementById("personBulkSummary");
+  const personBulkStatus = document.getElementById("personBulkStatus");
+  const btnPersonBulkStart = document.getElementById("btnPersonBulkStart");
+  const btnPersonBulkCancel = document.getElementById("btnPersonBulkCancel");
+  const btnPersonBulkResume = document.getElementById("btnPersonBulkResume");
+  const btnPersonBulkZip = document.getElementById("btnPersonBulkZip");
+  const personBulkPersons = document.getElementById("personBulkPersons");
+
+  async function loadBulkPerson(itemId) {
+    const { q4_person_bulk } = await chrome.storage.local.get("q4_person_bulk");
+    const snap = q4_person_bulk && q4_person_bulk.persons && q4_person_bulk.persons[itemId];
+    if (!snap) {
+      showNotification("Person no longer in the department copy.", "error");
+      return null;
+    }
+    await chrome.storage.local.set({ q4_person_snapshot: snap });
+    await updatePersonView();
+    await updatePersonReportView();
+    return snap;
+  }
+
+  async function renderBulkPersons(state) {
+    if (!personBulkPersons) return;
+    const ids = ((state && state.done) || []).filter(id => state.persons && state.persons[id]);
+    if (!ids.length) {
+      personBulkPersons.innerHTML = `<span class="text-on-surface-variant text-[11px]">Persons will be listed here after a department copy.</span>`;
+      return;
+    }
+    personBulkPersons.innerHTML = "";
+    ids.forEach((id) => {
+      const snap = state.persons[id];
+      const el = document.createElement("div");
+      el.className = "flex items-center justify-between py-[6px] border-b border-outline-variant group hover:bg-surface-container-high -mx-2 px-2";
+      el.innerHTML = `
+        <div class="flex flex-col truncate pr-2">
+          <span class="font-medium font-body-sm text-on-surface truncate">${esc(snap.name || id.slice(0, 8))}</span>
+          <span class="text-on-surface-variant font-mono-data text-[10px] mt-[1px]">${Object.keys(snap.fields || {}).length} fields • ${(snap.images || []).filter(im => im.cmsPath).length} images</span>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button class="text-primary text-[11px] font-medium hover:underline focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm" data-bulk-person-action="load" data-item="${esc(id)}" title="Load into the paste clipboard">Load</button>
+          <button class="text-primary text-[11px] font-medium hover:underline focus:outline-none focus:ring-1 focus:ring-primary rounded px-1 font-body-sm" data-bulk-person-action="paste" data-item="${esc(id)}" title="Paste directly into the open Person editor">Paste</button>
+        </div>
+      `;
+      personBulkPersons.appendChild(el);
+    });
+    personBulkPersons.querySelectorAll("[data-bulk-person-action]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const itemId = btn.dataset.item;
+        const action = btn.dataset.bulkPersonAction;
+        if (action === "load") {
+          const snap = await loadBulkPerson(itemId);
+          if (snap) showNotification(`"${snap.name}" loaded. Open the destination Person and click Paste.`);
+        } else if (action === "paste") {
+          try {
+            const snap = await loadBulkPerson(itemId);
+            if (!snap) return;
+            const tab = await getActiveTab();
+            if (!tab?.id) return;
+            const res = await sendMessageToTab(tab.id, { action: "PERSON_INJECT", data: snap });
+            if (res && res.success) {
+              showNotification(`${res.appliedCount} pasted, ${(res.missedProps || []).length} need review. Save manually.`);
+            } else {
+              showNotification("Paste failed: " + (res?.error || "unknown"), "error");
+            }
+          } catch (err) {
+            showNotification(err.message, "error");
+          }
+        }
+      });
+    });
+  }
+
+  function setBulkBtnVisible(btn, show) {
+    if (!btn) return;
+    btn.classList.toggle("hidden", !show);
+    btn.classList.toggle("flex", show);
+  }
+
+  async function updatePersonBulkView() {
+    if (!personBulkSummary) return;
+    const { q4_person_bulk } = await chrome.storage.local.get("q4_person_bulk");
+    const showCancel = (show) => setBulkBtnVisible(btnPersonBulkCancel, show);
+    const showResume = (show) => setBulkBtnVisible(btnPersonBulkResume, show);
+    if (!q4_person_bulk || !q4_person_bulk.queue) {
+      personBulkSummary.textContent = "Open a Person List in the CMS, select the department filter, then start the bulk copy.";
+      if (personBulkStatus) personBulkStatus.innerHTML = "";
+      await renderBulkPersons(null);
+      showCancel(false);
+      showResume(false);
+      return;
+    }
+    const done = (q4_person_bulk.done || []).length;
+    const errs = Object.keys(q4_person_bulk.errors || {}).length;
+    const total = q4_person_bulk.total || (done + q4_person_bulk.queue.length + errs);
+    const dept = (q4_person_bulk.department && q4_person_bulk.department.text) || "department";
+    if (q4_person_bulk.finished) {
+      personBulkSummary.innerHTML = `<span class="text-on-surface">✓ Department copy complete: ${done} of ${total} persons ("${esc(dept)}")${errs ? ` • ${errs} failed` : ""}.</span>`;
+      if (personBulkStatus) personBulkStatus.innerHTML = `<span class="text-on-surface">Download the department ZIP below — it contains every person plus all images.</span>`;
+      await renderBulkPersons(q4_person_bulk);
+      showCancel(false);
+      showResume(false);
+      return;
+    }
+    personBulkSummary.innerHTML = `<span class="text-on-surface">Copying "${esc(dept)}": ${done}/${total} done${errs ? ` • ${errs} failed` : ""}.</span> Do not close the tab; it navigates automatically.`;
+    if (personBulkStatus) personBulkStatus.innerHTML = "";
+    await renderBulkPersons(q4_person_bulk);
+    showCancel(true);
+    showResume(true);
+  }
+
+  if (btnPersonBulkStart) {
+    btnPersonBulkStart.addEventListener("click", async () => {
+      try {
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        showNotification("Starting department copy… the tab will navigate.");
+        const res = await sendMessageToTab(tab.id, { action: "PERSON_BULK_START", owner: ownerOf(tab) });
+        if (res && res.success) {
+          showNotification(`Copying ${res.total} persons…`);
+          window.close();
+        } else {
+          showNotification("Department copy failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  if (btnPersonBulkCancel) {
+    btnPersonBulkCancel.addEventListener("click", async () => {
+      try {
+        const tab = await getActiveTab();
+        if (tab?.id) {
+          try { await sendMessageToTab(tab.id, { action: "PERSON_BULK_CANCEL" }); } catch (_) {}
+        } else {
+          await chrome.storage.local.remove("q4_person_bulk");
+        }
+        await updatePersonBulkView();
+        showNotification("Department copy cancelled. Persons already copied are kept.");
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  if (btnPersonBulkResume) {
+    btnPersonBulkResume.addEventListener("click", async () => {
+      try {
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        const res = await sendMessageToTab(tab.id, { action: "PERSON_BULK_RESUME" });
+        if (res && res.success) {
+          showNotification(res.resumed ? "Department copy resumed." : "Nothing to resume.");
+          if (res.resumed) window.close();
+        } else {
+          showNotification("Resume failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  if (btnPersonBulkZip) {
+    btnPersonBulkZip.addEventListener("click", async () => {
+      try {
+        const { q4_person_bulk } = await chrome.storage.local.get("q4_person_bulk");
+        if (!q4_person_bulk || !(q4_person_bulk.done || []).length) {
+          showNotification("No department copy yet. Start a department copy first.", "error");
+          return;
+        }
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        showNotification("Downloading department images and building ZIP…");
+        if (personBulkStatus) personBulkStatus.textContent = "Downloading images and building ZIP…";
+        const res = await sendMessageToTab(tab.id, { action: "PERSON_BULK_EXPORT_ZIP" });
+        if (res && res.success && res.data) {
+          downloadBase64Zip(res.data.filename, res.data.base64);
+          const firstBulkErr = (res.data.errors && res.data.errors[0]) || "";
+          if (personBulkStatus) personBulkStatus.innerHTML = `<span class="text-on-surface">✓ ${esc(res.data.filename)} (${res.data.persons} persons • ${res.data.downloaded} images downloaded${res.data.failed ? `, ${res.data.failed} failed` : ""}${res.data.empty ? `, ${res.data.empty} empty` : ""}).</span>${firstBulkErr ? `<div class="text-error text-[10px] mt-1">First error: ${esc(firstBulkErr.slice(0, 200))} — details in the ZIP manifest.json.</div>` : ""}`;
+          showNotification(res.data.failed
+            ? `Department ZIP downloaded with ${res.data.failed} missing images. Re-upload them manually.`
+            : "Department ZIP downloaded!");
+        } else {
+          if (personBulkStatus) personBulkStatus.textContent = "";
+          showNotification("Department ZIP failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        if (personBulkStatus) personBulkStatus.textContent = "";
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  // ---- People department bulk paste (auto-save + image alert) ----
+  const personBulkPasteSummary = document.getElementById("personBulkPasteSummary");
+  const personBulkPasteAlert = document.getElementById("personBulkPasteAlert");
+  const personBulkPasteReport = document.getElementById("personBulkPasteReport");
+  const btnPersonBulkPasteStart = document.getElementById("btnPersonBulkPasteStart");
+  const btnPersonBulkPasteCancel = document.getElementById("btnPersonBulkPasteCancel");
+  const btnPersonBulkPasteResume = document.getElementById("btnPersonBulkPasteResume");
+
+  async function updatePersonBulkPasteView() {
+    if (!personBulkPasteSummary) return;
+    const { q4_person_paste } = await chrome.storage.local.get("q4_person_paste");
+    const showCancel = (show) => setBulkBtnVisible(btnPersonBulkPasteCancel, show);
+    const showResume = (show) => setBulkBtnVisible(btnPersonBulkPasteResume, show);
+    if (personBulkPasteAlert) personBulkPasteAlert.classList.add("hidden");
+    if (!q4_person_paste || !q4_person_paste.queue) {
+      personBulkPasteSummary.textContent = "Open the destination Person List, then start the bulk paste. Each person is created, filled and saved automatically.";
+      if (personBulkPasteReport) personBulkPasteReport.innerHTML = `<span class="text-on-surface-variant text-[11px]">Paste results will be listed here.</span>`;
+      showCancel(false);
+      showResume(false);
+      return;
+    }
+    const done = (q4_person_paste.done || []).length;
+    const errs = Object.keys(q4_person_paste.errors || {}).length;
+    const total = q4_person_paste.total || (done + q4_person_paste.queue.length + errs);
+    const dept = (q4_person_paste.department && q4_person_paste.department.text) || "department";
+    if (q4_person_paste.finished) {
+      const pend = q4_person_paste.pendingImageCount || 0;
+      personBulkPasteSummary.innerHTML = `<span class="text-on-surface">✓ Department paste complete: ${done} of ${total} persons saved ("${esc(dept)}")${errs ? ` • ${errs} failed` : ""}.</span>`;
+      if (pend > 0 && personBulkPasteAlert) {
+        personBulkPasteAlert.classList.remove("hidden");
+        personBulkPasteAlert.textContent = `Action needed: ${pend} images still need to be uploaded. Open each person below, upload its files from the department ZIP, re-select the images and save again.`;
+      }
+      showCancel(false);
+      showResume(false);
+    } else {
+      personBulkPasteSummary.innerHTML = `<span class="text-on-surface">Pasting "${esc(dept)}": ${done}/${total} saved.</span> Do not close the tab; it navigates automatically.`;
+      showCancel(true);
+      showResume(true);
+    }
+    if (personBulkPasteReport) {
+      const rows = (q4_person_paste.done || []).map(r => {
+        const imgs = (r.images || []).length;
+        return `<div class="flex justify-between items-center gap-2 py-[3px] border-b border-outline-variant">
+          <div class="min-w-0">
+            <div class="truncate text-on-surface text-[12px]">${esc(r.name || "")}</div>
+            <div class="text-on-surface-variant font-mono-data text-[10px] truncate">${r.applied || 0} fields saved${imgs ? ` • ${imgs} images to upload` : ""}</div>
+          </div>
+          <span class="shrink-0 text-[10px] font-medium ${imgs ? "text-error" : "text-primary"}">${imgs ? imgs + " images" : "done"}</span>
+        </div>`;
+      }).join("");
+      const errRows = Object.keys(q4_person_paste.errors || {}).map(k =>
+        `<div class="text-error text-[11px] py-[2px]">Failed: ${esc(k.slice(0, 8))} — ${esc(String(q4_person_paste.errors[k]).slice(0, 120))}</div>`).join("");
+      personBulkPasteReport.innerHTML = rows + errRows ||
+        `<span class="text-on-surface-variant text-[11px]">Paste results will be listed here.</span>`;
+    }
+  }
+
+  if (btnPersonBulkPasteStart) {
+    btnPersonBulkPasteStart.addEventListener("click", async () => {
+      try {
+        const { q4_person_bulk } = await chrome.storage.local.get("q4_person_bulk");
+        if (!q4_person_bulk || !(q4_person_bulk.done || []).length) {
+          showNotification("No department copy yet. Copy a department first.", "error");
+          return;
+        }
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        showNotification("Starting department paste… the tab will navigate.");
+        const res = await sendMessageToTab(tab.id, { action: "PERSON_BULK_PASTE_START", owner: ownerOf(tab) });
+        if (res && res.success) {
+          showNotification(`Pasting ${res.total} persons with auto-save…`);
+          window.close();
+        } else {
+          showNotification("Department paste failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  if (btnPersonBulkPasteCancel) {
+    btnPersonBulkPasteCancel.addEventListener("click", async () => {
+      try {
+        const tab = await getActiveTab();
+        if (tab?.id) {
+          try { await sendMessageToTab(tab.id, { action: "PERSON_BULK_PASTE_CANCEL" }); } catch (_) {}
+        } else {
+          await chrome.storage.local.remove("q4_person_paste");
+        }
+        await updatePersonBulkPasteView();
+        showNotification("Department paste cancelled. Persons already saved stay saved.");
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  if (btnPersonBulkPasteResume) {
+    btnPersonBulkPasteResume.addEventListener("click", async () => {
+      try {
+        const tab = await getActiveTab();
+        if (!tab?.id) return;
+        const res = await sendMessageToTab(tab.id, { action: "PERSON_BULK_PASTE_RESUME" });
+        if (res && res.success) {
+          showNotification(res.resumed ? "Department paste resumed." : "Nothing to resume.");
+          if (res.resumed) window.close();
+        } else {
+          showNotification("Resume failed: " + (res?.error || "unknown"), "error");
+        }
+      } catch (err) {
+        showNotification(err.message, "error");
+      }
+    });
+  }
+
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes.q4_person_snapshot) {
+        updatePersonView();
+        updatePersonReportView();
+      }
+      if (area === "local" && changes.q4_person_bulk) updatePersonBulkView();
+      if (area === "local" && changes.q4_person_paste) updatePersonBulkPasteView();
+    });
+  } catch (_) {}
+
+  // Refresh the tab-pin banner whenever a long run changes state.
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local") return;
+      if (PIN_RUNS.some(r => changes[r.key])) {
+        try { renderPinBanner(); } catch (_) {}
+      }
     });
   } catch (_) {}
 
   // Initial render
+  await renderPinBanner();
+  await updatePersonView();
+  await updatePersonReportView();
+  await updatePersonBulkView();
+  await updatePersonBulkPasteView();
   await updateClipboardView();
   await updateHistoryView();
   await updatePresetsView();
@@ -1572,6 +2300,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   await updatePageReportView();
   await updatePageCrawlView();
   await updatePagePasteView();
-  await loadBulkInitials();
+  try { paintBulkScope(await getBulkScope()); } catch (_) {}
   await updateBulkView();
 });

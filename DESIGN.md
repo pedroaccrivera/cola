@@ -3,7 +3,7 @@
 ## Overview
 
 **Name:** Obsidian Utility  
-**Product:** Cola - CMS Module Duplicator (Chrome Extension, Manifest V3)  
+**Product:** Cola (Chrome Extension, Manifest V3)  
 **Default Theme:** Light (default), with optional Dark mode  
 **Target Platform:** Chrome extension popup (380px × 520px) + in-page floating toolbar  
 **Design Philosophy:** Power-user focused, clinical, high-density, "Command Center" aesthetic with tonal layering in dark mode and crisp outlines in light mode.
@@ -739,9 +739,13 @@ themeToggle.addEventListener('click', () => {
 | v0.8.6 | 2026-09-10 | Run observability + control + efficiency: per-page census in log/overlay (`rows/pending/badged/done/skipped/noLink`), unactionable rows reported not skipped silently, overlay updated on every decision; FAB bulk row (status + Cancel/Resume, popup closed); directed `gotoPage` jumps (`lastPendingPage`/`retryPages`/`gotoTarget`, 50-hop cap) replace forced page-1 returns
 | v0.8.7 | 2026-09-10 | FAB loads open while a bulk run (scan/delete) is active, so Cancel/Resume/progress are visible on every run navigation; still loads closed otherwise
 | v0.9.0 | 2026-09-10 | Unification (branch `release/0.9.0`): merges branding (0.6.x, incl. previously uncommitted `branding.js` + CSS), pages (0.7.x) and bulk delete (0.8.x) — single manifest (branding/page/content/bulk scripts), MAIN bridge union (extract/inject/save/pager/delete/ping), 26 message handlers, popup tabs Recent/Page/Branding/Bulk/Presets, FAB with module/page/bulk rows, all versions at 0.9.0 |
+| v0.10.0 | 2026-09-29 | Bulk delete → bulk inactivate: per-item action is now UNCHECK `input[id*="chkActive"]` + Save (ref `-sources/press-release/press-release.html`: `chkActive` + `a[onclick="workflowSubmit(); save(); ..."]`) instead of Comments + Delete; full rename (`scripts/bulk-inactivate.js`/CSS, `window.Q4BulkInact`, keys `q4_bulk_inact_*`, `BULK_INACTIVATE_*`, `q4cloner:inactivate` bridge replacing `q4cloner:delete`); initials/Comments removed from state + popup; success verified by re-reading the checkbox on the reloaded item page (BOOT_ID-gated trust: same-boot unchecked never counts as done; MAIN restores the check when Save fails and re-saves when already unchecked); list rows count `.badge-content--inactive` (+ legacy `--delete`) as out of scope; scan/pager/verify/goto machinery untouched; popup Bulk tab relabeled (reversible copy, no initials field); stale 0.9.0 scan/state keys require a fresh Scan |
+| v0.10.1 | 2026-09-29 | Fix `Inactivate failed: Bulk module not loaded` — chained `replaceAll` (`window.Q4Bulk` → `window.Q4BulkInact` after new code already used the final name) corrupted 13 refs in `content.js` to `window.Q4BulkInactInact` (FAB Cancel/Resume + `BULK_INACTIVATE_*` + `BULK_RESUME`); scan worked because its handlers were pre-rename code. Lesson: renames em massa agora terminam com checagem de identificadores duplamente sufixados |
+| v0.11.0 | 2026-09-29 | Bulk page scope: This page (default) vs All pages selector in the Bulk tab (`q4_bulk_scope` pref). Scope stamped on the scan (`scope`/`scopePage`) and inherited by the run; single-page scan counts one page with no pager walk; single-page run never sweeps — returns to the scope page via the directed goto jump when a save round-trip lands elsewhere (failures route to verify with a note, never to the full walk), verify checks the scope page once; run restamps scopePage + recounts if the user navigated between Scan and Start; scope-aware copy in popup/FAB/overlay/toast/report |
+| v0.11.1 | 2026-09-29 | Fix single-page run leaking onto page 1: the scope check in `doInactivateOnList` only ran on the no-pending-rows path, so a save round-trip landing on page 1 (listUrl reload loses pager state) found pending rows there and processed them. Scope guard moved BEFORE row processing — off-scope arrivals bounce straight back to `scopePage` via goto, local rows ignored; the old below branch now only handles on-scope exhaustion → verify |
 
 ---
 
 *Design System generated from analysis of OBSIDIAN-UTILITY-DARK.md and OBSIDIAN-UTILITY-LIGHT.md*
-*Extension: Cola - CMS Module Duplicator (Chrome Extension, Manifest V3)*
+*Extension: Cola (Chrome Extension, Manifest V3)*
 *Original CSS: adminui.v2.min.css (Q4 CMS design system reference)*

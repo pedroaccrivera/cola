@@ -1,5 +1,5 @@
 /**
- * Cola - CMS Module Duplicator
+ * Cola
  * Content MAIN bridge (v0.5.0)
  * Runs in page's MAIN world (injected via <script>). Provides faithful
  * access to CodeMirror and TinyMCE instances that are invisible from
@@ -238,38 +238,40 @@
         return { ok: false, reason: String((e && e.message) || e) };
       }
     },
-    // v0.8.4: click Delete in page context (javascript: href, same CSP
-    // story), stubbing confirm() so the required-comments validation —
-    // not a dialog — decides. Restored shortly after.
-    deleteClick: function () {
+    // v0.10.0: uncheck Active + click Save in page context
+    // (javascript: href, same CSP story as deleteClick before it).
+    // Ref: press-release.html — checkbox `input#_ctrl0_ctl19_chkActive`
+    // plus Save `a[onclick="workflowSubmit(); save(); ..."]`.
+    inactivateClick: function () {
       try {
-        const anchors = Array.prototype.slice.call(
-          document.querySelectorAll('.form-button-panel a[id*="btnDelete"]')
-        );
-        const norm = (s) => String(s == null ? '' : s).trim().replace(/\s+/g, ' ');
-        let btn = null;
-        for (const a of anchors) {
-          if (/btnDelete$/.test(a.id || '') && norm(a.textContent) === 'Delete') { btn = a; break; }
-        }
-        if (!btn) {
-          for (const a of anchors) {
-            if (norm(a.textContent) === 'Delete') { btn = a; break; }
+        const chk = document.querySelector('input[type="checkbox"][id*="chkActive"]');
+        if (!chk) return { ok: false, reason: 'Active checkbox not found' };
+        let alreadyInactive = false;
+        if (!chk.checked) {
+          alreadyInactive = true;
+        } else {
+          try { chk.click(); } catch (_) { chk.checked = false; }
+          try { chk.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
+          if (chk.checked) {
+            // The click toggled it back on (or did nothing) — force off.
+            try { chk.checked = false; } catch (_) {}
+            try { chk.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
           }
+          if (chk.checked) return { ok: false, reason: 'could not uncheck Active' };
         }
-        if (!btn) return { ok: false, reason: 'Delete button not found' };
-        let origConfirm = null;
-        try {
-          origConfirm = window.confirm;
-          window.confirm = function () { return true; };
-        } catch (_) {}
-        try { btn.click(); } catch (e) {
-          try { if (origConfirm) window.confirm = origConfirm; } catch (_) {}
-          return { ok: false, reason: String((e && e.message) || e) };
+        // Save even when already unchecked: a previous round may have
+        // unchecked without persisting (no reload), so re-saving is the
+        // retry path. On save failure, restore the check so the caller's
+        // checkbox verification can't mistake a local-only uncheck for done.
+        const saveRes = window.__Q4ClonerMain.clickSaveButton();
+        if (!saveRes || !saveRes.ok) {
+          if (!alreadyInactive) {
+            try { chk.checked = true; } catch (_) {}
+            try { chk.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
+          }
+          return { ok: false, reason: 'unchecked but ' + ((saveRes && saveRes.reason) || 'Save failed') };
         }
-        setTimeout(function () {
-          try { if (origConfirm) window.confirm = origConfirm; } catch (_) {}
-        }, 2000);
-        return { ok: true };
+        return { ok: true, alreadyInactive: alreadyInactive };
       } catch (e) {
         return { ok: false, reason: String((e && e.message) || e) };
       }
@@ -280,8 +282,8 @@
   window.addEventListener('message', function (e) {
     if (!e.data || typeof e.data.type !== 'string') return;
     if (e.data.type === 'q4cloner:ping:request') {
-      // v0.8.5: bridge liveness (handlers installed?).
-      window.postMessage({ type: 'q4cloner:ping:response', id: e.data.id, result: { ok: true, version: '0.8.5' } }, '*');
+      // v0.10.0: bridge liveness (handlers installed?).
+      window.postMessage({ type: 'q4cloner:ping:response', id: e.data.id, result: { ok: true, version: '0.11.1' } }, '*');
     } else if (e.data.type === 'q4cloner:extract:request') {
       const result = extractContentEditor();
       window.postMessage({ type: 'q4cloner:extract:response', id: e.data.id, result }, '*');
@@ -295,9 +297,9 @@
     } else if (e.data.type === 'q4cloner:pager:request') {
       const result = window.__Q4ClonerMain.pagerPostBack(e.data.target);
       window.postMessage({ type: 'q4cloner:pager:response', id: e.data.id, result }, '*');
-    } else if (e.data.type === 'q4cloner:delete:request') {
-      const result = window.__Q4ClonerMain.deleteClick();
-      window.postMessage({ type: 'q4cloner:delete:response', id: e.data.id, result }, '*');
+    } else if (e.data.type === 'q4cloner:inactivate:request') {
+      const result = window.__Q4ClonerMain.inactivateClick();
+      window.postMessage({ type: 'q4cloner:inactivate:response', id: e.data.id, result }, '*');
     }
   });
 })();

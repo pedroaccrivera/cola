@@ -1,4 +1,4 @@
-# Stitch Prompt File — Cola: CMS Module Duplicator
+# Stitch Prompt File — Cola
 
 ## App Context
 
@@ -10,7 +10,7 @@
 
 | Element | Type | Description |
 |---------|------|-------------|
-| Header bar | Brand + version | App name "Cola", subtitle "CMS Module Duplicator", version badge "v0.3" |
+| Header bar | Brand + version | App name "Cola", version badge "v0.3" |
 | Clipboard card | Status card | Shows "Empty" or "Ready" badge, module metadata (title, definition, region, properties count) when loaded, and a "Clear" action |
 | Action grid | 2-column button row | "Copy from Tab" (primary) and "Paste to Tab" (success) |
 | Tab navigation | 2 tabs | "Recent Copies (Last 10)" and "Presets" |
@@ -29,7 +29,7 @@
 ### Prompt
 
 ```
-Design a Chrome extension popup UI (380x520px) for a tool called "Cola - CMS Module Duplicator". The interface should look like it belongs inside the Q4 CMS admin panel — a corporate enterprise content management system.
+Design a Chrome extension popup UI (380x520px) for a tool called "Cola". The interface should look like it belongs inside the Q4 CMS admin panel — a corporate enterprise content management system.
 
 DESIGN SYSTEM (Q4 CMS):
 - Font family: "Open Sans" (weights 400, 600, 700)
@@ -76,7 +76,7 @@ CSS reference for headings:
   h3 { font: bold 14px "Open Sans"; color: #f1af0f; }
 
 LAYOUT STRUCTURE (top to bottom):
-1. HEADER BAR: Dark background (#2a3035), white text. Left: app name "Cola" in bold 15px Open Sans, subtitle "CMS Module Duplicator" in 11px. Right: version badge "v0.3" in a small rounded tag with #f1af0f background and dark text.
+1. HEADER BAR: Dark background (#2a3035), white text. Left: app name "Cola" in bold 15px Open Sans. Right: version badge "v0.3" in a small rounded tag with #f1af0f background and dark text.
 
 2. CLIPBOARD STATUS PANEL: A #f7f7f7 background panel with 20px/30px padding. Title "Active Clipboard" in 11px uppercase bold #545b62. Status badge: gray pill showing "Empty" or green pill showing "Ready". When ready, show module metadata in a dl/dd layout — label #545b62 on left at 180px width, value #2a3035 on right. Properties: Title, Definition, Region, Properties count. Bottom-right: red text button "Clear" (#ec6a4c).
 
@@ -102,7 +102,7 @@ VISUAL CHARACTER: Corporate, structured, consistent with enterprise CMS aestheti
 ### Prompt
 
 ```
-Design a Chrome extension popup UI (380x520px) for a tool called "Cola - CMS Module Duplicator". The design philosophy is radical minimalism — every element earns its space. No decorative elements, no emojis, no color for color's sake. The user is a power user who wants to act fast.
+Design a Chrome extension popup UI (380x520px) for a tool called "Cola". The design philosophy is radical minimalism — every element earns its space. No decorative elements, no emojis, no color for color's sake. The user is a power user who wants to act fast.
 
 TYPOGRAPHY:
 - Primary font: "Inter" (or system font stack: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif)
@@ -122,7 +122,7 @@ COLOR PALETTE:
 - No gradients, no shadows, no border-radius larger than 4px
 
 LAYOUT STRUCTURE:
-1. HEADER: Single row, no background color. Left: "Cola" in 14px/700 weight, black. Below it: "CMS Module Duplicator" in 10px/400 weight, gray. Right: "v0.3" in a simple 1px gray border pill, 10px text. Separator: 1px gray bottom border.
+1. HEADER: Single row, no background color. Left: "Cola" in 14px/700 weight, black. Right: "v0.3" in a simple 1px gray border pill, 10px text. Separator: 1px gray bottom border.
 
 2. CLIPBOARD CARD: No background, no border, no shadow. Just a subtle 1px top border separator. Title "Clipboard" in 11px/600 uppercase, gray, with letter-spacing 0.5px. Status: inline text — "Empty" in gray or "Ready" in green, no badge/pill, just colored text. When ready, show metadata as a compact table: label in gray left-aligned, value in black right-aligned, using a simple 2-column grid with 2px row gaps. Properties: Title, Definition, Region, Count. A "Clear" text button in red, 11px, aligned right.
 
@@ -148,7 +148,7 @@ VISUAL CHARACTER: Anti-design. The interface should feel like a developer tool �
 ### Prompt
 
 ```
-Design a Chrome extension popup UI (380x520px) for a tool called "Cola - CMS Module Duplicator". The design should be neo-brutalist: raw, bold, unapologetic. No soft corners, no subtle shadows, no gradients. Thick borders, flat colors, oversized type, visible structure. The interface should feel handmade and intentional, not polished by committee.
+Design a Chrome extension popup UI (380x520px) for a tool called "Cola". The design should be neo-brutalist: raw, bold, unapologetic. No soft corners, no subtle shadows, no gradients. Thick borders, flat colors, oversized type, visible structure. The interface should feel handmade and intentional, not polished by committee.
 
 TYPOGRAPHY:
 - Primary font: "Space Grotesk" or "DM Sans" (bold geometric sans-serif)
@@ -172,7 +172,7 @@ COLOR PALETTE:
 - No gradients
 
 LAYOUT STRUCTURE:
-1. HEADER: Full-width background in #1a1a1a (black). Title "COLA" in 24px/900 weight, ALL CAPS, bright yellow (#ffd600) text. Below it: "CMS MODULE DUPLICATOR" in 10px/700, white, letter-spacing 2px. Right corner: "v0.3" in a yellow pill with black text, 3px black border. The header should feel like a construction sign.
+1. HEADER: Full-width background in #1a1a1a (black). Title "COLA" in 24px/900 weight, ALL CAPS, bright yellow (#ffd600) text. Right corner: "v0.3" in a yellow pill with black text, 3px black border. The header should feel like a construction sign.
 
 2. CLIPBOARD CARD: 3px solid black border, no radius, yellow (#ffd600) background. Title "CLIPBOARD" in 11px/700 uppercase, black, letter-spacing 2px. Status: large bold text — "EMPTY" in gray or "READY" in black. When ready, show module info in a brutalist table format: 3px black border between cells, alternating white/#f0ebe3 row backgrounds. Properties stacked vertically with thick horizontal rules between them. "CLEAR" button: black text on red (#d50000) background, 3px black border, uppercase, bold.
 
@@ -198,7 +198,7 @@ VISUAL CHARACTER: Bold, raw, confident. Like a zine or a protest poster. The int
 ### Prompt
 
 ```
-Design a Chrome extension popup UI (380x520px) for a tool called "Cola - CMS Module Duplicator". The design should be disruptive — challenge conventional popup layouts — but remain extremely functional. Every pixel must serve a purpose. Think of it as a cockpit or a mission control panel for CMS administrators.
+Design a Chrome extension popup UI (380x520px) for a tool called "Cola". The design should be disruptive — challenge conventional popup layouts — but remain extremely functional. Every pixel must serve a purpose. Think of it as a cockpit or a mission control panel for CMS administrators.
 
 TYPOGRAPHY:
 - Primary font: "JetBrains Mono" or "Fira Code" (monospace — because this is a power tool)

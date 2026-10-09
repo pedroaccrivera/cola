@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Cola - CMS Module Duplicator",
-  "version": "0.9.0",
+  "name": "Cola",
+  "version": "0.12.5",
   "description": "Clone, copy and paste full Q4 CMS module configurations across pages and projects with one click.",
   "permissions": [
     "storage",
@@ -37,14 +37,16 @@
         "file:///*"
       ],
       "js": [
+        "scripts/tab-binding.js",
         "scripts/branding.js",
         "scripts/page.js",
+        "scripts/person.js",
         "scripts/content.js",
-        "scripts/bulk-delete.js"
+        "scripts/bulk-inactivate.js"
       ],
       "css": [
         "scripts/floating-toolbar.css",
-        "scripts/bulk-delete.css"
+        "scripts/bulk-inactivate.css"
       ],
       "run_at": "document_idle"
     }

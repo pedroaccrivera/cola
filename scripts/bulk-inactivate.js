@@ -1,34 +1,45 @@
 /**
- * Cola - Bulk delete for CMS list grids (v0.8.0)
+ * Cola - Bulk inactivate for CMS list grids (v0.10.0)
  * Runs in the content-script isolated world. Handles list pages whose items
  * live in `table.grid-list[id$="_dataGrid"]` (fixture:
  * -sources/list/download-list.html), one row per item with
  * `td.DataGridItemBorderLeft.grid-list-action >
- * a.grid-list-action-icon.grid-list-action-edit`, deletion state in
- * `.badge-content--delete`, and pagination in `tr.DataGridPager` via
+ * a.grid-list-action-icon.grid-list-action-edit`, inactive state in
+ * `.badge-content--inactive` (legacy `.badge-content--delete` also counts
+ * as out of scope), and pagination in `tr.DataGridPager` via
  * `javascript:__doPostBack('...','')` links (MAIN world only).
  *
- * v0.8.0 scope: READ-ONLY scan (count pending/deleted across all pages).
- * Item deletion (comments + Delete + confirm) lands in v0.8.1.
+ * v0.8.0 scope: READ-ONLY scan (count pending/inactivated across all pages).
+ * v0.10.0: per-item action is UNCHECK `input[id*="chkActive"]` + Save
+ * (ref: -sources/press-release/press-release.html), replacing the old
+ * Comments + Delete flow. Success is verified by re-reading the checkbox
+ * on the reloaded item page (same pattern as page.js doInactivateResume).
+ * v0.11.0: page scope — scan and run honor `q4_bulk_scope` ('single' =
+ * this page only, default; 'all' = pager sweep). Scope is stamped on the
+ * scan and inherited by the run; single-page mode never sweeps, returning
+ * to the scope page via the directed goto jump when a round-trip lands
+ * elsewhere.
  *
  * Storage keys (own namespace):
- *   q4_bulk_scan     - { listUrl, pages:{<n>:{pending,deleted}}, visited:[n],
- *                        totals:{pending,deleted}, done, startedAt, updatedAt, trace[] }
- *   q4_bulk_state    - delete run (v0.8.1)
- *   q4_bulk_initials - user initials for the required Comments field
+ *   q4_bulk_scope          - pref 'single'|'all' (absent = 'single')
+ *   q4_bulk_inact_scan     - { listUrl, pages:{<n>:{pending,inactivated}}, visited:[n],
+ *                        totals:{pending,inactivated}, done, startedAt, updatedAt, trace[],
+ *                        scope, scopePage }
+ *   q4_bulk_inact_state    - inactivate run (incl. scope/scopePage)
+ *   q4_bulk_inact_last     - last run summary { at, inactivated, errors, unactionable, total, scope, scopePage }
  */
 (function () {
-  if (typeof window !== 'undefined' && window.Q4Bulk) return;
+  if (typeof window !== 'undefined' && window.Q4BulkInact) return;
 
-  var VERSION = '0.9.0';
-  var SCAN_KEY = 'q4_bulk_scan';
+  var VERSION = '0.11.1';
+  var SCAN_KEY = 'q4_bulk_inact_scan';
 
   function norm(s) {
     return String(s == null ? '' : s).trim().replace(/\s+/g, ' ');
   }
 
   function clog(phase, msg) {
-    try { console.log('[cola:bulk-delete][' + phase + '] ' + msg); } catch (_) {}
+    try { console.log('[cola:bulk-inactivate][' + phase + '] ' + msg); } catch (_) {}
   }
 
   function trace(state, msg) {
@@ -58,6 +69,45 @@
     }
     try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) {}
     return Promise.resolve();
+  }
+
+  // ---------- tab binding (v0.12.4): runs resume only on the owner tab ----------
+  function tabBindRun(key, state, owner) {
+    try {
+      if (typeof window !== 'undefined' && window.Q4TabBinding) window.Q4TabBinding.bind(key, state, owner || null);
+    } catch (_) {}
+    return state;
+  }
+  function tabOwnsRun(key, state) {
+    try {
+      if (typeof window !== 'undefined' && window.Q4TabBinding) return window.Q4TabBinding.owns(key, state);
+    } catch (_) {}
+    return true;
+  }
+  function tabReleaseRun(key) {
+    try {
+      if (typeof window !== 'undefined' && window.Q4TabBinding) window.Q4TabBinding.release(key);
+    } catch (_) {}
+  }
+  function tabAdoptRun(key, state, owner) {
+    try {
+      if (typeof window !== 'undefined' && window.Q4TabBinding) window.Q4TabBinding.adopt(key, state, owner || null);
+    } catch (_) {}
+    return state;
+  }
+
+  function claimBulk(owner) {
+    return getInactState().then(function (st) {
+      if (st && st.phase) {
+        tabAdoptRun(DEL_KEY, st, owner);
+        return setStore(DEL_KEY, st).then(function () { return { claimed: 'inactivate', state: st }; });
+      }
+      return getScan().then(function (scan) {
+        if (!scan || scan.done) throw new Error('No active bulk run to claim.');
+        tabAdoptRun(SCAN_KEY, scan, owner);
+        return setStore(SCAN_KEY, scan).then(function () { return { claimed: 'scan', state: scan }; });
+      });
+    });
   }
 
   // ---------- detection ----------
@@ -92,7 +142,11 @@
 
   function isItemPage() {
     if (typeof document === 'undefined') return false;
-    try { return !!document.querySelector('textarea[id*="txtComments"]'); } catch (_) { return false; }
+    try { return !!document.querySelector('input[type="checkbox"][id*="chkActive"]'); } catch (_) { return false; }
+  }
+
+  function findActiveCheckbox() {
+    try { return document.querySelector('input[type="checkbox"][id*="chkActive"]'); } catch (_) { return null; }
   }
 
   /** Data rows: trs carrying the Edit-action cell (header/pager excluded). */
@@ -115,14 +169,14 @@
   }
 
   function rowInfo(tr) {
-    var out = { editHref: null, itemId: null, title: '', deleted: false, status: '' };
+    var out = { editHref: null, itemId: null, title: '', inactivated: false, status: '' };
     try {
       var a = tr.querySelector('td.DataGridItemBorderLeft.grid-list-action a.grid-list-action-edit');
       if (a) {
         out.editHref = a.getAttribute('href');
         out.itemId = parseItemId(out.editHref);
       }
-      out.deleted = !!tr.querySelector('.badge-content--delete');
+      out.inactivated = !!tr.querySelector('.badge-content--inactive, .badge-content--delete');
       var cells = tr.querySelectorAll('td.DataGridItemBorder');
       if (cells && cells.length > 1) out.title = norm(cells[1].textContent).slice(0, 80);
       var st = tr.querySelector('.ToDoListLabel');
@@ -207,7 +261,7 @@
     });
   }
 
-  // ---------- overlay (own classes in bulk-delete.css) ----------
+  // ---------- overlay (own classes in bulk-inactivate.css) ----------
 
   var overlayRoot = null;
 
@@ -215,13 +269,13 @@
     if (typeof document === 'undefined') return null;
     if (overlayRoot && document.body.contains(overlayRoot)) return overlayRoot;
     var root = document.createElement('div');
-    root.className = 'q4bulk-overlay';
+    root.className = 'q4inact-overlay';
     root.innerHTML =
-      '<div class="q4bulk-overlay-card" role="dialog" aria-modal="true" aria-live="polite">' +
-        '<div class="q4bulk-overlay-spinner" aria-hidden="true"></div>' +
-        '<div class="q4bulk-overlay-title"></div>' +
-        '<div class="q4bulk-overlay-sub"></div>' +
-        '<div class="q4bulk-overlay-actions"></div>' +
+      '<div class="q4inact-overlay-card" role="dialog" aria-modal="true" aria-live="polite">' +
+        '<div class="q4inact-overlay-spinner" aria-hidden="true"></div>' +
+        '<div class="q4inact-overlay-title"></div>' +
+        '<div class="q4inact-overlay-sub"></div>' +
+        '<div class="q4inact-overlay-actions"></div>' +
       '</div>';
     document.body.appendChild(root);
     overlayRoot = root;
@@ -231,23 +285,47 @@
   function showOverlay(title, sub) {
     var root = ensureOverlay();
     if (!root) return;
-    root.querySelector('.q4bulk-overlay-spinner').style.display = '';
-    root.querySelector('.q4bulk-overlay-title').textContent = title || 'Working…';
-    root.querySelector('.q4bulk-overlay-sub').textContent = sub || '';
-    root.querySelector('.q4bulk-overlay-actions').innerHTML = '';
+    root.querySelector('.q4inact-overlay-spinner').style.display = '';
+    root.querySelector('.q4inact-overlay-title').textContent = title || 'Working…';
+    root.querySelector('.q4inact-overlay-sub').textContent = sub || '';
+    var actions = root.querySelector('.q4inact-overlay-actions');
+    actions.innerHTML = '';
+    // v0.12.5: Cancel lives on the overlay itself — the popup may be closed
+    // and the FAB collapsed mid-run, leaving the run unstoppable otherwise.
+    var cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'q4inact-overlay-btn q4inact-overlay-btn-cancel';
+    cancel.textContent = 'Cancel run';
+    cancel.addEventListener('click', function () {
+      cancel.disabled = true;
+      cancel.textContent = 'Cancelling…';
+      cancelBulkRun().then(function () {
+        try { hideOverlay(); } catch (_) {}
+        toast('Bulk run cancelled. Progress so far is kept.', 'success');
+      }).catch(function (e) {
+        try { hideOverlay(); } catch (_) {}
+        toast('Cancel failed: ' + String((e && e.message) || e), 'warn');
+      });
+    });
+    actions.appendChild(cancel);
+  }
+
+  /** Cancel whichever bulk run is active (scan and/or inactivate). Idempotent. */
+  function cancelBulkRun() {
+    return cancelInactState().then(function () { return cancelScan(); });
   }
 
   function completeOverlay(title, sub) {
     var root = ensureOverlay();
     if (!root) return;
-    root.querySelector('.q4bulk-overlay-spinner').style.display = 'none';
-    root.querySelector('.q4bulk-overlay-title').textContent = title || 'Done!';
-    root.querySelector('.q4bulk-overlay-sub').textContent = sub || '';
-    var actions = root.querySelector('.q4bulk-overlay-actions');
+    root.querySelector('.q4inact-overlay-spinner').style.display = 'none';
+    root.querySelector('.q4inact-overlay-title').textContent = title || 'Done!';
+    root.querySelector('.q4inact-overlay-sub').textContent = sub || '';
+    var actions = root.querySelector('.q4inact-overlay-actions');
     actions.innerHTML = '';
     var btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'q4bulk-overlay-btn';
+    btn.className = 'q4inact-overlay-btn';
     btn.textContent = 'Close';
     btn.addEventListener('click', hideOverlay);
     actions.appendChild(btn);
@@ -265,7 +343,7 @@
         return;
       }
     } catch (_) {}
-    try { console.log('[cola:bulk-delete][toast] ' + msg); } catch (_) {}
+    try { console.log('[cola:bulk-inactivate][toast] ' + msg); } catch (_) {}
   }
 
   // ---------- MAIN-world pager (postMessage bridge, like content-main) ----------
@@ -308,7 +386,7 @@
   function pagerNavigate(step, traceState) {
     var t0 = Date.now();
     function bread(msg) {
-      try { console.log('[cola:bulk-delete][pager] ' + msg); } catch (_) {}
+      try { console.log('[cola:bulk-inactivate][pager] ' + msg); } catch (_) {}
       if (traceState) trace(traceState, msg);
     }
     bread('postback target=' + step.target + ' (' + step.kind + ')');
@@ -378,29 +456,36 @@
   // ---------- scan (v0.8.0, read-only) ----------
 
   function getScan() { return getStore(SCAN_KEY); }
-  function cancelScan() { return setStore(SCAN_KEY, null); }
+  function cancelScan() { tabReleaseRun(SCAN_KEY); return setStore(SCAN_KEY, null); }
 
   function summarizeScan(scan) {
-    var pending = 0, deleted = 0;
+    var pending = 0, inactivated = 0;
     Object.keys(scan.pages || {}).forEach(function (p) {
       pending += scan.pages[p].pending || 0;
-      deleted += scan.pages[p].deleted || 0;
+      inactivated += scan.pages[p].inactivated || 0;
     });
-    scan.totals = { pending: pending, deleted: deleted };
+    scan.totals = { pending: pending, inactivated: inactivated };
     return scan;
   }
 
-  function startScan() {
+  function startScan(owner) {
     var found = findListGrid();
     if (!found.table) throw new Error(found.error || 'Not a list page.');
-    var scan = {
-      listUrl: '', pages: {}, visited: [], totals: { pending: 0, deleted: 0 },
-      done: false, startedAt: new Date().toISOString(), updatedAt: null, trace: []
-    };
-    try { scan.listUrl = window.location.href; } catch (_) {}
-    return setStore(SCAN_KEY, scan).then(function () {
-      trace(scan, 'scan started');
-      return setStore(SCAN_KEY, scan).then(function () { return scan; });
+    // v0.11.0: page scope pref ('single' = this page, default; 'all').
+    return getStore('q4_bulk_scope').then(function (pref) {
+      var scope = (pref === 'all') ? 'all' : 'single';
+      var scopePage = currentPageNumber(found.table);
+      var scan = {
+        listUrl: '', pages: {}, visited: [], totals: { pending: 0, inactivated: 0 },
+        done: false, startedAt: new Date().toISOString(), updatedAt: null, trace: [],
+        scope: scope, scopePage: scopePage
+      };
+      try { scan.listUrl = window.location.href; } catch (_) {}
+      tabBindRun(SCAN_KEY, scan, owner);
+      return setStore(SCAN_KEY, scan).then(function () {
+        trace(scan, 'scan started (scope=' + scope + (scope === 'single' ? ', page ' + scopePage : '') + ')');
+        return setStore(SCAN_KEY, scan).then(function () { return scan; });
+      });
     });
   }
 
@@ -409,12 +494,12 @@
     if (!found.table) throw new Error(found.error || 'List grid gone.');
     var pager = parsePagerRow(findPager(found.table));
     var page = pager.current || 1;
-    var pending = 0, deleted = 0;
+    var pending = 0, inactivated = 0;
     gridRows(found.table).forEach(function (tr) {
-      if (rowInfo(tr).deleted) deleted++;
+      if (rowInfo(tr).inactivated) inactivated++;
       else pending++;
     });
-    scan.pages[page] = { pending: pending, deleted: deleted };
+    scan.pages[page] = { pending: pending, inactivated: inactivated };
     if (scan.visited.indexOf(page) < 0) {
       scan.visited.push(page);
       scan.staleArrivals = 0;
@@ -425,7 +510,7 @@
       scan.staleArrivals = (scan.staleArrivals || 0) + 1;
     }
     summarizeScan(scan);
-    trace(scan, 'page ' + page + ': ' + pending + ' pending, ' + deleted + ' deleted');
+    trace(scan, 'page ' + page + ': ' + pending + ' pending, ' + inactivated + ' inactivated');
     return { scan: scan, pager: pager, page: page };
   }
 
@@ -472,13 +557,17 @@
 
   function finalizeScan(scan) {
     scan.done = true;
+    tabReleaseRun(SCAN_KEY);
     summarizeScan(scan);
     var note = scan.finishNote ? ' (' + scan.finishNote + ')' : '';
-    trace(scan, 'scan done: ' + scan.totals.pending + ' pending, ' + scan.totals.deleted + ' deleted across ' + scan.visited.length + ' pages' + note);
+    var single = (scan.scope || 'all') === 'single';
+    var where = single ? ' on page ' + (scan.scopePage != null ? scan.scopePage : '?') : ' across ' + scan.visited.length + ' pages';
+    trace(scan, 'scan done: ' + scan.totals.pending + ' pending, ' + scan.totals.inactivated + ' inactivated' + where + note);
     return setStore(SCAN_KEY, scan).then(function () {
       completeOverlay('Scan complete',
-        scan.totals.pending + ' pending, ' + scan.totals.deleted + ' already deleted, across ' + scan.visited.length + ' page(s).' + note);
-      toast('Scan complete: ' + scan.totals.pending + ' pending items.' + note, 'success');
+        scan.totals.pending + ' pending, ' + scan.totals.inactivated + ' already inactivated, ' +
+        (single ? ('on page ' + (scan.scopePage != null ? scan.scopePage : '?') + '.') : ('across ' + scan.visited.length + ' page(s).')) + note);
+      toast('Scan complete: ' + scan.totals.pending + ' pending items' + (single ? ' (this page).' : '.') + note, 'success');
       return { finished: true, scan: scan };
     });
   }
@@ -486,6 +575,8 @@
   function scanStep() {
     return getScan().then(function (scan) {
       if (!scan || scan.done) return { resumed: false };
+      // v0.12.4 tab binding: only the owner tab walks the pager.
+      if (!tabOwnsRun(SCAN_KEY, scan)) return { resumed: false, reason: 'not owner tab' };
       var counted;
       try {
         counted = countCurrentPage(scan);
@@ -496,6 +587,8 @@
         });
       }
       var step = nextScanStep(scan, counted.pager, counted.page);
+      // v0.11.0: single-page scope — one page counted, no pager walk.
+      if ((scan.scope || 'all') === 'single') return finalizeScan(scan);
       if (!step) return finalizeScan(scan);
       // v0.8.2: cycle backstop — arrivals with no novelty end the run.
       if ((scan.staleArrivals || 0) >= 4) {
@@ -552,40 +645,25 @@
     });
   }
 
-  // ---------- delete run (v0.8.4) ----------
-  // q4_bulk_state: { listUrl, initials, phase:'delete'|'verify', visited:[],
+  // ---------- inactivate run (v0.10.0; delete run before it: v0.8.4–v0.9.0) ----------
+  // q4_bulk_inact_state: { listUrl, phase:'inactivate'|'verify', visited:[],
   //   ellipsisUsed:{}, sweep:'up', staleArrivals, steps, done:[itemId],
   //   skip:[itemId], errors:{itemId:reason}, attempts:{}, current:{itemId,href},
-  //   total, startedAt, updatedAt, trace[], verify:{visited:[],ellipsisUsed:{},sweep:'up',stale:0} }
-  var DEL_KEY = 'q4_bulk_state';
-  var LAST_KEY = 'q4_bulk_last';
-  var MAX_DEL_ATTEMPTS = 3;
+  //   total, startedAt, updatedAt, trace[], verify:{visited:[],ellipsisUsed:{},sweep:'up',stale:0},
+  //   scope:'all'|'single', scopePage, awaitingReload:{item,boot} }
+  var DEL_KEY = 'q4_bulk_inact_state';
+  var LAST_KEY = 'q4_bulk_inact_last';
+  var MAX_INACT_ATTEMPTS = 3;
 
-  function getDelState() { return getStore(DEL_KEY); }
-  function cancelDelState() { return setStore(DEL_KEY, null); }
+  function getInactState() { return getStore(DEL_KEY); }
+  function cancelInactState() { tabReleaseRun(DEL_KEY); return setStore(DEL_KEY, null); }
 
-  function findComments() {
-    try { return document.querySelector('textarea[id*="txtComments"]'); } catch (_) { return null; }
-  }
-
-  function setNativeValue(el, value) {
-    try {
-      var proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-      var desc = Object.getOwnPropertyDescriptor(proto, 'value');
-      if (desc && typeof desc.set === 'function') desc.set.call(el, value);
-      else el.value = value;
-    } catch (_) { el.value = value; }
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-    try { if (window.jQuery) window.jQuery(el).trigger('change'); } catch (_) {}
-  }
-
-  function callMainDelete(timeoutMs) {
+  function callMainInactivate(timeoutMs) {
     return new Promise(function (resolve) {
       var id = Math.random().toString(36).slice(2);
       var done = false;
       function handler(e) {
-        if (!e.data || e.data.type !== 'q4cloner:delete:response' || e.data.id !== id) return;
+        if (!e.data || e.data.type !== 'q4cloner:inactivate:response' || e.data.id !== id) return;
         done = true;
         try { window.removeEventListener('message', handler); } catch (_) {}
         try { clearTimeout(timer); } catch (_) {}
@@ -599,7 +677,7 @@
         }
       }, timeoutMs || 3000);
       try {
-        window.postMessage({ type: 'q4cloner:delete:request', id: id }, '*');
+        window.postMessage({ type: 'q4cloner:inactivate:request', id: id }, '*');
       } catch (_) {
         try { clearTimeout(timer); } catch (_) {}
         try { window.removeEventListener('message', handler); } catch (_) {}
@@ -629,40 +707,58 @@
   function goList(st) {
     var url = st.listUrl || (function () { try { return window.location.href; } catch (_) { return ''; } })();
     if (!url) return false;
-    try { console.log('[cola:bulk-delete][go] → list'); } catch (_) {}
+    try { console.log('[cola:bulk-inactivate][go] → list'); } catch (_) {}
     setTimeout(function () { try { window.location.href = url; } catch (_) {} }, 400);
     return true;
   }
 
-  function startDelete(initials) {
-    if (!initials || !norm(initials)) throw new Error('Initials are required (Comments field).');
+  function startInactivate(owner) {
     if (!isListPage()) throw new Error('Open the list page first.');
     return getScan().then(function (scan) {
       if (!scan || !scan.done) throw new Error('Run Scan first.');
       if (!(scan.totals && scan.totals.pending > 0)) throw new Error('Nothing pending.');
+      // v0.11.0: scope comes from the scan (single source of truth —
+      // changing the selector afterwards needs a new Scan to take effect).
+      var scope = (scan.scope === 'single') ? 'single' : 'all';
+      var scopePage = scan.scopePage;
+      var total = scan.totals.pending;
+      if (scope === 'single') {
+        var here = findListGrid();
+        var curPage = currentPageNumber(here.table);
+        if (scopePage == null || scopePage !== curPage) {
+          // Navigated between Scan and Start: adopt the current page.
+          scopePage = curPage;
+        }
+        var census = pendingRows({ done: [], skip: [] });
+        if (census.error) throw new Error(census.error);
+        total = census.rows.length;
+        if (!total) throw new Error('Nothing pending on page ' + scopePage + '.');
+      }
       var st = {
-        listUrl: '', initials: norm(initials), phase: 'delete',
+        listUrl: '', phase: 'inactivate',
         visited: [], ellipsisUsed: {}, sweep: 'up', staleArrivals: 0, steps: 0,
         done: [], skip: [], errors: {}, attempts: {}, current: null,
         lastPendingPage: null, gotoTarget: null, gotoHops: 0, unactionable: 0,
-        total: scan.totals.pending, startedAt: new Date().toISOString(),
-        updatedAt: null, trace: []
+        total: total, startedAt: new Date().toISOString(),
+        updatedAt: null, trace: [],
+        scope: scope, scopePage: scopePage, awaitingReload: null
       };
       try { st.listUrl = window.location.href; } catch (_) {}
-      trace(st, 'delete started: ' + st.total + ' pending, initials="' + st.initials + '"');
+      tabBindRun(DEL_KEY, st, owner);
+      trace(st, 'inactivate started: ' + st.total + ' pending' + (scope === 'single' ? ' (scope=single, page ' + scopePage + ')' : ' (scope=all)'));
       return setStore(DEL_KEY, st).then(function () { return st; });
     });
   }
 
-  function delProgress(st) {
+  function inactProgress(st) {
     return 'Item ' + ((st.done || []).length + 1) + ' of ' + (st.total || '?') +
-      ' • ' + (st.done || []).length + ' deleted' +
+      ' • ' + (st.done || []).length + ' inactivated' +
       (Object.keys(st.errors || {}).length ? ' • ' + Object.keys(st.errors).length + ' failed' : '');
   }
 
-  function doDeleteResume(st) {
-    if (isItemPage()) return doDeleteOnItem(st);
-    if (isListPage()) return doDeleteOnList(st);
+  function doInactivateResume(st) {
+    if (isItemPage()) return doInactivateOnItem(st);
+    if (isListPage()) return doInactivateOnList(st);
     // v0.8.5: loud stop instead of silent stall — state persists, user
     // navigates back to the list and hits Resume (or Cancel).
     trace(st, 'paused: landed on a non-list, non-item page — run held, nothing lost');
@@ -678,7 +774,7 @@
     gridRows(found.table).forEach(function (tr) {
       var info = rowInfo(tr);
       stats.rows++;
-      if (info.deleted) { stats.badged++; return; }
+      if (info.inactivated) { stats.badged++; return; }
       if (!info.itemId) { stats.noLink++; return; }
       if ((st.done || []).indexOf(info.itemId) >= 0) { stats.done++; return; }
       if ((st.skip || []).indexOf(info.itemId) >= 0) { stats.skipped++; return; }
@@ -692,27 +788,15 @@
       ' done=' + stats.done + ' skipped=' + stats.skipped + ' noLink=' + stats.noLink;
   }
 
-  function verifyItemDeleted(st, itemId) {
-    // Called on the listing after a delete round-trip: badge present?
-    var found = findListGrid();
-    if (!found.table) return false;
-    var rows = gridRows(found.table);
-    for (var i = 0; i < rows.length; i++) {
-      var info = rowInfo(rows[i]);
-      if (info.itemId === itemId) return !!info.deleted;
-    }
-    return false; // row gone entirely — treat as deleted below
-  }
-
   function backToList(st) {
     goList(st);
     return Promise.resolve({ resumed: true, navigated: true });
   }
 
-  function doDeleteOnList(st) {
+  function doInactivateOnList(st) {
     // v0.8.6: directed resume first — a pending gotoTarget wins over the walk.
     if (st.gotoTarget != null) return gotoPageStep(st);
-    showOverlay('Deleting items. Please wait…', delProgress(st));
+    showOverlay('Inactivating items. Please wait…', inactProgress(st));
     // Reconcile the item we return from FIRST: badge → done, exhausted
     // attempts → skip+error. Without this, done never grows and failures
     // loop forever (v0.8.4 fix).
@@ -725,15 +809,24 @@
         });
       }
       var curPage = currentPageNumber(pr.table);
+      // v0.11.1: single-page scope guard FIRST — a save round-trip reloads
+      // listUrl (no pager state), typically landing on page 1. Never touch
+      // rows off the scope page; head straight back to it instead.
+      if ((st2.scope || 'all') === 'single' && st2.scopePage != null && curPage !== st2.scopePage) {
+        st2.gotoTarget = st2.scopePage;
+        st2.gotoHops = 0;
+        trace(st2, 'single scope: on page ' + curPage + ', returning to page ' + st2.scopePage + ' (' + pr.rows.length + ' local rows ignored)');
+        return setStore(DEL_KEY, st2).then(function () { return gotoPageStep(st2); });
+      }
       // v0.8.6 Ariadne: every page declares itself.
       trace(st2, 'page ' + curPage + ': ' + statsLine(pr.stats, pr.rows.length));
-      showOverlay('Deleting items. Please wait…',
-        delProgress(st2) + ' — page ' + curPage + ': ' + pr.rows.length + ' pending');
+      showOverlay('Inactivating items. Please wait…',
+        inactProgress(st2) + ' — page ' + curPage + ': ' + pr.rows.length + ' pending');
       if (pr.rows.length) {
         var first = pr.rows[0];
         st2.current = { itemId: first.itemId, href: first.editHref };
         st2.lastPendingPage = curPage;
-        trace(st2, 'deleting: ' + (first.title || first.itemId));
+        trace(st2, 'inactivating: ' + (first.title || first.itemId));
         return setStore(DEL_KEY, st2).then(function () {
           setTimeout(function () { try { window.location.href = first.editHref; } catch (_) {} }, 400);
           return { resumed: true, navigated: true };
@@ -752,7 +845,13 @@
         trace(st2, 'resuming at last pending page ' + st2.lastPendingPage);
         return setStore(DEL_KEY, st2).then(function () { return gotoPageStep(st2); });
       }
-      return doDeletePagerWalk(st2);
+      // v0.11.0: single-page scope — never sweep. Off-scope arrivals are
+      // already bounced back by the guard above; reaching here means we
+      // are ON the scope page with nothing pending → verify, not walk.
+      if ((st2.scope || 'all') === 'single') {
+        return beginVerify(st2, 'single page done');
+      }
+      return doInactivatePagerWalk(st2);
     });
   }
 
@@ -769,26 +868,29 @@
    */
   function gotoPageStep(st) {
     var target = st.gotoTarget;
-    if (target == null) return doDeleteOnList(st);
+    if (target == null) return doInactivateOnList(st);
     var found = findListGrid();
     if (!found.table) {
       trace(st, 'goto: grid gone, clearing target ' + target);
       st.gotoTarget = null;
-      return setStore(DEL_KEY, st).then(function () { return doDeleteOnList(st); });
+      return setStore(DEL_KEY, st).then(function () { return doInactivateOnList(st); });
     }
     var pager = parsePagerRow(findPager(found.table));
     var cur = pager.current || 1;
     if (cur === target) {
       trace(st, 'goto: arrived at page ' + target);
       st.gotoTarget = null;
-      return setStore(DEL_KEY, st).then(function () { return doDeleteOnList(st); });
+      return setStore(DEL_KEY, st).then(function () { return doInactivateOnList(st); });
     }
     st.gotoHops = (st.gotoHops || 0) + 1;
     if (st.gotoHops > 50) {
-      trace(st, 'goto: hop cap — clearing target ' + target + ', normal walk resumes');
+      trace(st, 'goto: hop cap — clearing target ' + target);
       st.gotoTarget = null;
       st.gotoHops = 0;
-      return setStore(DEL_KEY, st).then(function () { return doDeleteOnList(st); });
+      // v0.11.0: single scope never falls back to the full walk.
+      if ((st.scope || 'all') === 'single') return beginVerify(st, 'could not return to page ' + target);
+      trace(st, 'goto: hop cap — normal walk resumes');
+      return setStore(DEL_KEY, st).then(function () { return doInactivateOnList(st); });
     }
     var step = null;
     var numbered = (pager.links || []).filter(function (l) { return l.page != null; });
@@ -813,35 +915,41 @@
       }
     }
     if (!step) {
-      trace(st, 'goto: no way to page ' + target + ' — clearing, normal walk resumes');
+      trace(st, 'goto: no way to page ' + target + ' — clearing');
       st.gotoTarget = null;
       st.gotoHops = 0;
-      return setStore(DEL_KEY, st).then(function () { return doDeleteOnList(st); });
+      // v0.11.0: single scope never falls back to the full walk.
+      if ((st.scope || 'all') === 'single') return beginVerify(st, 'could not return to page ' + target);
+      trace(st, 'goto: normal walk resumes');
+      return setStore(DEL_KEY, st).then(function () { return doInactivateOnList(st); });
     }
     trace(st, 'goto: page ' + cur + ' → ' + (step.kind === 'page' ? ('page ' + step.page) : 'block') + ' (target ' + target + ')');
     return setStore(DEL_KEY, st).then(function () {
-      showOverlay('Deleting items. Please wait…', delProgress(st) + ' — jumping to page ' + target + '…');
+      showOverlay('Inactivating items. Please wait…', inactProgress(st) + ' — jumping to page ' + target + '…');
       var before = gridFingerprint(found.table);
       return pagerNavigate(step, st).then(function () {
         return pagerSettle(step, before, 12000);
       }).then(function (settled) {
-        if (settled) return doDeleteResume(st);
+        if (settled) return doInactivateResume(st);
         trace(st, 'goto hop unsettled — retrying from here');
         return setStore(DEL_KEY, st).then(function () { return gotoPageStep(st); });
       }, function () {
-        trace(st, 'goto hop failed — clearing target, normal walk resumes');
-        return getDelState().then(function (fresh) {
+        trace(st, 'goto hop failed — clearing target');
+        return getInactState().then(function (fresh) {
           var s2 = fresh || st;
           s2.gotoTarget = null;
           s2.gotoHops = 0;
-          return setStore(DEL_KEY, s2).then(function () { return doDeleteOnList(s2); });
+          // v0.11.0: single scope never falls back to the full walk.
+          if ((s2.scope || 'all') === 'single') return beginVerify(s2, 'could not return to page ' + target);
+          trace(s2, 'goto hop failed — normal walk resumes');
+          return setStore(DEL_KEY, s2).then(function () { return doInactivateOnList(s2); });
         });
       });
     });
   }
 
-  /** Pager walk for the delete phase (extracted for clarity). */
-  function doDeletePagerWalk(st) {
+  /** Pager walk for the inactivate phase (extracted for clarity). */
+  function doInactivatePagerWalk(st) {
     // No pending rows on this page: pager walk (same termination rules).
     var found = findListGrid();
     var pager = parsePagerRow(findPager(found.table));
@@ -862,15 +970,15 @@
     st.steps = (st.steps || 0) + 1;
     if (st.steps > 5000) return beginVerify(st, 'step cap');
     return setStore(DEL_KEY, st).then(function () {
-      showOverlay('Deleting items. Please wait…',
-        delProgress(st) + ' — going to ' + (step.kind === 'page' ? ('page ' + step.page) : 'next block') + '…');
+      showOverlay('Inactivating items. Please wait…',
+        inactProgress(st) + ' — going to ' + (step.kind === 'page' ? ('page ' + step.page) : 'next block') + '…');
       var before = gridFingerprint(found.table);
       // v0.8.5: unified pager path; bridge failure routes to verify
       // (covered pages get confirmed) instead of stranding the run.
       return pagerNavigate(step, st).then(function () {
         return pagerSettle(step, before, 12000);
       }).then(function (settled) {
-        if (settled) return doDeleteResume(st);
+        if (settled) return doInactivateResume(st);
         trace(st, 'pager settled nowhere — routing to verify, progress kept');
         return beginVerify(st, 'pager unsettled');
       }, function () {
@@ -879,13 +987,25 @@
     });
   }
 
-  function recordDelError(st, itemId, reason) {
+  function recordInactError(st, itemId, reason) {
     st.errors[itemId] = reason;
     if ((st.skip || []).indexOf(itemId) < 0) st.skip.push(itemId);
     trace(st, 'FAILED ' + itemId + ': ' + reason);
   }
 
-  function doDeleteOnItem(st) {
+  // Context boot id: distinguishes a post-reload resume (fresh server
+  // render — checkbox state is trustworthy) from a same-context retry
+  // (local DOM only — an unchecked box may be an unsaved local uncheck).
+  var BOOT_ID = Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+  /** True when an unchecked box on this item page reflects server state. */
+  function uncheckTrusted(st, itemId) {
+    var w = st.awaitingReload;
+    if (!w || w.item !== itemId) return true; // fresh adopt, no save pending
+    return w.boot !== BOOT_ID; // same boot = no reload since our save
+  }
+
+  function doInactivateOnItem(st) {
     var urlItem = null;
     try { urlItem = parseItemId(window.location.href); } catch (_) {}
     var cur = st.current;
@@ -900,59 +1020,70 @@
     }
     if ((st.done || []).indexOf(cur.itemId) >= 0) return backToList(st);
     if ((st.skip || []).indexOf(cur.itemId) >= 0) return backToList(st);
-    showOverlay('Deleting items. Please wait…', delProgress(st) + ' — filling comments…');
-    var ta = findComments();
-    if (!ta) {
+    showOverlay('Inactivating items. Please wait…', inactProgress(st) + ' — checking Active…');
+    var chk = findActiveCheckbox();
+    if (!chk) {
       return setStore(DEL_KEY, st).then(function () {
-        recordDelError(st, cur.itemId, 'comments field not found');
+        recordInactError(st, cur.itemId, 'Active checkbox not found');
+        st.current = null;
+        st.awaitingReload = null;
         return setStore(DEL_KEY, st).then(function () { return backToList(st); });
       });
     }
-    if (norm(ta.value) !== st.initials) {
-      setNativeValue(ta, st.initials);
-    }
-    if (!norm(ta.value)) {
-      return setStore(DEL_KEY, st).then(function () {
-        recordDelError(st, cur.itemId, 'comments stayed empty');
-        return setStore(DEL_KEY, st).then(function () { return backToList(st); });
-      });
+    if (!chk.checked && uncheckTrusted(st, cur.itemId)) {
+      // Fresh server render shows inactive → verified done (page.js pattern).
+      st.done.push(cur.itemId);
+      st.current = null;
+      st.awaitingReload = null;
+      trace(st, 'verified inactive: ' + cur.itemId + ' (' + st.done.length + '/' + (st.total || '?') + ')');
+      return setStore(DEL_KEY, st).then(function () { return backToList(st); });
     }
     var att = (st.attempts[cur.itemId] || 0) + 1;
     st.attempts[cur.itemId] = att;
-    trace(st, 'delete click #' + att + ' for ' + cur.itemId);
+    if (att > MAX_INACT_ATTEMPTS) {
+      return setStore(DEL_KEY, st).then(function () {
+        recordInactError(st, cur.itemId, 'still active after ' + MAX_INACT_ATTEMPTS + ' saves');
+        st.current = null;
+        st.awaitingReload = null;
+        return setStore(DEL_KEY, st).then(function () { return backToList(st); });
+      });
+    }
+    trace(st, 'inactivate click #' + att + ' for ' + cur.itemId);
+    st.awaitingReload = { item: cur.itemId, boot: BOOT_ID };
     return setStore(DEL_KEY, st).then(function () {
-      return callMainDelete();
+      return callMainInactivate();
     }).then(function (res) {
       if (!res || !res.ok) {
         return setStore(DEL_KEY, st).then(function () {
-          if (att >= MAX_DEL_ATTEMPTS) {
-            recordDelError(st, cur.itemId, 'delete click failed: ' + ((res && res.reason) || 'no MAIN response'));
-            return setStore(DEL_KEY, st).then(function () { return backToList(st); });
-          }
-          trace(st, 'delete click failed, retrying once');
-          return doDeleteOnItem(st);
+          trace(st, 'inactivate click failed (' + ((res && res.reason) || 'no MAIN response') + '), retrying');
+          return doInactivateOnItem(st);
         });
       }
-      showOverlay('Deleting items. Please wait…', delProgress(st) + ' — confirming…');
+      showOverlay('Inactivating items. Please wait…', inactProgress(st) + ' — saving…');
       return awaitReload(15000).then(function (reloaded) {
         if (!reloaded) {
-          // No navigation: the click may still have worked (dialog/partial).
-          // Count the attempt so verification can terminally skip it, and
-          // aim back at the pending page instead of re-walking from page 1.
-          st.attempts[cur.itemId] = (st.attempts[cur.itemId] || 0) + 1;
+          // No navigation: the save may not have persisted (same DOM —
+          // an unchecked box here proves nothing). Aim back at the pending
+          // page instead of re-walking from page 1; attempts cap the loop.
           if (st.lastPendingPage != null) {
             st.gotoTarget = st.lastPendingPage;
             st.gotoHops = 0;
           }
-          trace(st, 'no reload after delete click (attempt ' + st.attempts[cur.itemId] + ') — verifying via list');
+          trace(st, 'no reload after inactivate click (attempt ' + st.attempts[cur.itemId] + ') — back to list');
           return setStore(DEL_KEY, st).then(function () { return backToList(st); });
         }
-        return { resumed: true, waiting: true }; // resume verifies on the listing
+        return { resumed: true, waiting: true }; // resume verifies on the reloaded item
       });
     });
   }
 
-  /** After returning to the list, confirm the badge before counting done. */
+  /**
+   * After returning to the list, clear any stale current pointer.
+   * done/skip are authoritative (marked on the item page itself, only
+   * after a reload proves the server state). An unresolved current means
+   * we left the item without resolving — the row will show up pending
+   * again and the attempts cap keeps the loop finite.
+   */
   function confirmReturnedItem(st) {
     var cur = st.current;
     if (!cur || !cur.itemId) return Promise.resolve(st);
@@ -960,16 +1091,11 @@
       st.current = null;
       return setStore(DEL_KEY, st).then(function () { return st; });
     }
-    if (verifyItemDeleted(st, cur.itemId)) {
-      st.done.push(cur.itemId);
-      trace(st, 'verified deleted: ' + cur.itemId + ' (' + st.done.length + '/' + (st.total || '?') + ')');
+    var att = st.attempts[cur.itemId] || 0;
+    if (att >= MAX_INACT_ATTEMPTS) {
+      recordInactError(st, cur.itemId, 'left item unresolved after ' + att + ' attempts');
     } else {
-      var att = st.attempts[cur.itemId] || 0;
-      if (att >= MAX_DEL_ATTEMPTS) {
-        recordDelError(st, cur.itemId, 'no delete badge after ' + att + ' attempts');
-      } else {
-        trace(st, 'not yet deleted, will retry: ' + cur.itemId);
-      }
+      trace(st, 'returned with item unresolved, will retry: ' + cur.itemId);
     }
     st.current = null;
     return setStore(DEL_KEY, st).then(function () { return st; });
@@ -990,8 +1116,8 @@
     toast('Bulk run paused: unexpected page. Go back to the list and press Resume (or Cancel).', 'warn');
     return Promise.resolve({ resumed: false, reason: 'neither list nor item page' });
     }
-    showOverlay('Verifying deletions. Please wait…',
-      (st.done || []).length + '/' + (st.total || '?') + ' deleted • ' +
+    showOverlay('Verifying inactivations. Please wait…',
+      (st.done || []).length + '/' + (st.total || '?') + ' inactivated • ' +
       Object.keys(st.errors || {}).length + ' failed');
     var v = st.verify || { visited: [], ellipsisUsed: {}, sweep: 'up', stale: 0 };
     st.verify = v;
@@ -1004,20 +1130,30 @@
     }
     var pager = parsePagerRow(findPager(found.table));
     var cur = pager.current || 1;
+    // v0.11.0: single scope verifies the scope page only — anywhere else,
+    // head back to it through the normal flow instead of sweeping.
+    if ((st.scope || 'all') === 'single' && st.scopePage != null && cur !== st.scopePage) {
+      trace(st, 'verify: off scope page ' + cur + ' — returning to page ' + st.scopePage);
+      st.phase = 'inactivate';
+      st.verify = null;
+      st.gotoTarget = st.scopePage;
+      st.gotoHops = 0;
+      return setStore(DEL_KEY, st).then(function () { return doInactivateResume(st); });
+    }
     // Stragglers: rows without badge, not done/skipped, attempts left.
     var fresh = [];
     gridRows(found.table).forEach(function (tr) {
       var info = rowInfo(tr);
-      if (!info.deleted && info.itemId &&
+      if (!info.inactivated && info.itemId &&
           (st.done || []).indexOf(info.itemId) < 0 &&
           (st.skip || []).indexOf(info.itemId) < 0 &&
-          (st.attempts[info.itemId] || 0) < MAX_DEL_ATTEMPTS) {
+          (st.attempts[info.itemId] || 0) < MAX_INACT_ATTEMPTS) {
         fresh.push(info.itemId);
       }
     });
     if (fresh.length) {
       trace(st, 'verify found ' + fresh.length + ' straggler(s) on page ' + cur + ' — jumping back, not re-walking');
-      st.phase = 'delete';
+      st.phase = 'inactivate';
       st.visited = [];
       st.ellipsisUsed = {};
       st.sweep = 'up';
@@ -1026,12 +1162,14 @@
       st.gotoTarget = cur;
       st.gotoHops = 0;
       st.lastPendingPage = cur;
-      return setStore(DEL_KEY, st).then(function () { return doDeleteResume(st); });
+      return setStore(DEL_KEY, st).then(function () { return doInactivateResume(st); });
     }
     if (v.visited.indexOf(cur) < 0) { v.visited.push(cur); v.stale = 0; }
     else if ((v.sweep || 'up') !== 'down') { v.stale = (v.stale || 0) + 1; }
+    // v0.11.0: single scope never sweeps the pager — one page verifies once.
+    if ((st.scope || 'all') === 'single') return finalizeInactivate(st);
     var step = nextScanStep({ visited: v.visited, ellipsisUsed: v.ellipsisUsed, sweep: v.sweep }, pager, cur);
-    if (!step || (v.stale || 0) >= 4) return finalizeDelete(st);
+    if (!step || (v.stale || 0) >= 4) return finalizeInactivate(st);
     if (step.kind === 'ellipsis' && step.key) {
       v.ellipsisUsed[step.key] = 1;
       if (step.dir === 'back') v.sweep = 'down';
@@ -1044,33 +1182,37 @@
       }).then(function (settled) {
         if (settled) return doVerifyResume(st);
         trace(st, 'verify pager unsettled — finalizing');
-        return finalizeDelete(st);
+        return finalizeInactivate(st);
       }, function () {
         trace(st, 'verify pager navigate failed — finalizing with coverage so far');
-        return finalizeDelete(st);
+        return finalizeInactivate(st);
       });
     });
   }
 
-  function finalizeDelete(st) {
+  function finalizeInactivate(st) {
     var summary = {
       at: new Date().toISOString(),
-      deleted: (st.done || []).length,
+      inactivated: (st.done || []).length,
       errors: st.errors || {},
       unactionable: st.unactionable || 0,
-      total: st.total || (st.done || []).length
+      total: st.total || (st.done || []).length,
+      scope: st.scope || 'all',
+      scopePage: (st.scope === 'single') ? st.scopePage : null
     };
-    trace(st, 'delete finished: ' + summary.deleted + '/' + summary.total + ' deleted, ' +
+    var where = summary.scope === 'single' && summary.scopePage != null ? ' (page ' + summary.scopePage + ')' : '';
+    trace(st, 'inactivate finished: ' + summary.inactivated + '/' + summary.total + ' inactivated' + where + ', ' +
       Object.keys(summary.errors).length + ' failed, ' + summary.unactionable + ' unactionable');
     return setStore(LAST_KEY, summary).then(function () {
+      tabReleaseRun(DEL_KEY);
       return setStore(DEL_KEY, null);
     }).then(function () {
       var errCount = Object.keys(summary.errors).length;
       var extra = (errCount ? ', ' + errCount + ' failed' : '') +
         (summary.unactionable ? ', ' + summary.unactionable + ' without edit link' : '') + ' (see popup).';
-      completeOverlay(errCount || summary.unactionable ? 'Delete finished — review report' : 'All items deleted!',
-        summary.deleted + ' of ' + summary.total + ' deleted' + ((errCount || summary.unactionable) ? extra : '.'));
-      toast(summary.deleted + ' items deleted' + ((errCount || summary.unactionable) ? ' (' + (errCount + summary.unactionable) + ' to review)' : '') + '!', (errCount || summary.unactionable) ? 'warn' : 'success');
+      completeOverlay(errCount || summary.unactionable ? 'Inactivate finished — review report' : 'All items inactivated!',
+        summary.inactivated + ' of ' + summary.total + ' inactivated' + where + ((errCount || summary.unactionable) ? extra : '.'));
+      toast(summary.inactivated + ' items inactivated' + where + ((errCount || summary.unactionable) ? ' (' + (errCount + summary.unactionable) + ' to review)' : '') + '!', (errCount || summary.unactionable) ? 'warn' : 'success');
       return { resumed: true, finished: true, summary: summary };
     });
   }
@@ -1079,15 +1221,19 @@
     if (resumeRunning) return Promise.resolve({ resumed: false, reason: 'already running' });
     resumeRunning = true;
     function done(v) { resumeRunning = false; return v; }
-    return getDelState().then(function (st) {
+    return getInactState().then(function (st) {
       if (st && st.phase) {
-        trace(st, 'resume delete phase=' + st.phase + ' @ ' + (function () { try { return window.location.href.slice(0, 100); } catch (_) { return '?'; } })());
-        if (st.phase === 'delete') return doDeleteResume(st).then(done, function (e) { resumeRunning = false; throw e; });
+        // v0.12.4 tab binding: only the owner tab drives the run.
+        if (!tabOwnsRun(DEL_KEY, st)) return done({ resumed: false, reason: 'not owner tab' });
+        trace(st, 'resume inactivate phase=' + st.phase + ' @ ' + (function () { try { return window.location.href.slice(0, 100); } catch (_) { return '?'; } })());
+        if (st.phase === 'inactivate') return doInactivateResume(st).then(done, function (e) { resumeRunning = false; throw e; });
         if (st.phase === 'verify') return doVerifyResume(st).then(done, function (e) { resumeRunning = false; throw e; });
         return done({ resumed: false, reason: 'unknown phase' });
       }
       return getScan().then(function (scan) {
         if (scan && !scan.done) {
+          // v0.12.4 tab binding: only the owner tab walks the pager.
+          if (!tabOwnsRun(SCAN_KEY, scan)) return done({ resumed: false, reason: 'not owner tab' });
           trace(scan, 'resume scan @ ' + (function () { try { return window.location.href.slice(0, 100); } catch (_) { return '?'; } })());
           return setStore(SCAN_KEY, scan).then(function () { return scanStep(); }).then(done, function (e) { resumeRunning = false; throw e; });
         }
@@ -1097,7 +1243,7 @@
   }
 
   if (typeof window !== 'undefined') {
-    window.Q4Bulk = {
+    window.Q4BulkInact = {
       VERSION: VERSION,
       isListPage: isListPage,
       isItemPage: isItemPage,
@@ -1112,12 +1258,11 @@
       getScan: getScan,
       cancelScan: cancelScan,
       scanStep: scanStep,
+      claimBulk: claimBulk,
       resumeBulk: resumeBulk,
-      startDelete: startDelete,
-      getDelState: getDelState,
-      cancelDelState: cancelDelState,
-      getInitials: function () { return getStore('q4_bulk_initials'); },
-      setInitials: function (v) { return setStore('q4_bulk_initials', v); },
+      startInactivate: startInactivate,
+      getInactState: getInactState,
+      cancelInactState: cancelInactState,
       showOverlay: showOverlay,
       hideOverlay: hideOverlay,
       completeOverlay: completeOverlay
@@ -1136,7 +1281,7 @@
   }
 
   // v0.8.1 self-boot: SOLE owner of resume. content.js must NOT call
-  // resumeBulk (it executes before this file, when Q4Bulk is undefined).
+  // resumeBulk (it executes before this file, when Q4BulkInact is undefined).
   // document_idle guarantees a complete DOM.
   if (typeof document !== 'undefined') {
     try {

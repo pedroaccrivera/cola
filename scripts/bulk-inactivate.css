@@ -1,5 +1,5 @@
-/* Cola bulk-delete overlay (v0.8.0) — standalone, Obsidian-leaning neutrals. */
-.q4bulk-overlay {
+/* Cola bulk-inactivate overlay (v0.10.0; bulk-delete before it) — standalone, Obsidian-leaning neutrals. */
+.q4inact-overlay {
   position: fixed;
   inset: 0;
   z-index: 2147483646;
@@ -9,7 +9,7 @@
   background: rgba(20, 19, 23, 0.45);
   font-family: Inter, -apple-system, "Segoe UI", sans-serif;
 }
-.q4bulk-overlay-card {
+.q4inact-overlay-card {
   width: min(420px, 90vw);
   background: #ffffff;
   color: #1d1b20;
@@ -19,30 +19,30 @@
   padding: 20px 22px 16px;
   text-align: center;
 }
-.q4bulk-overlay-spinner {
+.q4inact-overlay-spinner {
   width: 34px;
   height: 34px;
   margin: 0 auto 12px;
   border: 3px solid #e6e0e9;
   border-top-color: #65558f;
   border-radius: 50%;
-  animation: q4bulk-spin 0.8s linear infinite;
+  animation: q4inact-spin 0.8s linear infinite;
 }
-@keyframes q4bulk-spin {
+@keyframes q4inact-spin {
   to { transform: rotate(360deg); }
 }
-.q4bulk-overlay-title {
+.q4inact-overlay-title {
   font-size: 16px;
   font-weight: 600;
   margin-bottom: 6px;
 }
-.q4bulk-overlay-sub {
+.q4inact-overlay-sub {
   font-size: 12px;
   color: #49454f;
   white-space: pre-line;
   margin-bottom: 12px;
 }
-.q4bulk-overlay-btn {
+.q4inact-overlay-btn {
   background: #65558f;
   color: #ffffff;
   border: none;
@@ -52,6 +52,15 @@
   font-weight: 500;
   cursor: pointer;
 }
-.q4bulk-overlay-btn:hover {
+.q4inact-overlay-btn:hover {
   opacity: 0.9;
+}
+.q4inact-overlay-btn-cancel {
+  background: transparent;
+  color: #ba1a1a;
+  border: 1px solid #ba1a1a;
+}
+.q4inact-overlay-btn-cancel:disabled {
+  opacity: 0.6;
+  cursor: default;
 }

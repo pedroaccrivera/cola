@@ -29,7 +29,7 @@
   if (typeof window !== 'undefined' && window.Q4Page) return;
 
   var SCOPE = 'page';
-  var VERSION = '0.9.0';
+  var VERSION = '0.11.1';
 
   /** Canonical chain first, then pragmatic fallbacks (file:// fixture). */
   var DL_SELECTORS = [
@@ -903,6 +903,34 @@
 
   var CRAWL_KEY = 'q4_page_crawl';
 
+  // ---------- tab binding (v0.12.4) ----------
+  // Long runs must only resume on the tab where they started. The hard guard
+  // is a per-tab sessionStorage token (window.Q4TabBinding); ownerTabId/Url
+  // are advisory metadata for popup warnings. Missing tabToken = legacy run.
+  function tabBindRun(key, state, owner) {
+    try {
+      if (typeof window !== 'undefined' && window.Q4TabBinding) window.Q4TabBinding.bind(key, state, owner || null);
+    } catch (_) {}
+    return state;
+  }
+  function tabOwnsRun(key, state) {
+    try {
+      if (typeof window !== 'undefined' && window.Q4TabBinding) return window.Q4TabBinding.owns(key, state);
+    } catch (_) {}
+    return true;
+  }
+  function tabReleaseRun(key) {
+    try {
+      if (typeof window !== 'undefined' && window.Q4TabBinding) window.Q4TabBinding.release(key);
+    } catch (_) {}
+  }
+  function tabAdoptRun(key, state, owner) {
+    try {
+      if (typeof window !== 'undefined' && window.Q4TabBinding) window.Q4TabBinding.adopt(key, state, owner || null);
+    } catch (_) {}
+    return state;
+  }
+
   function parseItemId(url) {
     try {
       var u = new URL(url || window.location.href, window.location.href);
@@ -922,9 +950,17 @@
 
   function getCrawlState() { return getStore(CRAWL_KEY); }
 
-  function cancelCrawl() { return setStore(CRAWL_KEY, null); }
+  function cancelCrawl() { tabReleaseRun(CRAWL_KEY); return setStore(CRAWL_KEY, null); }
 
-  function startCrawl() {
+  function claimCrawl(owner) {
+    return getCrawlState().then(function (state) {
+      if (!state || !state.queue) throw new Error('No active crawl to claim.');
+      tabAdoptRun(CRAWL_KEY, state, owner);
+      return setStore(CRAWL_KEY, state).then(function () { return state; });
+    });
+  }
+
+  function startCrawl(owner) {
     return getStore('q4_page_snapshot').then(function (snap) {
       var listed = listModules();
       var queue = listed.items
@@ -936,6 +972,7 @@
         total: queue.length, startedAt: new Date().toISOString()
       };
       try { state.origin = window.location.href; } catch (_) {}
+      tabBindRun(CRAWL_KEY, state, owner);
       return setStore(CRAWL_KEY, state).then(function () { return state; });
     });
   }
@@ -1006,11 +1043,14 @@
   function resumeCrawl(Q4Cloner) {
     return getCrawlState().then(function (state) {
       if (!state || !state.queue) return { resumed: false };
+      // v0.12.4 tab binding: only the owner tab continues the crawl.
+      if (!tabOwnsRun(CRAWL_KEY, state)) return { resumed: false, reason: 'not owner tab' };
       // Back on the origin page with an empty queue → finalize.
       if (isPageEditPage()) {
         if (state.queue.length) return { resumed: false, reason: 'queue not empty on origin' };
         var okCount = (state.done || []).length;
         var errCount = Object.keys(state.errors || {}).length;
+        tabReleaseRun(CRAWL_KEY);
         return setStore(CRAWL_KEY, null).then(function () {
           // v0.7.10: dismiss the boot overlay — finalize is silent otherwise.
           try { hideOverlay(); } catch (_) {}
@@ -1092,7 +1132,15 @@
 
   function getPasteState() { return getStore(PASTE_KEY); }
 
-  function cancelPasteState() { return setStore(PASTE_KEY, null); }
+  function cancelPasteState() { tabReleaseRun(PASTE_KEY); return setStore(PASTE_KEY, null); }
+
+  function claimPaste(owner) {
+    return getPasteState().then(function (state) {
+      if (!state || !state.phase) throw new Error('No active paste to claim.');
+      tabAdoptRun(PASTE_KEY, state, owner);
+      return setStore(PASTE_KEY, state).then(function () { return state; });
+    });
+  }
 
   function pollFor(condFn, timeoutMs, stepMs) {
     timeoutMs = timeoutMs || 10000;
@@ -1522,6 +1570,7 @@
       }
       return null;
     }).then(function () {
+      tabReleaseRun(PASTE_KEY);
       return setStore(PASTE_KEY, null);
     }).then(function () {
       var msg;
@@ -1549,7 +1598,7 @@
     return -1;
   }
 
-  function startModulesPaste(selection) {
+  function startModulesPaste(selection, owner) {
     return getStore('q4_page_snapshot').then(function (snap) {
       if (!isPageEditPage()) throw new Error('Open the destination page editor first.');
       if (!snap || !snap.modules || !snap.modules.data || !Object.keys(snap.modules.data).length) {
@@ -1578,6 +1627,7 @@
         total: queue.length, startedAt: new Date().toISOString()
       };
       try { state.destPageUrl = window.location.href; } catch (_) {}
+      tabBindRun(PASTE_KEY, state, owner);
       return setStore(PASTE_KEY, state).then(function () { return state; });
     });
   }
@@ -1726,6 +1776,8 @@
   function resumePaste(Q4Cloner) {
     return getPasteState().then(function (state) {
       if (!state || !state.phase) return { resumed: false };
+      // v0.12.4 tab binding: only the owner tab continues the paste.
+      if (!tabOwnsRun(PASTE_KEY, state)) return { resumed: false, reason: 'not owner tab' };
       try {
         var extra = state.phase === 'inactivate'
           ? ('queue=' + (state.queue || []).length)
@@ -2032,6 +2084,7 @@
     return getStore('q4_page_snapshot').then(function (snap) {
       var queue = snap ? buildCreateQueue(snap) : [];
       if (!queue.length) {
+        tabReleaseRun(PASTE_KEY);
         return setStore(PASTE_KEY, null).then(function () {
           try {
             completeOverlay({
@@ -2050,6 +2103,21 @@
         createQueue: queue, current: null, done: [], errors: {}, attempts: {},
         total: queue.length, startedAt: new Date().toISOString()
       };
+      // v0.12.4: carry the tab binding across the phase transition.
+      try {
+        if (typeof window !== 'undefined' && window.Q4TabBinding) {
+          if (state.tabToken) {
+            next.tabToken = state.tabToken;
+            window.Q4TabBinding.claim(PASTE_KEY, state.tabToken);
+          } else {
+            next.tabToken = window.Q4TabBinding.claim(PASTE_KEY);
+          }
+        } else if (state.tabToken) {
+          next.tabToken = state.tabToken;
+        }
+        if (state.ownerTabId != null) next.ownerTabId = state.ownerTabId;
+        if (state.ownerUrl) next.ownerUrl = state.ownerUrl;
+      } catch (_) {}
       alog(next, 'transition', 'inactivate → create (' + next.total + ' to provision)');
       return setStore(PASTE_KEY, next).then(function () {
         if (isPageEditPage()) return doCreateOnPage(Q4Cloner, next);
@@ -2074,6 +2142,7 @@
       }
       return null;
     }).then(function () {
+      tabReleaseRun(PASTE_KEY);
       return setStore(PASTE_KEY, null);
     }).then(function () {
       var errCount = Object.keys(summary.errors).length;
@@ -2389,10 +2458,12 @@
       startCrawl: startCrawl,
       getCrawlState: getCrawlState,
       cancelCrawl: cancelCrawl,
+      claimCrawl: claimCrawl,
       resumeCrawl: resumeCrawl,
       saveModuleData: saveModuleData,
       getPasteState: getPasteState,
       cancelPasteState: cancelPasteState,
+      claimPaste: claimPaste,
       startModulesPaste: startModulesPaste,
       resumePaste: resumePaste,
       backToSection: backToSection,
