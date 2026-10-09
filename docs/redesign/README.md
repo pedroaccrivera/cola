@@ -83,6 +83,7 @@ See `01-format-decision.md` for the full audit and option matrix.
 | `05-migration-plan.md` | Content-script dock, reserved space, re-injection, pop-out page, phased rollout, risk register, QA matrix. |
 | `06-audit-and-safety.md` | The Audit tab: timeline, restore points, diff, integrity checks, and the honest limits of rollback. |
 | `07-prd-alignment.md` | Maps the Stitch PRD to real / new / adjust / drop, so we build the right thing. |
+| `08-selective-injection-and-dry-run.md` | Specs for the two net-new controls: partial paste by field group, and non-committing previews. |
 | `mockup/cola-devdock.html` | Design board: vibrant DevDock, six tabs (incl. Audit), collapsed state, region legend, palette. |
 | `mockup/cola-dock.html` | Earlier bottom-dock board (Obsidian standard palette). |
 | `mockup/cola-board.html` | Side-panel board, kept for comparison. |

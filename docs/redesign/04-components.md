@@ -213,8 +213,9 @@ Specified in full in `06-audit-and-safety.md`. Inventory:
   truncate with a copy affordance.
 
 ### 8.5 Integrity checklist (column C)
-- Items with ok / warn / bad marks: contrast (computed), required-empty, orphan refs
-  (partial), and a client-side concurrency notice (never claim server lock detection).
+- Items with ok / warn / bad marks: **required-empty**, **region drift**, and a client-side
+  **tab-activity notice**. (Contrast and orphan-refs are deferred to backlog; never claim
+  server lock detection.)
 
 ### 8.6 Restore-point chip
 - Compact chip shown before an apply ("Restore point captured") and in the run result.

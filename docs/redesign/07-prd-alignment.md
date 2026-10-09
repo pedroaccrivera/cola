@@ -40,11 +40,11 @@ real but reworded/rescaled · **Drop** = mock flourish, remove.
 | PRD item | Verdict | Note |
 |----------|---------|------|
 | Modules: inspector of the selected module (props, chars, node) | Adjust | Real extract has props + title + definition + editor length; "node id" is shown where available, not invented. |
-| Modules: choose which categories to inject (Text / CTA / Style / Slider) | New | Selective injection is a real, useful addition. Feasible: filter the snapshot by key group before inject. |
+| Modules: choose which categories to inject (Text / CTA / Style / Slider) | New | Selective injection; full spec in doc `08`. Feasible: tag snapshot fields with a group and filter before inject. |
 | Modules: recent queue with Load/Paste + save preset | Real | History + presets exist. |
 | Page: page snapshot (route, tenant, regions, modules) | Real | The crawl already captures this. |
 | Page: clone matrix checkboxes (props / architecture / payloads / remap) | Adjust | Props + Modules exist as checkboxes today. "Architecture vs payload" split and "auto-remap IDs" are **New** refinements. |
-| Page: **Dry run** | New | Feasible as a non-committing preview (doc `06` §4.4). |
+| Page: **Dry run** | New | Feasible as a non-committing preview; full spec in doc `08`. |
 | People: headshot preview, node id, CDN status | Adjust | Person copy exists; a headshot thumbnail is **New**; "CDN status" is **Drop** (no API). |
 | People: field selector (bio / headshot / banner / contact) | New | Feasible selective paste. |
 | People: department copy + image ZIP | Real | Exists. |

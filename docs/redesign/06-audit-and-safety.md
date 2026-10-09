@@ -69,14 +69,19 @@ and the current extract): added, removed, changed keys. Rendered like a unified 
 (green/red). **Feasible.** Works best for module/branding value swaps; for page clones the
 "diff" is structural (module list added/removed) rather than field-level.
 
-### 3.3 Integrity check — partially deliverable
-| Check | Feasible? | How |
-|-------|:---------:|-----|
-| Color contrast (WCAG AA/AAA) | Yes | Compute from the color tokens/values in the snapshot (relative luminance). |
-| Required fields left empty | Yes | Reuse the "required pre-check" logic already in the page paste engine. |
-| Orphan module IDs / references | Partial | Detect references to modules that are not in the destination list; a true referential check needs the CMS API we do not have. |
-| Concurrency / editor locks | No | No server API for locks. Replace with a **client-side notice**: "another Cola run is/was active on this tab" using `ownerTabId`. Do not claim server lock detection. |
-| "DOM hash" drift | Yes | Hash the relevant form region before/after apply; if it changes unexpectedly, require confirmation (see 4). |
+### 3.3 Integrity check - what ships
+| Check | Feasible? | Ship? | How |
+|-------|:---------:|:-----:|-----|
+| Required fields left empty | Yes | Now | Reuse the "required pre-check" logic already in the page paste engine. |
+| Target-region drift ("DOM hash") | Yes | Now | Hash the relevant form region before/after apply; require confirmation on an unexpected change. |
+| Another Cola run active on this tab | Yes | Now | Client-side only, derived from `ownerTabId`. A **notice**, never a lock. |
+
+### 3.3.1 Backlog (agreed to defer)
+- **Color-contrast check (WCAG AA/AAA).** Feasible (compute from the snapshot's color values), but cut from the first Audit release. Revisit later.
+- **Orphan module IDs / references.** Only partially detectable without the CMS API; cut and deferred.
+
+**Out of scope entirely:** server-side editor/lock detection. There is no CMS API for it; do not
+claim or approximate it. The tab-activity notice is the honest substitute.
 
 ### 3.4 Rollback — deliverable, but be precise about what "undo" means
 This is the honest hard part. **A CMS Save is a server-side write we cannot reverse.** So
@@ -126,7 +131,7 @@ These extend the guarantees already in the engine.
 |--------|----------|
 | A - Session & safety | Session id, operator, run counters for the day, the armed **Undo last operation** button with a short countdown, restore-point count |
 | B - Timeline | Chronological action list with tag, target, summary, and per-row **Diff**; **Export log (.json/.csv)** |
-| C - Inspector | The selected action's value diff (added/removed/changed) and the integrity checklist (contrast, empty required, orphan refs, our client-side concurrency notice) |
+| C - Inspector | The selected action's value diff (added/removed/changed) and the integrity checklist (required-empty, region drift, tab-activity notice) |
 
 ---
 
