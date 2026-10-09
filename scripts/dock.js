@@ -26,6 +26,8 @@
     page: 'q4_page_snapshot',
     person: 'q4_person_snapshot',
     branding: 'q4_branding_snapshot',
+    history: 'q4_copy_history',
+    presets: 'q4_presets',
     crawl: 'q4_page_crawl',
     pagePaste: 'q4_page_paste',
     bulkScan: 'q4_bulk_inact_scan',
@@ -54,7 +56,8 @@
     pause: 'M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z',
     magnifier: 'M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z',
     checkCircle: 'M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z',
-    download: 'M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z'
+    download: 'M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z',
+    check: 'M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z'
   };
 
   function ic(name, cls) {
@@ -97,9 +100,11 @@
 
   var Dock = {
     el: null,
-    state: { collapsed: false, height: DEFAULT_H, tab: 'modules', theme: 'dark' },
+    state: { collapsed: false, height: DEFAULT_H, tab: 'modules', theme: 'dark', groups: null },
     ctxData: { kind: 'unknown', label: 'Unknown page' },
     lanes: { module: null, page: null, person: null, branding: null },
+    history: [],
+    presets: [],
     run: null,
     scrollRoot: null,
     ready: false,
@@ -149,12 +154,14 @@
     },
 
     async refresh() {
-      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding];
+      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets];
       var r = await storageGet(keys);
       this.lanes.module = r[KEYS.module] || null;
       this.lanes.page = r[KEYS.page] || null;
       this.lanes.person = r[KEYS.person] || null;
       this.lanes.branding = r[KEYS.branding] || null;
+      this.history = r[KEYS.history] || [];
+      this.presets = r[KEYS.presets] || [];
       this.run = await this.computeRun();
       this.ctxData = this.detectContext();
       this.render();
@@ -196,8 +203,9 @@
       if (!window.Q4Cloner) { this.toast('Engine not loaded on this page.', 'warn'); return; }
       var snap = this.lanes.module || (await storageGet([KEYS.module]))[KEYS.module];
       if (!snap) { this.toast('No module in clipboard. Copy a module first.', 'warn'); return; }
+      var filtered = this.filterSnapshot(snap);
       try {
-        var res = await window.Q4Cloner.injectData(snap);
+        var res = await window.Q4Cloner.injectData(filtered);
         if (res && res.appliedCount != null) {
           var missed = (res.missedProps && res.missedProps.length) || 0;
           this.toast(res.appliedCount + ' fields pasted' + (missed ? ' (' + missed + ' skipped)' : ''), missed ? 'warn' : 'success');
@@ -207,12 +215,158 @@
 
     toast(msg, type) {
       try { if (window.Q4Cloner && window.Q4Cloner.showToast) window.Q4Cloner.showToast(msg, type || 'success'); } catch (_) {}
-      if (this.el) {
-        var host = this.el;
-        var n = el('div', 'cola-banner cola-banner--' + (type === 'warn' ? 'warn' : 'ok'));
-        n.innerHTML = ic(type === 'warn' ? 'warning' : 'checkCircle', 'ic--sm') + '<span>' + esc(msg) + '</span>';
-        n.setAttribute('data-cola-toast', '1');
+    },
+
+    // ---------- Module tab: selective injection (doc 08) ----------
+    moduleGroupDefs: [
+      { id: 'metadata', label: 'Metadata', hint: 'title · definition · region' },
+      { id: 'layout', label: 'Layout', hint: 'grid widths · padding' },
+      { id: 'content', label: 'Content editor', hint: 'WYSIWYG / HTML' },
+      { id: 'text', label: 'Text & headlines', hint: '' },
+      { id: 'cta', label: 'CTAs & links', hint: '' },
+      { id: 'style', label: 'Style & classes', hint: '' },
+      { id: 'slider', label: 'Slider & config', hint: '' },
+      { id: 'rest', label: 'Other', hint: '' }
+    ],
+    groupForProperty(name) {
+      var n = String(name || '').toLowerCase();
+      if (/cta|button|link|url|href|action|target|email|phone|mailto|tel:/.test(n)) return 'cta';
+      if (/slider|carousel|autoplay|auto-?play|speed|interval|delay|duration|transition|animation|rotate|loop|paging|dots/.test(n)) return 'slider';
+      if (/class|style|color|colour|font|size|weight|align|margin|padding|border|background|shadow|radius|width|height|display|opacity|z-index|css|position/.test(n)) return 'style';
+      if (/title|heading|headline|subtitle|text|caption|description|body|label|summary|intro|content|name/.test(n)) return 'text';
+      return 'rest';
+    },
+    moduleGroups(snap) {
+      var counts = { metadata: 0, layout: 0, content: 0, text: 0, cta: 0, style: 0, slider: 0, rest: 0 };
+      if (snap) {
+        if (snap.topLevel) counts.metadata = 1;
+        if (snap.grid && Object.keys(snap.grid).length) counts.layout = 1;
+        if (snap.contentEditor) counts.content = 1;
+        var props = snap.properties || {};
+        Object.keys(props).forEach(function (k) { counts[this.groupForProperty(k)]++; }, this);
       }
+      return this.moduleGroupDefs.map(function (d) {
+        return { id: d.id, label: d.label, hint: d.hint, count: counts[d.id] || 0 };
+      });
+    },
+    selectedGroups() {
+      var all = this.moduleGroupDefs.map(function (d) { return d.id; });
+      if (!this.state.groups) return all;
+      return this.state.groups.filter(function (id) { return all.indexOf(id) >= 0; });
+    },
+    toggleGroup(id) {
+      var sel = this.selectedGroups();
+      var i = sel.indexOf(id);
+      if (i >= 0) sel.splice(i, 1); else sel.push(id);
+      this.state.groups = sel;
+      this.saveState();
+      this.render();
+    },
+    setAllGroups(on) {
+      this.state.groups = on ? this.moduleGroupDefs.map(function (d) { return d.id; }) : [];
+      this.saveState();
+      this.render();
+    },
+    filterSnapshot(snap) {
+      if (!snap) return snap;
+      var sel = this.selectedGroups();
+      function has(id) { return sel.indexOf(id) >= 0; }
+      var out = {};
+      Object.keys(snap).forEach(function (k) { out[k] = snap[k]; });
+      if (!has('metadata')) delete out.topLevel;
+      if (!has('layout')) delete out.grid;
+      if (!has('content')) delete out.contentEditor;
+      var props = snap.properties || {};
+      var kept = {}, n = 0;
+      Object.keys(props).forEach(function (k) {
+        if (has(this.groupForProperty(k))) { kept[k] = props[k]; n++; }
+      }, this);
+      out.properties = kept;
+      out.propCount = n;
+      return out;
+    },
+
+    // ---------- Module tab: clipboard / history / presets ----------
+    async clearClipboard() { await storageSet({ [KEYS.module]: null }); this.toast('Clipboard cleared.', 'success'); await this.refresh(); },
+    async loadHistory(index) {
+      var h = (await storageGet([KEYS.history]))[KEYS.history] || [];
+      var item = h[index]; if (!item) return;
+      await storageSet({ [KEYS.module]: item.data });
+      this.toast('Loaded "' + (item.title || 'module') + '" into clipboard.', 'success');
+      await this.refresh();
+    },
+    async pasteHistory(index) {
+      var h = (await storageGet([KEYS.history]))[KEYS.history] || [];
+      var item = h[index]; if (!item || !window.Q4Cloner) return;
+      try {
+        var res = await window.Q4Cloner.injectData(this.filterSnapshot(item.data));
+        var missed = (res && res.missedProps && res.missedProps.length) || 0;
+        if (res && res.appliedCount != null) this.toast(res.appliedCount + ' fields pasted' + (missed ? ' (' + missed + ' skipped)' : ''), missed ? 'warn' : 'success');
+      } catch (e) { this.toast('Paste failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async deleteHistory(index) {
+      var h = (await storageGet([KEYS.history]))[KEYS.history] || [];
+      h.splice(index, 1);
+      await storageSet({ [KEYS.history]: h });
+      await this.refresh();
+    },
+    async clearHistory() { await storageSet({ [KEYS.history]: [] }); this.toast('History cleared.', 'success'); await this.refresh(); },
+    async savePreset() {
+      var input = this.el && this.el.querySelector('[data-cola-preset-input]');
+      var name = input ? String(input.value || '').trim() : '';
+      if (!name) { this.toast('Enter a preset name.', 'warn'); return; }
+      if (!this.lanes.module) { this.toast('Copy a module first.', 'warn'); return; }
+      var p = (await storageGet([KEYS.presets]))[KEYS.presets] || [];
+      p.push({ name: name, createdAt: new Date().toISOString(), data: this.lanes.module });
+      await storageSet({ [KEYS.presets]: p });
+      if (input) input.value = '';
+      this.toast('Preset "' + name + '" saved.', 'success');
+      await this.refresh();
+    },
+    async loadPreset(index) {
+      var p = (await storageGet([KEYS.presets]))[KEYS.presets] || [];
+      var item = p[index]; if (!item) return;
+      await storageSet({ [KEYS.module]: item.data });
+      this.toast('Preset "' + item.name + '" loaded.', 'success');
+      await this.refresh();
+    },
+    async deletePreset(index) {
+      var p = (await storageGet([KEYS.presets]))[KEYS.presets] || [];
+      p.splice(index, 1);
+      await storageSet({ [KEYS.presets]: p });
+      await this.refresh();
+    },
+
+    // ---------- Module tab: export / import ----------
+    exportJson() {
+      var snap = this.lanes.module;
+      if (!snap) { this.toast('No module to export.', 'warn'); return; }
+      try {
+        var title = ((snap.topLevel && snap.topLevel.title) || 'module').replace(/[^a-z0-9_-]/gi, '_').toLowerCase();
+        var blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = 'q4-module-' + title + '.json';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        this.toast('Module JSON exported.', 'success');
+      } catch (e) { this.toast('Export failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    triggerImport() {
+      var inp = this.el && this.el.querySelector('[data-cola-import-file]');
+      if (inp) inp.click();
+    },
+    async handleImport(file) {
+      if (!file) return;
+      try {
+        var text = await file.text();
+        var data = JSON.parse(text);
+        if (!data.properties && !data.topLevel) throw new Error('Invalid JSON schema');
+        await storageSet({ [KEYS.module]: data });
+        if (window.Q4Cloner && window.Q4Cloner.saveToHistory) await window.Q4Cloner.saveToHistory(data);
+        this.toast('Module imported into clipboard.', 'success');
+        await this.refresh();
+      } catch (e) { this.toast('Import failed: ' + ((e && e.message) || e), 'warn'); }
     },
 
     // ---------- reserve space (occlusion mitigation) ----------
@@ -263,7 +417,7 @@
     setTab(t) { this.state.tab = t; this.saveState(); this.render(); },
 
     async saveState() {
-      await storageSet({ [KEYS.state]: { collapsed: this.state.collapsed, height: this.state.height, tab: this.state.tab } });
+      await storageSet({ [KEYS.state]: { collapsed: this.state.collapsed, height: this.state.height, tab: this.state.tab, groups: this.state.groups } });
     },
 
     mount() {
@@ -288,11 +442,30 @@
         var t = e.target.closest('[data-cola-action]');
         if (!t) return;
         var a = t.getAttribute('data-cola-action');
+        var idx = parseInt(t.getAttribute('data-cola-index'), 10);
         if (a === 'collapse') this.setCollapsed(true);
         else if (a === 'expand') this.setCollapsed(false);
+        else if (a === 'tab') this.setTab(t.getAttribute('data-cola-tab'));
         else if (a === 'copy-module') this.copyModule();
         else if (a === 'paste-module') this.pasteModule();
-        else if (a === 'tab') this.setTab(t.getAttribute('data-cola-tab'));
+        else if (a === 'clear-clipboard') this.clearClipboard();
+        else if (a === 'group') this.toggleGroup(t.getAttribute('data-cola-group'));
+        else if (a === 'groups-all') this.setAllGroups(true);
+        else if (a === 'groups-none') this.setAllGroups(false);
+        else if (a === 'history-load') this.loadHistory(idx);
+        else if (a === 'history-paste') this.pasteHistory(idx);
+        else if (a === 'history-delete') this.deleteHistory(idx);
+        else if (a === 'clear-history') this.clearHistory();
+        else if (a === 'preset-save') this.savePreset();
+        else if (a === 'preset-load') this.loadPreset(idx);
+        else if (a === 'preset-delete') this.deletePreset(idx);
+        else if (a === 'export') this.exportJson();
+        else if (a === 'import') this.triggerImport();
+      });
+      d.addEventListener('change', (e) => {
+        if (e.target && e.target.matches && e.target.matches('[data-cola-import-file]')) {
+          this.handleImport(e.target.files && e.target.files[0]);
+        }
       });
       // resize grip
       var grip = d.querySelector('.cola-dock__grip');
@@ -395,17 +568,86 @@
       '</section>';
     },
 
+    renderModulesTab() {
+      var snap = this.lanes.module;
+      var summary = this.laneSummary('module', snap);
+      var groups = this.moduleGroups(snap);
+      var sel = this.selectedGroups();
+      var selCount = 0;
+      groups.forEach(function (g) { if (sel.indexOf(g.id) >= 0) selCount += g.count; });
+      var hist = this.history || [];
+      var pres = this.presets || [];
+
+      var clip = snap
+        ? '<div class="cola-card">' +
+            '<div class="cola-kv"><span class="cola-kv__k">Title</span><span class="cola-kv__v">' + esc(summary.title) + '</span></div>' +
+            '<div class="cola-kv"><span class="cola-kv__k">Definition</span><span class="cola-kv__v">' + esc((snap.topLevel && snap.topLevel.definition && snap.topLevel.definition.text) || 'none') + '</span></div>' +
+            '<div class="cola-kv"><span class="cola-kv__k">Region</span><span class="cola-kv__v">' + esc((snap.topLevel && snap.topLevel.region && snap.topLevel.region.text) || 'none') + '</span></div>' +
+            '<div class="cola-kv"><span class="cola-kv__k">Editor</span><span class="cola-kv__v">' + esc(snap.contentEditor ? snap.contentEditor.type : 'none') + '</span></div>' +
+          '</div>'
+        : '<div class="cola-banner cola-banner--info">' + ic('warning', 'ic--sm') + '<span>No module in the clipboard. Open a module editor and click Copy.</span></div>';
+
+      var groupChecks = groups.map(function (g) {
+        var on = sel.indexOf(g.id) >= 0;
+        return '<button class="cola-check ' + (on ? 'on' : '') + '" data-cola-action="group" data-cola-group="' + g.id + '">' +
+          '<span class="cola-check__box">' + ic('check', 'ic--sm') + '</span>' +
+          '<span class="cola-check__t"><span class="cola-check__n">' + esc(g.label) + '</span>' +
+          '<span class="cola-check__s">' + (g.count ? g.count + (g.count === 1 ? ' field' : ' fields') + (g.hint ? ' · ' + esc(g.hint) : '') : 'none') + '</span></span>' +
+        '</button>';
+      }).join('');
+
+      var histRows = hist.length
+        ? hist.map(function (item, i) {
+            return '<div class="cola-row"><span class="cola-grow"><span class="cola-row__t">' + esc(item.title || 'Module') + '</span><br>' +
+              '<span class="cola-row__s">' + esc((item.propCount || 0) + ' props · ' + (item.copiedAt || '')) + '</span></span>' +
+              '<span class="cola-row__acts">' +
+                '<button class="cola-btn cola-btn--sm" data-cola-action="history-load" data-cola-index="' + i + '">Load</button>' +
+                '<button class="cola-btn cola-btn--sm" data-cola-action="history-paste" data-cola-index="' + i + '">Paste</button>' +
+                '<button class="cola-iconbtn" data-cola-action="history-delete" data-cola-index="' + i + '" aria-label="Delete">' + ic('x', 'ic--sm') + '</button>' +
+              '</span></div>';
+          }).join('')
+        : '<div class="cola-muted">No history yet.</div>';
+
+      var presetRows = pres.length
+        ? pres.map(function (item, i) {
+            return '<div class="cola-row"><span class="cola-grow"><span class="cola-row__t">' + esc(item.name) + '</span><br>' +
+              '<span class="cola-row__s">' + esc((item.data && item.data.propCount) || 0) + ' props</span></span>' +
+              '<span class="cola-row__acts">' +
+                '<button class="cola-btn cola-btn--sm" data-cola-action="preset-load" data-cola-index="' + i + '">Load</button>' +
+                '<button class="cola-iconbtn" data-cola-action="preset-delete" data-cola-index="' + i + '" aria-label="Delete">' + ic('x', 'ic--sm') + '</button>' +
+              '</span></div>';
+          }).join('')
+        : '<div class="cola-muted">No presets yet.</div>';
+
+      return '<section class="cola-col" aria-label="Modules">' +
+        '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('squaresFour', 'ic--sm') + 'Module</span>' +
+          '<span class="cola-muted">' + (snap ? selCount + ' of ' + (snap.propCount || 0) + ' fields' : 'empty') + '</span></div>' +
+        '<div class="cola-col__scroll">' +
+          '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">Clipboard</span>' +
+            (snap ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="clear-clipboard">Clear</button>' : '') + '</div>' +
+          clip +
+          '<div class="cola-col__head"><span class="cola-col__lbl">Inject groups</span>' +
+            '<span class="cola-col__toggles"><button class="cola-minibtn" data-cola-action="groups-all">All</button><button class="cola-minibtn" data-cola-action="groups-none">None</button></span></div>' +
+          '<div class="cola-checks">' + groupChecks + '</div>' +
+          (snap ? '<button class="cola-btn cola-btn--primary cola-btn--block" data-cola-action="paste-module">' + ic('clipboard', 'ic--sm') + 'Paste selected</button>' : '') +
+          '<div class="cola-col__head"><span class="cola-col__lbl">History</span>' +
+            (hist.length ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="clear-history">Clear all</button>' : '') + '</div>' +
+          '<div>' + histRows + '</div>' +
+          '<div class="cola-col__head"><span class="cola-col__lbl">Presets</span><span class="cola-muted">' + pres.length + ' saved</span></div>' +
+          '<div>' + presetRows + '</div>' +
+          '<div class="cola-inputrow"><input class="cola-input" type="text" placeholder="Save as preset..." data-cola-preset-input /><button class="cola-btn cola-btn--sm" data-cola-action="preset-save">Save</button></div>' +
+          '<div class="cola-io">' +
+            '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="export">' + ic('download', 'ic--sm') + 'Export JSON</button>' +
+            '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="import">Import JSON</button>' +
+            '<input type="file" accept=".json" data-cola-import-file style="display:none" />' +
+          '</div>' +
+        '</div>' +
+      '</section>';
+    },
+
     renderColB() {
       var t = this.state.tab;
-      if (t === 'modules') {
-        var s = this.laneSummary('module', this.lanes.module);
-        return '<section class="cola-col" aria-label="Workspace">' +
-          '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('squaresFour', 'ic--sm') + 'Module</span><span class="cola-muted">Phase 2 builds this tab</span></div>' +
-          (s ? '<div class="cola-card"><div class="cola-kv"><span class="cola-kv__k">Title</span><span class="cola-kv__v">' + esc(s.title) + '</span></div>' +
-               '<div class="cola-kv"><span class="cola-kv__k">Detail</span><span class="cola-kv__v">' + esc(s.sub) + '</span></div></div>'
-             : '<div class="cola-banner cola-banner--info">' + ic('warning', 'ic--sm') + '<span>Copy a module to see it here. Full history and presets arrive in Phase 2.</span></div>') +
-        '</section>';
-      }
+      if (t === 'modules') return this.renderModulesTab();
       var stubs = {
         page: ['Page', 'fileText', 'Properties, modules list, crawl and paste gate arrive in Phase 3.'],
         people: ['People', 'usersThree', 'Person, department copy/paste and ZIP arrive in Phase 4.'],
@@ -433,8 +675,14 @@
         '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('arrowClockwise', 'ic--sm') + 'Runs</span><span class="cola-muted">' + (run ? '1 active' : 'idle') + '</span></div>' +
         '<div class="cola-col__scroll">' +
           runHtml +
-          '<div class="cola-col__head" style="padding-top:2px"><span class="cola-col__lbl">' + ic('clipboard', 'ic--sm') + 'Recent</span><span class="cola-muted">queue</span></div>' +
-          '<div class="cola-muted">History loads in Phase 2.</div>' +
+          '<div class="cola-col__head" style="padding-top:2px"><span class="cola-col__lbl">' + ic('clipboard', 'ic--sm') + 'Recent</span><span class="cola-muted">' + ((this.history || []).length) + ' items</span></div>' +
+          ((this.history || []).length
+            ? (this.history || []).slice(0, 5).map(function (item, i) {
+                return '<div class="cola-row"><span class="cola-grow"><span class="cola-row__t">' + esc(item.title || 'Module') + '</span><br>' +
+                  '<span class="cola-row__s">' + esc((item.propCount || 0) + ' props · ' + (item.copiedAt || '')) + '</span></span>' +
+                  '<button class="cola-btn cola-btn--sm" data-cola-action="history-load" data-cola-index="' + i + '">Load</button></div>';
+              }).join('')
+            : '<div class="cola-muted">No copies yet.</div>') +
         '</div>' +
       '</section>';
     }
@@ -453,6 +701,7 @@
       Dock.state.collapsed = !!st.collapsed;
       Dock.state.height = Math.max(MIN_H, Math.min(MAXH(), st.height || DEFAULT_H));
       Dock.state.tab = st.tab || 'modules';
+      Dock.state.groups = Array.isArray(st.groups) ? st.groups : null;
       Dock.state.theme = (pref[KEYS.theme] === 'light') ? 'light' : 'dark';
       try { Dock.version = (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || ''; } catch (_) {}
       document.documentElement.classList.add('cola-dock-on');
@@ -465,7 +714,7 @@
           Object.keys(changes).forEach(function (k) {
             if (k === KEYS.crawl || k === KEYS.pagePaste || k === KEYS.bulkScan || k === KEYS.bulkState ||
                 k === KEYS.personBulk || k === KEYS.personPaste || k === KEYS.module || k === KEYS.page ||
-                k === KEYS.person || k === KEYS.branding) {
+                k === KEYS.person || k === KEYS.branding || k === KEYS.history || k === KEYS.presets) {
               Dock.refresh();
             }
           });

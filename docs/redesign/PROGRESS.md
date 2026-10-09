@@ -10,7 +10,7 @@
 |-------|---------|--------|-------|
 | 0. Spike | `0.13.0` | **done** | Dock mounts, toggles, reserves space, drives module copy/paste |
 | 1. Shell | `0.13.1` | **done** | Tab strip, 3 columns, lanes, run console, status bar, resize |
-| 2. Modules | `0.13.2` | backlog | clipboard + history + presets + selective injection + export |
+| 2. Modules | `0.13.2` | **done** | clipboard + history + presets + selective injection + export |
 | 3. Page | `0.13.3` | backlog | props + modules crawl/provision + Dry run |
 | 4. People | `0.13.4` | backlog | person + department + ZIP |
 | 5. Branding | `0.13.5` | backlog | panels + skipped-field review |
@@ -85,3 +85,36 @@ reading the same storage the popup reads. No engine change.
 
 **Deferred to later phases:** tab bodies (2-6), run-console controls (with the owning tab),
 Audit (9).
+
+---
+
+## Phase 2 - `0.13.2` - Modules tab (done)
+
+**Goal:** make the Modules tab real - clipboard detail, history, presets, selective
+injection and export/import - reusing the engine and the popup's storage keys.
+
+**Delivered**
+- **Column B (Modules tab):** clipboard detail (title / definition / region / editor + Clear);
+  **Inject groups** (8 group checkboxes with counts + All/None + "Paste selected");
+  **History** (last 10 rows with Load / Paste / Delete + Clear all); **Presets** (rows with
+  Load / Delete + a save input); **Export / Import JSON** (download + file input), matching
+  the popup's formats.
+- **Selective injection** (doc `08`): groups are derived at paste time from the snapshot
+  (`groupForProperty`), and `filterSnapshot()` clones the snapshot keeping only the selected
+  groups before calling `injectData`. No engine change. The "Other" bucket is on by default,
+  so a field is never silently hidden.
+- **Column C Recent** now lists the module history (top 5) with Load.
+- **Column A** split Paste applies the current group selection.
+- Storage reused: `q4_copied_module`, `q4_copy_history`, `q4_presets`. No new keys (only the
+  already-added `q4_dock_state`); the group selection persists in `q4_dock_state.groups`
+  (`null` = all on).
+
+**Verified**
+- `node --check`; headless harness renders with zero console errors.
+- Interactive assertion in a real browser tab: 8 group checks render; **None** -> paste
+  injects 0 fields (metadata / layout / content / props all filtered); **All** -> paste
+  injects 5 props + metadata + content + layout.
+- Group heuristic spot-checked (Headline -> text, CTA link -> cta, Font size -> style,
+  Slider autoplay -> slider, Foo -> other).
+
+**Deferred:** nothing within Modules.
