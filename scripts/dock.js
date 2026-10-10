@@ -123,6 +123,8 @@
           return { kind: 'page', label: 'Page editor' };
         if (window.Q4Cloner && window.Q4Cloner.isPersonEditPage && window.Q4Cloner.isPersonEditPage())
           return { kind: 'person', label: 'Person editor' };
+        if (window.Q4Person && window.Q4Person.isPersonListPage && window.Q4Person.isPersonListPage())
+          return { kind: 'personlist', label: 'Person list' };
         if (document.querySelector('table.grid-list[id$="_dataGrid"]'))
           return { kind: 'listgrid', label: 'List grid' };
         if (document.querySelector('div[id*="_divEdit"]'))
@@ -159,7 +161,7 @@
     },
 
     async refresh() {
-      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel];
+      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste];
       var r = await storageGet(keys);
       this.lanes.module = r[KEYS.module] || null;
       this.lanes.page = r[KEYS.page] || null;
@@ -168,6 +170,8 @@
       this.history = r[KEYS.history] || [];
       this.presets = r[KEYS.presets] || [];
       this.pageSel = r[KEYS.pageSel] || this.pageSel || null;
+      this.personBulk = r[KEYS.personBulk] || null;
+      this.personPaste = r[KEYS.personPaste] || null;
       this.run = await this.computeRun();
       this.ctxData = this.detectContext();
       this.render();
@@ -187,7 +191,7 @@
       s = r[KEYS.bulkScan];
       if (s && !s.done) return { engine: 'bulk-scan', label: 'Scanning list', phase: 'running', done: (s.visited && s.visited.length) || 0, total: null };
       s = r[KEYS.personPaste];
-      if (s && s.queue && !s.finished) return { engine: 'dept-paste', label: 'Copying department in', phase: 'running', done: doneLen(s), total: total(s) };
+      if (s && s.queue && !s.finished) return { engine: 'dept-paste', label: 'Pasting department', phase: 'running', done: doneLen(s), total: total(s) };
       s = r[KEYS.personBulk];
       if (s && s.queue && !s.finished) return { engine: 'dept-copy', label: 'Copying department', phase: 'running', done: doneLen(s), total: total(s) };
       return null;
@@ -378,14 +382,16 @@
     // ---------- context-aware primary actions ----------
     primaryCopy() {
       if (this.ctxData.kind === 'page') return this.copyPage();
-      if (this.ctxData.kind === 'person') return this.toast('Person copy arrives in Phase 4.', 'warn');
+      if (this.ctxData.kind === 'person') return this.copyPerson();
+      if (this.ctxData.kind === 'personlist') return this.copyDepartment();
       if (this.ctxData.kind === 'branding') return this.toast('Branding copy arrives in Phase 5.', 'warn');
       if (this.ctxData.kind === 'listgrid') return this.toast('Use the Bulk tab to scan the list.', 'warn');
       return this.copyModule();
     },
     primaryPaste() {
       if (this.ctxData.kind === 'page') return this.pastePage();
-      if (this.ctxData.kind === 'person') return this.toast('Person paste arrives in Phase 4.', 'warn');
+      if (this.ctxData.kind === 'person') return this.pastePerson();
+      if (this.ctxData.kind === 'personlist') return this.pasteDepartment();
       if (this.ctxData.kind === 'branding') return this.toast('Branding paste arrives in Phase 5.', 'warn');
       if (this.ctxData.kind === 'listgrid') return this.toast('Use the Bulk tab to inactivate.', 'warn');
       return this.pasteModule();
@@ -555,6 +561,8 @@
         else if (run.engine === 'page-paste' && window.Q4Page) await window.Q4Page.cancelPasteState();
         else if (run.engine === 'bulk-scan' && window.Q4BulkInact) await window.Q4BulkInact.cancelScan();
         else if (run.engine === 'bulk-inact' && window.Q4BulkInact) await window.Q4BulkInact.cancelInactState();
+        else if (run.engine === 'dept-copy' && window.Q4Person) await window.Q4Person.cancelBulk();
+        else if (run.engine === 'dept-paste' && window.Q4Person) await window.Q4Person.cancelBulkPaste();
         else return this.toast('This run is controlled from its own tab.', 'warn');
         this.toast('Run cancelled. Progress so far is kept.', 'success');
         await this.refresh();
@@ -566,10 +574,107 @@
         if (run.engine === 'crawl') await window.Q4Cloner.maybeResumePageCrawl();
         else if (run.engine === 'page-paste') await window.Q4Cloner.maybeResumePagePaste();
         else if ((run.engine === 'bulk-scan' || run.engine === 'bulk-inact') && window.Q4BulkInact) await window.Q4BulkInact.resumeBulk();
+        else if (run.engine === 'dept-copy') await window.Q4Cloner.maybeResumePersonBulk();
+        else if (run.engine === 'dept-paste') await window.Q4Cloner.maybeResumePersonBulkPaste();
         else return this.toast('This run is controlled from its own tab.', 'warn');
         this.toast('Resume requested.', 'success');
         await this.refresh();
       } catch (e) { this.toast('Resume failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+
+    // ---------- People tab (Phase 4) ----------
+    async copyPerson() {
+      if (!window.Q4Cloner) return this.toast('Engine not loaded on this page.', 'warn');
+      try {
+        var snap = await window.Q4Cloner.personExtract();
+        var n = (snap.counts && snap.counts.fields) || 0;
+        var im = (snap.counts && snap.counts.images) || 0;
+        this.toast('Person copied: ' + n + ' fields' + (im ? ' + ' + im + ' images' : '') + '.', 'success');
+        await this.refresh();
+      } catch (e) { this.toast('Person copy failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async pastePerson() {
+      var snap = this.lanes.person;
+      if (!snap) return this.toast('No person snapshot. Copy a person first.', 'warn');
+      try {
+        var res = await window.Q4Cloner.personInject(snap);
+        var missed = (res.missedProps && res.missedProps.length) || 0;
+        this.toast((res.appliedCount || 0) + ' person fields pasted' + (missed ? ' (' + missed + ' need review)' : ''), missed ? 'warn' : 'success');
+      } catch (e) { this.toast('Person paste failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async downloadPersonZip() {
+      var snap = this.lanes.person;
+      if (!snap) return this.toast('No person snapshot. Copy a person first.', 'warn');
+      try { await window.Q4Cloner.personExportZip(snap); this.toast('Image ZIP ready.', 'success'); }
+      catch (e) { this.toast('ZIP failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async clearPerson() { await storageSet({ [KEYS.person]: null }); this.toast('Person cleared.', 'success'); await this.refresh(); },
+    async copyDepartment() {
+      try {
+        if (!window.Q4Cloner) throw new Error('Engine not loaded.');
+        await window.Q4Cloner.personBulkStart(null);
+        var r = await window.Q4Cloner.maybeResumePersonBulk();
+        if (r && r.error) this.toast('Department copy: ' + r.error, 'warn');
+        await this.refresh();
+      } catch (e) { this.toast('Department copy failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async cancelDepartment() {
+      try { if (window.Q4Person) await window.Q4Person.cancelBulk(); this.toast('Department copy cancelled. Progress kept.', 'success'); await this.refresh(); }
+      catch (e) { this.toast('Cancel failed.', 'warn'); }
+    },
+    async resumeDepartment() {
+      try { await window.Q4Cloner.maybeResumePersonBulk(); this.toast('Resume requested.', 'success'); await this.refresh(); }
+      catch (e) { this.toast('Resume failed.', 'warn'); }
+    },
+    async downloadDepartmentZip() {
+      try { await window.Q4Cloner.personBulkExportZip(); this.toast('Department ZIP ready.', 'success'); }
+      catch (e) { this.toast('ZIP failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async loadBulkPerson(id) {
+      var bulk = this.personBulk;
+      if (!bulk || !bulk.persons || !bulk.persons[id]) return;
+      await storageSet({ [KEYS.person]: bulk.persons[id] });
+      this.toast('Loaded "' + (bulk.persons[id].name || id) + '" into the person clipboard.', 'success');
+      await this.refresh();
+    },
+    async pasteDepartment() {
+      try {
+        await window.Q4Cloner.personBulkPasteStart(null);
+        await window.Q4Cloner.maybeResumePersonBulkPaste();
+        await this.refresh();
+      } catch (e) { this.toast('Department paste failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async cancelDepartmentPaste() {
+      try { if (window.Q4Person) await window.Q4Person.cancelBulkPaste(); this.toast('Department paste cancelled.', 'success'); await this.refresh(); }
+      catch (e) { this.toast('Cancel failed.', 'warn'); }
+    },
+    async resumeDepartmentPaste() {
+      try { await window.Q4Cloner.maybeResumePersonBulkPaste(); this.toast('Resume requested.', 'success'); await this.refresh(); }
+      catch (e) { this.toast('Resume failed.', 'warn'); }
+    },
+    exportPersonJson() {
+      var snap = this.lanes.person;
+      if (!snap) return this.toast('No person snapshot to export.', 'warn');
+      try {
+        var blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = 'q4-person-' + String(snap.name || 'person').replace(/[^a-z0-9_-]/gi, '_').toLowerCase() + '.json';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        this.toast('Person JSON exported.', 'success');
+      } catch (e) { this.toast('Export failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    triggerPersonImport() { var inp = this.el && this.el.querySelector('[data-cola-person-import-file]'); if (inp) inp.click(); },
+    async handlePersonImport(file) {
+      if (!file) return;
+      try {
+        var data = JSON.parse(await file.text());
+        if (!data.fields) throw new Error('Invalid person JSON schema');
+        await storageSet({ [KEYS.person]: data });
+        this.toast('Person snapshot imported.', 'success');
+        await this.refresh();
+      } catch (e) { this.toast('Import failed: ' + ((e && e.message) || e), 'warn'); }
     },
 
     // ---------- reserve space (occlusion mitigation) ----------
@@ -685,6 +790,20 @@
         else if (a === 'page-clear-report') this.pageClearReport();
         else if (a === 'page-export') this.exportPageJson();
         else if (a === 'page-import') this.triggerPageImport();
+        else if (a === 'person-clear') this.clearPerson();
+        else if (a === 'copy-person') this.copyPerson();
+        else if (a === 'paste-person') this.pastePerson();
+        else if (a === 'person-zip') this.downloadPersonZip();
+        else if (a === 'copy-department') this.copyDepartment();
+        else if (a === 'dept-cancel') this.cancelDepartment();
+        else if (a === 'dept-resume') this.resumeDepartment();
+        else if (a === 'dept-zip') this.downloadDepartmentZip();
+        else if (a === 'person-load') this.loadBulkPerson(t.getAttribute('data-cola-id'));
+        else if (a === 'paste-department') this.pasteDepartment();
+        else if (a === 'dept-paste-cancel') this.cancelDepartmentPaste();
+        else if (a === 'dept-paste-resume') this.resumeDepartmentPaste();
+        else if (a === 'person-export') this.exportPersonJson();
+        else if (a === 'person-import') this.triggerPersonImport();
         else if (a === 'run-cancel') this.cancelRun();
         else if (a === 'run-resume') this.resumeRun();
       });
@@ -692,6 +811,7 @@
         if (!e.target || !e.target.matches) return;
         if (e.target.matches('[data-cola-import-file]')) this.handleImport(e.target.files && e.target.files[0]);
         else if (e.target.matches('[data-cola-page-import-file]')) this.handlePageImport(e.target.files && e.target.files[0]);
+        else if (e.target.matches('[data-cola-person-import-file]')) this.handlePersonImport(e.target.files && e.target.files[0]);
       });
       // resize grip
       var grip = d.querySelector('.cola-dock__grip');
@@ -970,12 +1090,83 @@
       return head + '<div class="cola-muted" style="margin:4px 0">' + note + '</div>' + tools + '<div>' + rows + '</div>';
     },
 
+    renderPeopleTab() {
+      var snap = this.lanes.person;
+      var bulk = this.personBulk;
+      var paste = this.personPaste;
+      var bulkActive = !!(bulk && bulk.queue && !bulk.finished);
+      var pasteActive = !!(paste && paste.queue && !paste.finished);
+      var persons = (bulk && bulk.persons)
+        ? Object.keys(bulk.persons).map(function (id) { return { id: id, name: (bulk.persons[id] && bulk.persons[id].name) || id }; })
+        : [];
+
+      var card = snap
+        ? '<div class="cola-card">' +
+            '<div class="cola-kv"><span class="cola-kv__k">Name</span><span class="cola-kv__v">' + esc(snap.name || '—') + '</span></div>' +
+            '<div class="cola-kv"><span class="cola-kv__k">Department</span><span class="cola-kv__v">' + esc((snap.department && snap.department.text) || '—') + '</span></div>' +
+            '<div class="cola-kv"><span class="cola-kv__k">Fields</span><span class="cola-kv__v">' + ((snap.counts && snap.counts.fields) || 0) + '</span></div>' +
+            '<div class="cola-kv"><span class="cola-kv__k">Images</span><span class="cola-kv__v">' + ((snap.counts && snap.counts.images) || 0) + '</span></div>' +
+          '</div>'
+        : '<div class="cola-banner cola-banner--info">' + ic('warning', 'ic--sm') + '<span>No person snapshot. Open a Person editor and click Copy person.</span></div>';
+
+      var personRows = persons.length
+        ? persons.map(function (p) {
+            return '<div class="cola-row"><span class="cola-grow"><span class="cola-row__t">' + esc(p.name) + '</span></span>' +
+              '<button class="cola-btn cola-btn--sm" data-cola-action="person-load" data-cola-id="' + esc(p.id) + '">Load</button></div>';
+          }).join('')
+        : '<div class="cola-muted">No persons copied yet.</div>';
+
+      var pasteDone = (paste && paste.done) || [];
+      var pasteErrors = (paste && paste.errors) ? Object.keys(paste.errors) : [];
+      var pasteReport = '<div class="cola-col__head"><span class="cola-col__lbl">Paste report</span><span class="cola-muted">' + pasteDone.length + ' done' + (pasteErrors.length ? ' · ' + pasteErrors.length + ' errors' : '') + '</span></div>' +
+        ((pasteDone.length || pasteErrors.length)
+          ? '<div>' + pasteDone.slice(-5).map(function (d) {
+              return '<div class="cola-row"><span class="cola-grow"><span class="cola-row__t">' + esc(d.name || d.key) + '</span><br><span class="cola-row__s">' + ((d.applied || 0)) + ' fields</span></span></div>';
+            }).join('') + '</div>'
+          : '<div class="cola-muted">No department paste yet.</div>');
+
+      return '<section class="cola-col" aria-label="People">' +
+        '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('usersThree', 'ic--sm') + 'People</span><span class="cola-muted">' + (snap ? 'snapshot ready' : 'empty') + '</span></div>' +
+        '<div class="cola-col__scroll">' +
+          '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">Person</span>' + (snap ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="person-clear">Clear</button>' : '') + '</div>' +
+          card +
+          '<div class="cola-inputrow">' +
+            '<button class="cola-btn" style="flex:1;justify-content:center" data-cola-action="copy-person">' + ic('copy', 'ic--sm') + 'Copy person</button>' +
+            '<button class="cola-btn cola-btn--primary" style="flex:1;justify-content:center" data-cola-action="paste-person">' + ic('clipboard', 'ic--sm') + 'Paste person</button>' +
+          '</div>' +
+          '<button class="cola-btn cola-btn--block" data-cola-action="person-zip">' + ic('download', 'ic--sm') + 'Download images ZIP</button>' +
+          '<div class="cola-col__head"><span class="cola-col__lbl">Entire department</span><span class="cola-muted">' + (persons.length || (bulk && bulk.total) || 0) + ' persons</span></div>' +
+          '<div class="cola-inputrow">' +
+            (bulkActive
+              ? '<button class="cola-btn cola-btn--danger" style="flex:1;justify-content:center" data-cola-action="dept-cancel">' + ic('pause', 'ic--sm') + 'Cancel copy</button>' +
+                '<button class="cola-btn" data-cola-action="dept-resume">Resume</button>'
+              : '<button class="cola-btn" style="flex:1;justify-content:center" data-cola-action="copy-department">' + ic('usersThree', 'ic--sm') + 'Copy department</button>' +
+                '<button class="cola-btn" data-cola-action="dept-zip" title="Download department images ZIP">' + ic('download', 'ic--sm') + 'ZIP</button>') +
+          '</div>' +
+          '<div>' + personRows + '</div>' +
+          '<div class="cola-col__head"><span class="cola-col__lbl">Paste department</span><span class="cola-muted">per-person</span></div>' +
+          '<div class="cola-inputrow">' +
+            (pasteActive
+              ? '<button class="cola-btn cola-btn--danger" style="flex:1;justify-content:center" data-cola-action="dept-paste-cancel">' + ic('pause', 'ic--sm') + 'Cancel paste</button>' +
+                '<button class="cola-btn" data-cola-action="dept-paste-resume">Resume</button>'
+              : '<button class="cola-btn cola-btn--primary" style="flex:1;justify-content:center" data-cola-action="paste-department">' + ic('clipboard', 'ic--sm') + 'Paste department</button>') +
+          '</div>' +
+          pasteReport +
+          '<div class="cola-io">' +
+            '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="person-export">' + ic('download', 'ic--sm') + 'Export JSON</button>' +
+            '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="person-import">Import JSON</button>' +
+            '<input type="file" accept=".json" data-cola-person-import-file style="display:none" />' +
+          '</div>' +
+        '</div>' +
+      '</section>';
+    },
+
     renderColB() {
       var t = this.state.tab;
       if (t === 'modules') return this.renderModulesTab();
       if (t === 'page') return this.renderPageTab();
+      if (t === 'people') return this.renderPeopleTab();
       var stubs = {
-        people: ['People', 'usersThree', 'Person, department copy/paste and ZIP arrive in Phase 4.'],
         branding: ['Branding', 'palette', 'The 7 panels and skipped-field review arrive in Phase 5.'],
         bulk: ['Bulk inactivate', 'listChecks', 'Scope, scan and inactivate arrive in Phase 6.'],
         audit: ['Audit', 'shieldCheck', 'Timeline, diff and restore points arrive in Phase 9.']
@@ -988,7 +1179,7 @@
 
     renderColC() {
       var run = this.run;
-      var supported = !!run && ['crawl', 'page-paste', 'bulk-scan', 'bulk-inact'].indexOf(run.engine) >= 0;
+      var supported = !!run && ['crawl', 'page-paste', 'bulk-scan', 'bulk-inact', 'dept-copy', 'dept-paste'].indexOf(run.engine) >= 0;
       var runHtml = run
         ? '<div class="cola-run" role="progressbar" aria-valuemin="0" aria-valuemax="' + (run.total || 0) + '" aria-valuenow="' + (run.done || 0) + '" aria-label="' + esc(run.label) + '">' +
             '<div class="cola-run__top">' + ic('arrowClockwise', 'ic--sm') + '<span class="cola-run__title">' + esc(run.label) + '</span><span class="cola-run__phase">' + esc(run.phase) + '</span></div>' +

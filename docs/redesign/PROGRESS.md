@@ -12,7 +12,7 @@
 | 1. Shell | `0.13.1` | **done** | Tab strip, 3 columns, lanes, run console, status bar, resize |
 | 2. Modules | `0.13.2` | **done** | clipboard + history + presets + selective injection + export |
 | 3. Page | `0.13.3` | **done** | props + modules crawl/provision + Dry run |
-| 4. People | `0.13.4` | backlog | person + department + ZIP |
+| 4. People | `0.13.4` | **done** | person + department + ZIP |
 | 5. Branding | `0.13.5` | backlog | panels + skipped-field review |
 | 6. Bulk Inactivate | `0.13.6` | backlog | scope + scan + inactivate |
 | 7. Retire the FAB | `0.13.7` | backlog | dock becomes the only surface |
@@ -153,3 +153,33 @@ injection and export/import - reusing the engine and the popup's storage keys.
   cancelled" toast.
 
 **Deferred:** person (4), branding (5), bulk scan/inactivate UI (6), audit (9).
+
+---
+
+## Phase 4 - `0.13.4` - People tab (done)
+
+**Goal:** make the People tab real - person copy/paste + ZIP, department bulk copy/paste,
+copied-persons list, export/import.
+
+**Delivered**
+- **Column B (People tab):** person snapshot card (name / department / fields / images);
+  **Copy person / Paste person**; **Download images ZIP**; **Entire department** (Copy
+  department, ZIP, and the copied-persons list with per-person **Load** into the person
+  clipboard); **Paste department** (start / Cancel / Resume + a per-person report);
+  **Export / Import JSON**.
+- **Context detection** now recognises a **Person list** (`Q4Person.isPersonListPage`) as its
+  own context; the primary Copy/Paste on a person list call **copyDepartment** /
+  **pasteDepartment**. On a person editor they call **copyPerson** / **pastePerson**.
+- **Run console** now routes the department engines too: **Cancel**/**Resume** for
+  `dept-copy` (`Q4Person.cancelBulk` / `maybeResumePersonBulk`) and `dept-paste`
+  (`Q4Person.cancelBulkPaste` / `maybeResumePersonBulkPaste`).
+- Storage reused: `q4_person_snapshot`, `q4_person_bulk`, `q4_person_paste`.
+
+**Verified**
+- `node --check`; headless render of the People tab with zero console errors.
+- Interactive assertion: Copy person -> `personExtract` + toast; Copy department ->
+  `personBulkStart` + `maybeResumePersonBulk`; per-person Load -> loads into the person
+  clipboard; run **Cancel** -> `cancelBulkPaste` + toast. (With a paste active the row shows
+  "Cancel paste", so the plain "Paste department" button is intentionally absent.)
+
+**Deferred:** branding (5), bulk scan/inactivate UI (6), audit (9).
