@@ -27,6 +27,7 @@
     pageSel: 'q4_page_selection',
     person: 'q4_person_snapshot',
     branding: 'q4_branding_snapshot',
+    brandingSel: 'q4_branding_selection',
     history: 'q4_copy_history',
     presets: 'q4_presets',
     crawl: 'q4_page_crawl',
@@ -110,6 +111,8 @@
     pageGate: null,
     pageDry: null,
     pageShowDismissed: false,
+    brandingSel: null,
+    brandingShowDismissed: false,
     run: null,
     scrollRoot: null,
     ready: false,
@@ -161,7 +164,7 @@
     },
 
     async refresh() {
-      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste];
+      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste, KEYS.brandingSel];
       var r = await storageGet(keys);
       this.lanes.module = r[KEYS.module] || null;
       this.lanes.page = r[KEYS.page] || null;
@@ -172,6 +175,7 @@
       this.pageSel = r[KEYS.pageSel] || this.pageSel || null;
       this.personBulk = r[KEYS.personBulk] || null;
       this.personPaste = r[KEYS.personPaste] || null;
+      if (Array.isArray(r[KEYS.brandingSel]) && r[KEYS.brandingSel].length) this.brandingSel = r[KEYS.brandingSel];
       this.run = await this.computeRun();
       this.ctxData = this.detectContext();
       this.render();
@@ -384,7 +388,7 @@
       if (this.ctxData.kind === 'page') return this.copyPage();
       if (this.ctxData.kind === 'person') return this.copyPerson();
       if (this.ctxData.kind === 'personlist') return this.copyDepartment();
-      if (this.ctxData.kind === 'branding') return this.toast('Branding copy arrives in Phase 5.', 'warn');
+      if (this.ctxData.kind === 'branding') return this.copyBranding();
       if (this.ctxData.kind === 'listgrid') return this.toast('Use the Bulk tab to scan the list.', 'warn');
       return this.copyModule();
     },
@@ -392,7 +396,7 @@
       if (this.ctxData.kind === 'page') return this.pastePage();
       if (this.ctxData.kind === 'person') return this.pastePerson();
       if (this.ctxData.kind === 'personlist') return this.pasteDepartment();
-      if (this.ctxData.kind === 'branding') return this.toast('Branding paste arrives in Phase 5.', 'warn');
+      if (this.ctxData.kind === 'branding') return this.pasteBranding();
       if (this.ctxData.kind === 'listgrid') return this.toast('Use the Bulk tab to inactivate.', 'warn');
       return this.pasteModule();
     },
@@ -697,6 +701,119 @@
       } catch (e) { this.toast('Import failed: ' + ((e && e.message) || e), 'warn'); }
     },
 
+    // ---------- Branding tab (Phase 5) ----------
+    brandingPanels() {
+      try { if (window.Q4Branding && window.Q4Branding.PANELS && window.Q4Branding.PANELS.length) return window.Q4Branding.PANELS.slice(); } catch (_) {}
+      return [
+        { id: 'settings', label: 'Settings' },
+        { id: 'fonts', label: 'Fonts' },
+        { id: 'colors', label: 'Colors' },
+        { id: 'module-specific-styling', label: 'Module specific styling' },
+        { id: 'global-component-styling', label: 'Global Component styling' },
+        { id: 'navigation-styling', label: 'Navigation styling' },
+        { id: 'banner-styling', label: 'Banner Styling' }
+      ];
+    },
+    selectedBranding() {
+      var all = this.brandingPanels().map(function (p) { return p.id; });
+      if (this.brandingSel && this.brandingSel.length) return this.brandingSel.filter(function (id) { return all.indexOf(id) >= 0; });
+      return all;
+    },
+    async toggleBrandingPanel(id) {
+      var sel = this.selectedBranding();
+      var i = sel.indexOf(id);
+      if (i >= 0) sel.splice(i, 1); else sel.push(id);
+      this.brandingSel = sel;
+      try { if (window.Q4Branding) await window.Q4Branding.setSelection(sel); else await storageSet({ [KEYS.brandingSel]: sel }); } catch (_) {}
+      this.render();
+    },
+    async brandingSetAll(on) {
+      var sel = on ? this.brandingPanels().map(function (p) { return p.id; }) : [];
+      this.brandingSel = sel;
+      try { if (window.Q4Branding) await window.Q4Branding.setSelection(sel); else await storageSet({ [KEYS.brandingSel]: sel }); } catch (_) {}
+      this.render();
+    },
+    async copyBranding() {
+      if (!window.Q4Cloner) return this.toast('Engine not loaded on this page.', 'warn');
+      try {
+        var sel = this.selectedBranding();
+        var snap = await window.Q4Cloner.brandingExtract(sel.length ? sel : null);
+        this.toast('Branding copied: ' + (snap.totalCount || 0) + ' fields.', 'success');
+        await this.refresh();
+      } catch (e) { this.toast('Branding copy failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async pasteBranding() {
+      var snap = this.lanes.branding;
+      if (!snap) return this.toast('No branding snapshot. Copy branding first.', 'warn');
+      try {
+        var res = await window.Q4Cloner.brandingInject(snap, this.selectedBranding());
+        var missed = (res.missedProps && res.missedProps.length) || 0;
+        this.toast((res.appliedCount || 0) + ' branding fields pasted' + (missed ? ' (' + missed + ' skipped)' : ''), missed ? 'warn' : 'success');
+        await this.refresh();
+      } catch (e) { this.toast('Branding paste failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async clearBrandingSnapshot() { await storageSet({ [KEYS.branding]: null }); this.toast('Branding snapshot cleared.', 'success'); await this.refresh(); },
+    async brandingSetDismissed(index, dismissed) {
+      var snap = this.lanes.branding;
+      if (!snap || !snap.lastPaste || !snap.lastPaste.missed || !snap.lastPaste.missed[index]) return;
+      if (dismissed) snap.lastPaste.missed[index].dismissed = true; else delete snap.lastPaste.missed[index].dismissed;
+      await storageSet({ [KEYS.branding]: snap });
+      await this.refresh();
+    },
+    async brandingDismissAll() {
+      var snap = this.lanes.branding; var rep = snap && snap.lastPaste;
+      if (!rep || !rep.missed) return;
+      var n = 0; rep.missed.forEach(function (m) { if (!m.dismissed) { m.dismissed = true; n++; } });
+      if (n) await storageSet({ [KEYS.branding]: snap });
+      this.toast(n + ' item(s) dismissed.', 'success');
+      await this.refresh();
+    },
+    async brandingClearReport() {
+      var snap = this.lanes.branding;
+      if (snap && snap.lastPaste) { delete snap.lastPaste; await storageSet({ [KEYS.branding]: snap }); }
+      this.toast('Report cleared.', 'success');
+      await this.refresh();
+    },
+    async brandingLocate(panel, id) {
+      try {
+        var r = await window.Q4Cloner.brandingLocate(panel, id);
+        this.toast((r && r.ok) ? 'Field located.' : ((r && r.reason) || 'Field not found.'), (r && r.ok) ? 'success' : 'warn');
+      } catch (e) { this.toast('Locate failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async brandingCopyReport() {
+      var snap = this.lanes.branding; var rep = snap && snap.lastPaste;
+      if (!rep || !rep.missed) return this.toast('No report to copy.', 'warn');
+      var lines = ['Cola branding paste report — ' + (rep.at || '')];
+      lines.push('Applied: ' + (rep.applied || 0) + ' · Skipped: ' + rep.missed.length);
+      rep.missed.forEach(function (m) { lines.push('- ' + (m.dismissed ? '[dismissed] ' : '') + (m.panel ? m.panel + ' / ' : '') + (m.label || m.id || 'field') + (m.reason ? ' — ' + m.reason : '')); });
+      try { await navigator.clipboard.writeText(lines.join('\n')); this.toast('Report copied.', 'success'); }
+      catch (e) { this.toast('Copy failed.', 'warn'); }
+    },
+    exportBrandingJson() {
+      var snap = this.lanes.branding;
+      if (!snap) return this.toast('No branding snapshot to export.', 'warn');
+      try {
+        var blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = 'q4-branding-' + String(snap.projectId || 'snapshot').replace(/[^a-z0-9_-]/gi, '_').toLowerCase() + '.json';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        this.toast('Branding JSON exported.', 'success');
+      } catch (e) { this.toast('Export failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    triggerBrandingImport() { var inp = this.el && this.el.querySelector('[data-cola-branding-import-file]'); if (inp) inp.click(); },
+    async handleBrandingImport(file) {
+      if (!file) return;
+      try {
+        var data = JSON.parse(await file.text());
+        if (!data.panels) throw new Error('Invalid branding JSON schema');
+        await storageSet({ [KEYS.branding]: data });
+        this.toast('Branding snapshot imported.', 'success');
+        await this.refresh();
+      } catch (e) { this.toast('Import failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+
     // ---------- reserve space (occlusion mitigation) ----------
     findScrollRoot() {
       var best = null, bestArea = 0;
@@ -824,6 +941,21 @@
         else if (a === 'dept-paste-resume') this.resumeDepartmentPaste();
         else if (a === 'person-export') this.exportPersonJson();
         else if (a === 'person-import') this.triggerPersonImport();
+        else if (a === 'branding-panel') this.toggleBrandingPanel(t.getAttribute('data-cola-panel'));
+        else if (a === 'branding-all') this.brandingSetAll(true);
+        else if (a === 'branding-none') this.brandingSetAll(false);
+        else if (a === 'copy-branding') this.copyBranding();
+        else if (a === 'paste-branding') this.pasteBranding();
+        else if (a === 'branding-clear') this.clearBrandingSnapshot();
+        else if (a === 'branding-locate') this.brandingLocate(t.getAttribute('data-cola-panel'), t.getAttribute('data-cola-id'));
+        else if (a === 'branding-dismiss') this.brandingSetDismissed(idx, true);
+        else if (a === 'branding-restore') this.brandingSetDismissed(idx, false);
+        else if (a === 'branding-dismiss-all') this.brandingDismissAll();
+        else if (a === 'branding-toggle-dismissed') { this.brandingShowDismissed = !this.brandingShowDismissed; this.render(); }
+        else if (a === 'branding-copy-report') this.brandingCopyReport();
+        else if (a === 'branding-clear-report') this.brandingClearReport();
+        else if (a === 'branding-export') this.exportBrandingJson();
+        else if (a === 'branding-import') this.triggerBrandingImport();
         else if (a === 'run-cancel') this.cancelRun();
         else if (a === 'run-resume') this.resumeRun();
       });
@@ -832,6 +964,7 @@
         if (e.target.matches('[data-cola-import-file]')) this.handleImport(e.target.files && e.target.files[0]);
         else if (e.target.matches('[data-cola-page-import-file]')) this.handlePageImport(e.target.files && e.target.files[0]);
         else if (e.target.matches('[data-cola-person-import-file]')) this.handlePersonImport(e.target.files && e.target.files[0]);
+        else if (e.target.matches('[data-cola-branding-import-file]')) this.handleBrandingImport(e.target.files && e.target.files[0]);
       });
       // resize grip
       var grip = d.querySelector('.cola-dock__grip');
@@ -1181,13 +1314,85 @@
       '</section>';
     },
 
+    renderBrandingTab() {
+      var snap = this.lanes.branding;
+      var panels = this.brandingPanels();
+      var sel = this.selectedBranding();
+      var rep = snap && snap.lastPaste;
+
+      var summary = snap
+        ? '<div class="cola-card">' +
+            '<div class="cola-kv"><span class="cola-kv__k">Project</span><span class="cola-kv__v">' + esc(snap.projectId || '—') + '</span></div>' +
+            '<div class="cola-kv"><span class="cola-kv__k">Panels</span><span class="cola-kv__v">' + Object.keys(snap.panels || {}).length + ' of ' + panels.length + '</span></div>' +
+            '<div class="cola-kv"><span class="cola-kv__k">Fields</span><span class="cola-kv__v">' + (snap.totalCount || 0) + '</span></div>' +
+          '</div>'
+        : '<div class="cola-banner cola-banner--info">' + ic('warning', 'ic--sm') + '<span>No branding snapshot. Open Studio → Global Branding and click Copy branding.</span></div>';
+
+      var checks = panels.map(function (p) {
+        var on = sel.indexOf(p.id) >= 0;
+        var count = (snap && snap.panels && snap.panels[p.id]) ? (snap.panels[p.id].count || 0) : null;
+        return '<button class="cola-check ' + (on ? 'on' : '') + '" data-cola-action="branding-panel" data-cola-panel="' + p.id + '">' +
+          '<span class="cola-check__box">' + ic('check', 'ic--sm') + '</span>' +
+          '<span class="cola-check__t"><span class="cola-check__n">' + esc(p.label) + '</span>' +
+          '<span class="cola-check__s">' + (count == null ? 'no snapshot' : count + (count === 1 ? ' field' : ' fields')) + '</span></span></button>';
+      }).join('');
+
+      return '<section class="cola-col" aria-label="Branding">' +
+        '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('palette', 'ic--sm') + 'Branding</span><span class="cola-muted">' + (snap ? sel.length + ' of ' + panels.length + ' selected' : 'empty') + '</span></div>' +
+        '<div class="cola-col__scroll">' +
+          '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">Snapshot</span>' + (snap ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="branding-clear">Clear</button>' : '') + '</div>' +
+          summary +
+          '<div class="cola-col__head"><span class="cola-col__lbl">Panels</span><span class="cola-col__toggles"><button class="cola-minibtn" data-cola-action="branding-all">All</button><button class="cola-minibtn" data-cola-action="branding-none">None</button></span></div>' +
+          '<div class="cola-checks">' + checks + '</div>' +
+          '<div class="cola-inputrow">' +
+            '<button class="cola-btn" style="flex:1;justify-content:center" data-cola-action="copy-branding">' + ic('copy', 'ic--sm') + 'Copy branding</button>' +
+            '<button class="cola-btn cola-btn--primary" style="flex:1;justify-content:center" data-cola-action="paste-branding">' + ic('clipboard', 'ic--sm') + 'Paste branding</button>' +
+          '</div>' +
+          this.renderBrandingReport(rep) +
+          '<div class="cola-io">' +
+            '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="branding-export">' + ic('download', 'ic--sm') + 'Export JSON</button>' +
+            '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="branding-import">Import JSON</button>' +
+            '<input type="file" accept=".json" data-cola-branding-import-file style="display:none" />' +
+          '</div>' +
+        '</div>' +
+      '</section>';
+    },
+
+    renderBrandingReport(rep) {
+      var head = '<div class="cola-col__head" style="padding-top:2px"><span class="cola-col__lbl">Paste report</span><span class="cola-muted">' + (rep ? ((rep.applied || 0) + ' applied') : '') + '</span></div>';
+      if (!rep) return head + '<div class="cola-muted">No branding paste yet.</div>';
+      var real = rep.missed || [];
+      var active = real.filter(function (m) { return !m.dismissed; });
+      var dismissed = real.length - active.length;
+      if (!real.length) return head + '<div class="cola-banner cola-banner--ok">' + ic('checkCircle', 'ic--sm') + '<span>' + (rep.applied || 0) + ' applied, 0 skipped.</span></div>';
+      var rows = real.map(function (m) {
+        if (m.dismissed && !this.brandingShowDismissed) return '';
+        var idx = rep.missed.indexOf(m);
+        var want = (m.wanted != null && m.wanted !== '') ? 'copied: "' + String(m.wanted).slice(0, 50) + '"' : '';
+        var acts = ((m.panel && m.id) ? '<button class="cola-btn cola-btn--sm" data-cola-action="branding-locate" data-cola-panel="' + esc(m.panel) + '" data-cola-id="' + esc(m.id) + '">Locate</button>' : '') +
+          (m.dismissed
+            ? '<button class="cola-btn cola-btn--sm" data-cola-action="branding-restore" data-cola-index="' + idx + '">Restore</button>'
+            : '<button class="cola-iconbtn" data-cola-action="branding-dismiss" data-cola-index="' + idx + '" aria-label="Dismiss">' + ic('x', 'ic--sm') + '</button>');
+        return '<div class="cola-row' + (m.dismissed ? ' cola-row--dim' : '') + '"><span class="cola-grow"><span class="cola-row__t">' + esc((m.panel ? m.panel + ' · ' : '') + (m.label || m.id || 'field')) + (m.dismissed ? ' (dismissed)' : '') + '</span><br>' +
+          '<span class="cola-row__s">' + esc([want, m.reason].filter(Boolean).join(' · ')) + '</span></span><span class="cola-row__acts">' + acts + '</span></div>';
+      }, this).join('');
+      var tools = '<div class="cola-io" style="margin:6px 0">' +
+        (active.length ? '<button class="cola-minibtn" data-cola-action="branding-dismiss-all">Dismiss all</button>' : '') +
+        (dismissed ? '<button class="cola-minibtn" data-cola-action="branding-toggle-dismissed">' + (this.brandingShowDismissed ? 'Hide dismissed' : 'Show dismissed') + '</button>' : '') +
+        '<button class="cola-minibtn" data-cola-action="branding-copy-report">Copy report</button>' +
+        '<button class="cola-minibtn" data-cola-action="branding-clear-report">Clear</button>' +
+      '</div>';
+      var note = active.length ? (active.length + ' to review' + (dismissed ? ' · ' + dismissed + ' dismissed' : '')) : 'All skipped items dismissed.';
+      return head + '<div class="cola-muted" style="margin:4px 0">' + note + '</div>' + tools + '<div>' + rows + '</div>';
+    },
+
     renderColB() {
       var t = this.state.tab;
       if (t === 'modules') return this.renderModulesTab();
       if (t === 'page') return this.renderPageTab();
       if (t === 'people') return this.renderPeopleTab();
+      if (t === 'branding') return this.renderBrandingTab();
       var stubs = {
-        branding: ['Branding', 'palette', 'The 7 panels and skipped-field review arrive in Phase 5.'],
         bulk: ['Bulk inactivate', 'listChecks', 'Scope, scan and inactivate arrive in Phase 6.'],
         audit: ['Audit', 'shieldCheck', 'Timeline, diff and restore points arrive in Phase 9.']
       }[t];

@@ -1,6 +1,6 @@
 {
   "name": "clone-module",
-  "version": "0.13.4",
+  "version": "0.13.5",
   "description": "**Cola** is a lightweight Google Chrome Extension (Manifest V3) built to clone and duplicate full module configurations in the Q4 CMS (Evergreen and Legacy) across pages, sections, and client projects with a single click.",
   "main": "index.js",
   "scripts": {

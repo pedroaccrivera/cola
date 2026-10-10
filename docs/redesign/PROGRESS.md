@@ -13,7 +13,7 @@
 | 2. Modules | `0.13.2` | **done** | clipboard + history + presets + selective injection + export |
 | 3. Page | `0.13.3` | **done** | props + modules crawl/provision + Dry run |
 | 4. People | `0.13.4` | **done** | person + department + ZIP |
-| 5. Branding | `0.13.5` | backlog | panels + skipped-field review |
+| 5. Branding | `0.13.5` | **done** | panels + skipped-field review |
 | 6. Bulk Inactivate | `0.13.6` | backlog | scope + scan + inactivate |
 | 7. Retire the FAB | `0.13.7` | backlog | dock becomes the only surface |
 | 8. Pop-out + Library + polish | `0.13.8` | backlog | pop-out page, a11y/dark QA |
@@ -190,3 +190,29 @@ to the DOM), matching the popup helper. Verified by a spy harness: clicking Down
 `createObjectURL type=application/zip` and `anchor.click download=person-marta-rios.zip`.
 
 **Deferred:** branding (5), bulk scan/inactivate UI (6), audit (9).
+
+---
+
+## Phase 5 - `0.13.5` - Branding tab (done)
+
+**Goal:** make the Branding tab real - the 7 panels, copy/paste, and the skipped-field review.
+
+**Delivered**
+- **Column B (Branding tab):** snapshot card (project / panels captured / fields);
+  **Panels** selection (the 7 Global Branding panels, each with its captured field count,
+  + All/None, persisted to `q4_branding_selection` via `Q4Branding.setSelection`);
+  **Copy branding / Paste branding**; the **paste report** (applied/skipped, per-field
+  **Locate / Dismiss / Restore**, Dismiss all, Show dismissed, Copy report, Clear);
+  **Export / Import JSON**.
+- **Column A** primary Copy/Paste on a branding page call **copyBranding** / **pasteBranding**.
+- Panel list falls back to a local copy of the 7 panels when `Q4Branding` is not present, so
+  the tab still renders off a branding page.
+- Storage reused: `q4_branding_snapshot`, `q4_branding_selection`.
+
+**Verified**
+- `node --check`; headless render of the Branding tab with zero console errors.
+- Interactive assertion: toggling a panel -> `setSelection` drops it; Copy branding ->
+  `brandingExtract` with the reduced selection; Paste branding -> `brandingInject` with the
+  same; Locate -> `brandingLocate fonts/font-family-primary`.
+
+**Deferred:** bulk scan/inactivate UI (6), audit (9).
