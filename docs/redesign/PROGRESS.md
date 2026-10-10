@@ -182,4 +182,11 @@ copied-persons list, export/import.
   clipboard; run **Cancel** -> `cancelBulkPaste` + toast. (With a paste active the row shows
   "Cancel paste", so the plain "Paste department" button is intentionally absent.)
 
+**Fix (follow-up):** the person and department ZIP were built by the engine (`exportZip` /
+`exportBulkZip` return `{ filename, base64 }`) but never saved, because the download step
+lived in the **popup** (`downloadBase64Zip`), not the dock. The dock now decodes the returned
+base64 and triggers the save itself via `downloadBase64()` (hidden anchor + `blob:`, appended
+to the DOM), matching the popup helper. Verified by a spy harness: clicking Download ZIP emits
+`createObjectURL type=application/zip` and `anchor.click download=person-marta-rios.zip`.
+
 **Deferred:** branding (5), bulk scan/inactivate UI (6), audit (9).

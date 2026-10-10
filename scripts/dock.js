@@ -602,11 +602,28 @@
         this.toast((res.appliedCount || 0) + ' person fields pasted' + (missed ? ' (' + missed + ' need review)' : ''), missed ? 'warn' : 'success');
       } catch (e) { this.toast('Person paste failed: ' + ((e && e.message) || e), 'warn'); }
     },
+    downloadBase64(filename, base64, mime) {
+      try {
+        var bin = atob(base64);
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i) & 0xFF;
+        var blob = new Blob([bytes], { type: mime || 'application/zip' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url; a.download = filename; a.style.display = 'none';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+        return true;
+      } catch (e) { this.toast('Download failed: ' + ((e && e.message) || e), 'warn'); return false; }
+    },
     async downloadPersonZip() {
       var snap = this.lanes.person;
       if (!snap) return this.toast('No person snapshot. Copy a person first.', 'warn');
-      try { await window.Q4Cloner.personExportZip(snap); this.toast('Image ZIP ready.', 'success'); }
-      catch (e) { this.toast('ZIP failed: ' + ((e && e.message) || e), 'warn'); }
+      try {
+        var zip = await window.Q4Cloner.personExportZip(snap);
+        if (zip && zip.base64) { this.downloadBase64(zip.filename, zip.base64, 'application/zip'); this.toast('ZIP saved: ' + zip.filename, 'success'); }
+        else this.toast('ZIP build returned no data.', 'warn');
+      } catch (e) { this.toast('ZIP failed: ' + ((e && e.message) || e), 'warn'); }
     },
     async clearPerson() { await storageSet({ [KEYS.person]: null }); this.toast('Person cleared.', 'success'); await this.refresh(); },
     async copyDepartment() {
@@ -627,8 +644,11 @@
       catch (e) { this.toast('Resume failed.', 'warn'); }
     },
     async downloadDepartmentZip() {
-      try { await window.Q4Cloner.personBulkExportZip(); this.toast('Department ZIP ready.', 'success'); }
-      catch (e) { this.toast('ZIP failed: ' + ((e && e.message) || e), 'warn'); }
+      try {
+        var zip = await window.Q4Cloner.personBulkExportZip();
+        if (zip && zip.base64) { this.downloadBase64(zip.filename, zip.base64, 'application/zip'); this.toast('ZIP saved: ' + zip.filename, 'success'); }
+        else this.toast('ZIP build returned no data.', 'warn');
+      } catch (e) { this.toast('ZIP failed: ' + ((e && e.message) || e), 'warn'); }
     },
     async loadBulkPerson(id) {
       var bulk = this.personBulk;
