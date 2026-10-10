@@ -14,7 +14,7 @@
 | 3. Page | `0.13.3` | **done** | props + modules crawl/provision + Dry run |
 | 4. People | `0.13.4` | **done** | person + department + ZIP |
 | 5. Branding | `0.13.5` | **done** | panels + skipped-field review |
-| 6. Bulk Inactivate | `0.13.6` | backlog | scope + scan + inactivate |
+| 6. Bulk Inactivate | `0.13.6` | **done** | scope + scan + inactivate |
 | 7. Retire the FAB | `0.13.7` | backlog | dock becomes the only surface |
 | 8. Pop-out + Library + polish | `0.13.8` | backlog | pop-out page, a11y/dark QA |
 | 9. Audit | `0.13.9` | backlog | restore points, timeline, diff, integrity |
@@ -227,3 +227,33 @@ both sides at match time. Verified with unit checks on `matchOption` / `candidat
 unchanged; non-color selects unaffected).
 
 **Deferred:** bulk scan/inactivate UI (6), audit (9).
+
+---
+
+## Phase 6 - `0.13.6` - Bulk Inactivate tab (done)
+
+**Goal:** make the Bulk Inactivate tab real - scope, scan, inactivate - and close the run
+console with the bulk engines.
+
+**Delivered**
+- **Column B (Bulk tab):** **Scope** segmented control (This page / All pages, persisted to
+  `q4_bulk_scope`); **Scan** (start / Cancel / Resume) with the live scan status; the
+  **Inactivate N items (page X)** proceed button; the active-run panel (phase, progress,
+  errors, Cancel / Resume) while a run is on; the **last-run** summary; and the reversible
+  notice.
+- **Context detection** now prefers `Q4BulkInact.isListPage()` for the `List grid` context;
+  the primary Copy/Paste on a list grid call **bulkScanStart** / **bulkInactivate**.
+- Calls `Q4BulkInact` directly (same isolated world): `startScan` + `scanStep`,
+  `cancelScan`, `startInactivate` + `resumeBulk`, `cancelInactState`, `hideOverlay`.
+- Run console (from Phase 3) drives `bulk-scan` / `bulk-inact` Cancel/Resume.
+- Storage reused: `q4_bulk_inact_scan`, `q4_bulk_inact_state`, `q4_bulk_inact_last`,
+  `q4_bulk_scope`.
+
+**Verified**
+- `node --check`; headless render of the Bulk tab with zero console errors (scan complete →
+  34 pending → Inactivate button).
+- Interactive assertion: **Scan** -> `startScan` + `scanStep` + toast; **Inactivate** ->
+  `startInactivate` + `resumeBulk`; **Cancel inactivate** -> `cancelInactState` +
+  `hideOverlay` + toast.
+
+**Deferred:** retire the FAB (7), pop-out + Library + polish (8), audit (9).

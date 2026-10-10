@@ -34,6 +34,8 @@
     pagePaste: 'q4_page_paste',
     bulkScan: 'q4_bulk_inact_scan',
     bulkState: 'q4_bulk_inact_state',
+    bulkLast: 'q4_bulk_inact_last',
+    bulkScope: 'q4_bulk_scope',
     personBulk: 'q4_person_bulk',
     personPaste: 'q4_person_paste'
   };
@@ -113,6 +115,10 @@
     pageShowDismissed: false,
     brandingSel: null,
     brandingShowDismissed: false,
+    bulkScan: null,
+    bulkState: null,
+    bulkLast: null,
+    bulkScope: 'single',
     run: null,
     scrollRoot: null,
     ready: false,
@@ -128,6 +134,8 @@
           return { kind: 'person', label: 'Person editor' };
         if (window.Q4Person && window.Q4Person.isPersonListPage && window.Q4Person.isPersonListPage())
           return { kind: 'personlist', label: 'Person list' };
+        if (window.Q4BulkInact && window.Q4BulkInact.isListPage && window.Q4BulkInact.isListPage())
+          return { kind: 'listgrid', label: 'List grid' };
         if (document.querySelector('table.grid-list[id$="_dataGrid"]'))
           return { kind: 'listgrid', label: 'List grid' };
         if (document.querySelector('div[id*="_divEdit"]'))
@@ -164,7 +172,7 @@
     },
 
     async refresh() {
-      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste, KEYS.brandingSel];
+      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste, KEYS.brandingSel, KEYS.bulkScan, KEYS.bulkState, KEYS.bulkLast, KEYS.bulkScope];
       var r = await storageGet(keys);
       this.lanes.module = r[KEYS.module] || null;
       this.lanes.page = r[KEYS.page] || null;
@@ -176,6 +184,10 @@
       this.personBulk = r[KEYS.personBulk] || null;
       this.personPaste = r[KEYS.personPaste] || null;
       if (Array.isArray(r[KEYS.brandingSel]) && r[KEYS.brandingSel].length) this.brandingSel = r[KEYS.brandingSel];
+      this.bulkScan = r[KEYS.bulkScan] || null;
+      this.bulkState = r[KEYS.bulkState] || null;
+      this.bulkLast = r[KEYS.bulkLast] || null;
+      this.bulkScope = (r[KEYS.bulkScope] === 'all') ? 'all' : 'single';
       this.run = await this.computeRun();
       this.ctxData = this.detectContext();
       this.render();
@@ -389,7 +401,7 @@
       if (this.ctxData.kind === 'person') return this.copyPerson();
       if (this.ctxData.kind === 'personlist') return this.copyDepartment();
       if (this.ctxData.kind === 'branding') return this.copyBranding();
-      if (this.ctxData.kind === 'listgrid') return this.toast('Use the Bulk tab to scan the list.', 'warn');
+      if (this.ctxData.kind === 'listgrid') return this.bulkScanStart();
       return this.copyModule();
     },
     primaryPaste() {
@@ -397,7 +409,7 @@
       if (this.ctxData.kind === 'person') return this.pastePerson();
       if (this.ctxData.kind === 'personlist') return this.pasteDepartment();
       if (this.ctxData.kind === 'branding') return this.pasteBranding();
-      if (this.ctxData.kind === 'listgrid') return this.toast('Use the Bulk tab to inactivate.', 'warn');
+      if (this.ctxData.kind === 'listgrid') return this.bulkInactivate();
       return this.pasteModule();
     },
 
@@ -814,6 +826,55 @@
       } catch (e) { this.toast('Import failed: ' + ((e && e.message) || e), 'warn'); }
     },
 
+    // ---------- Bulk inactivate tab (Phase 6) ----------
+    async bulkSetScope(scope) {
+      this.bulkScope = (scope === 'all') ? 'all' : 'single';
+      await storageSet({ [KEYS.bulkScope]: this.bulkScope });
+      this.render();
+    },
+    async bulkScanStart() {
+      try {
+        if (!window.Q4BulkInact) throw new Error('Bulk module not loaded. Reload the page.');
+        await window.Q4BulkInact.startScan(null);
+        this.toast('Scanning list… the tab will paginate.', 'success');
+        await this.refresh();
+        try {
+          var p = window.Q4BulkInact.scanStep();
+          if (p && p.catch) p.catch(function (e) { try { Q4Cloner.showToast('Scan failed: ' + ((e && e.message) || e), 'warn'); } catch (_) {} });
+        } catch (e) { this.toast('Scan failed: ' + ((e && e.message) || e), 'warn'); }
+      } catch (e) { this.toast('Scan failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async bulkCancelScan() {
+      try {
+        if (window.Q4BulkInact) { await window.Q4BulkInact.cancelScan(); try { window.Q4BulkInact.hideOverlay(); } catch (_) {} }
+        this.toast('Scan cancelled. Progress kept.', 'success');
+        await this.refresh();
+      } catch (e) { this.toast('Cancel failed.', 'warn'); }
+    },
+    async bulkResume() {
+      try { if (window.Q4BulkInact) await window.Q4BulkInact.resumeBulk(); this.toast('Resume requested.', 'success'); await this.refresh(); }
+      catch (e) { this.toast('Resume failed.', 'warn'); }
+    },
+    async bulkInactivate() {
+      try {
+        if (!window.Q4BulkInact) throw new Error('Bulk module not loaded. Reload the page.');
+        var st = await window.Q4BulkInact.startInactivate(null);
+        this.toast('Inactivating ' + (st.total || 0) + ' items… the tab will navigate.', 'success');
+        await this.refresh();
+        try {
+          var p = window.Q4BulkInact.resumeBulk();
+          if (p && p.catch) p.catch(function (e) { try { Q4Cloner.showToast('Inactivate failed: ' + ((e && e.message) || e), 'warn'); } catch (_) {} });
+        } catch (e) { this.toast('Inactivate failed: ' + ((e && e.message) || e), 'warn'); }
+      } catch (e) { this.toast('Inactivate failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async bulkCancelInactivate() {
+      try {
+        if (window.Q4BulkInact) { await window.Q4BulkInact.cancelInactState(); try { window.Q4BulkInact.hideOverlay(); } catch (_) {} }
+        this.toast('Inactivate cancelled. Already-inactivated items stay inactive.', 'success');
+        await this.refresh();
+      } catch (e) { this.toast('Cancel failed.', 'warn'); }
+    },
+
     // ---------- reserve space (occlusion mitigation) ----------
     findScrollRoot() {
       var best = null, bestArea = 0;
@@ -956,6 +1017,12 @@
         else if (a === 'branding-clear-report') this.brandingClearReport();
         else if (a === 'branding-export') this.exportBrandingJson();
         else if (a === 'branding-import') this.triggerBrandingImport();
+        else if (a === 'bulk-scope') this.bulkSetScope(t.getAttribute('data-cola-scope'));
+        else if (a === 'bulk-scan') this.bulkScanStart();
+        else if (a === 'bulk-scan-cancel') this.bulkCancelScan();
+        else if (a === 'bulk-resume') this.bulkResume();
+        else if (a === 'bulk-inactivate') this.bulkInactivate();
+        else if (a === 'bulk-inactivate-cancel') this.bulkCancelInactivate();
         else if (a === 'run-cancel') this.cancelRun();
         else if (a === 'run-resume') this.resumeRun();
       });
@@ -1386,14 +1453,76 @@
       return head + '<div class="cola-muted" style="margin:4px 0">' + note + '</div>' + tools + '<div>' + rows + '</div>';
     },
 
+    renderBulkTab() {
+      var scan = this.bulkScan;
+      var st = this.bulkState;
+      var last = this.bulkLast;
+      var scope = this.bulkScope || 'single';
+      var totals = (scan && scan.totals) || { pending: 0, inactivated: 0 };
+      var pages = (scan && scan.visited) ? scan.visited.length : 0;
+      var scanDone = !!(scan && scan.done);
+      var scanActive = !!(scan && !scan.done);
+      var runActive = !!(st && st.phase);
+      var pending = scanDone ? (totals.pending || 0) : 0;
+      var errCount = st ? Object.keys(st.errors || {}).length : 0;
+
+      var scopeSel =
+        '<div class="cola-split" style="max-width:260px">' +
+          '<button class="cola-split__half' + (scope === 'single' ? ' cola-split__half--primary' : '') + '" data-cola-action="bulk-scope" data-cola-scope="single">This page</button>' +
+          '<button class="cola-split__half' + (scope === 'all' ? ' cola-split__half--primary' : '') + '" data-cola-action="bulk-scope" data-cola-scope="all">All pages</button>' +
+        '</div>';
+
+      var scanStatus = !scan
+        ? '<div class="cola-muted">Open a CMS list page and click Scan.</div>'
+        : (scanDone
+            ? '<div class="cola-banner cola-banner--ok">' + ic('checkCircle', 'ic--sm') + '<span>Scan complete' + (scan.scope === 'single' && scan.scopePage != null ? ' (page ' + scan.scopePage + ')' : '') + ': ' + (totals.pending || 0) + ' pending, ' + (totals.inactivated || 0) + ' already inactive' + (scan.scope === 'single' ? '' : ', across ' + pages + ' page(s)') + '.</span></div>'
+            : '<div class="cola-banner cola-banner--info">' + ic('arrowClockwise', 'ic--sm') + '<span>Scanning… ' + ((totals.pending || 0) + (totals.inactivated || 0)) + ' rows seen on ' + pages + ' page(s). The tab paginates automatically.</span></div>');
+
+      var runStatus = runActive
+        ? '<div class="cola-run" role="progressbar" aria-valuemin="0" aria-valuemax="' + (st.total || 0) + '" aria-valuenow="' + ((st.done || []).length) + '">' +
+            '<div class="cola-run__top">' + ic('arrowClockwise', 'ic--sm') + '<span class="cola-run__title">' + (st.phase === 'verify' ? 'Verifying inactivation' : 'Inactivating list items') + '</span><span class="cola-run__phase">Running</span></div>' +
+            '<div class="cola-run__bar"><i style="width:' + (st.total ? Math.round((st.done || []).length / st.total * 100) : 8) + '%"></i></div>' +
+            '<div class="cola-run__step">' + (st.done || []).length + ' of ' + (st.total || '?') + (errCount ? ' · ' + errCount + ' failed' : '') + '</div>' +
+            '<div class="cola-run__ctrls"><button class="cola-btn cola-btn--danger cola-btn--sm" data-cola-action="bulk-inactivate-cancel">' + ic('pause', 'ic--sm') + 'Cancel</button><button class="cola-btn cola-btn--sm" data-cola-action="bulk-resume">' + ic('arrowClockwise', 'ic--sm') + 'Resume</button></div>' +
+          '</div>'
+        : '';
+
+      var proceed = !runActive
+        ? (pending > 0
+            ? '<button class="cola-btn cola-btn--primary cola-btn--block" data-cola-action="bulk-inactivate">' + ic('listChecks', 'ic--sm') + 'Inactivate ' + pending + ' item' + (pending === 1 ? '' : 's') + (scan.scope === 'single' && scan.scopePage != null ? ' (page ' + scan.scopePage + ')' : '') + '</button>'
+            : (last
+                ? '<div class="cola-banner cola-banner--ok">' + ic('checkCircle', 'ic--sm') + '<span>Last run: ' + (last.inactivated || 0) + ' of ' + (last.total || 0) + ' inactivated' + (last.scope === 'single' && last.scopePage != null ? ' (page ' + last.scopePage + ')' : '') + (Object.keys(last.errors || {}).length ? ' · ' + Object.keys(last.errors).length + ' failed' : '') + '.</span></div>'
+                : '<div class="cola-muted">Scan first to see pending items.</div>'))
+        : '';
+
+      return '<section class="cola-col" aria-label="Bulk inactivate">' +
+        '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('listChecks', 'ic--sm') + 'Bulk inactivate</span><span class="cola-muted">' + (scanDone ? pending + ' pending' : (scope === 'single' ? 'this page' : 'all pages')) + '</span></div>' +
+        '<div class="cola-col__scroll">' +
+          '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">Scope</span><span class="cola-muted">changing scope needs a new scan</span></div>' +
+          scopeSel +
+          '<div class="cola-inputrow">' +
+            (scanActive
+              ? '<button class="cola-btn cola-btn--danger" style="flex:1;justify-content:center" data-cola-action="bulk-scan-cancel">' + ic('pause', 'ic--sm') + 'Cancel scan</button>' +
+                '<button class="cola-btn" data-cola-action="bulk-resume">Resume</button>'
+              : '<button class="cola-btn" style="flex:1;justify-content:center" data-cola-action="bulk-scan">' + ic('magnifier', 'ic--sm') + 'Scan</button>') +
+          '</div>' +
+          scanStatus +
+          '<div class="cola-col__head"><span class="cola-col__lbl">Inactivate</span><span class="cola-muted">reversible</span></div>' +
+          runStatus +
+          proceed +
+          '<div class="cola-banner cola-banner--warn">' + ic('warning', 'ic--sm') + '<span>Unchecks each item\'s Active box and clicks Save. Reversible: items can be re-activated later.</span></div>' +
+        '</div>' +
+      '</section>';
+    },
+
     renderColB() {
       var t = this.state.tab;
       if (t === 'modules') return this.renderModulesTab();
       if (t === 'page') return this.renderPageTab();
       if (t === 'people') return this.renderPeopleTab();
       if (t === 'branding') return this.renderBrandingTab();
+      if (t === 'bulk') return this.renderBulkTab();
       var stubs = {
-        bulk: ['Bulk inactivate', 'listChecks', 'Scope, scan and inactivate arrive in Phase 6.'],
         audit: ['Audit', 'shieldCheck', 'Timeline, diff and restore points arrive in Phase 9.']
       }[t];
       return '<section class="cola-col" aria-label="Workspace">' +
