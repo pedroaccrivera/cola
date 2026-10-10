@@ -49,6 +49,19 @@
     return String(s == null ? '' : s).trim().toLowerCase().replace(/\s+/g, ' ');
   }
 
+  /**
+   * Color selects render as "Name #hex" (e.g. "Border color #dddddd",
+   * "Brand 1 #212529"). The color NAME is fixed across tenants while the hex
+   * differs per site, so we store and match by NAME only and let the
+   * destination resolve its own hex. A bare hex (or text without a trailing
+   * hex) is returned unchanged.
+   */
+  function nameOnly(text) {
+    var s = String(text == null ? '' : text).trim();
+    var m = s.match(/^(.*\S)\s+#[0-9a-fA-F]{3,8}$/);
+    return m ? m[1].trim() : s;
+  }
+
   function panelLabel(pid) {
     for (var i = 0; i < PANELS.length; i++) if (PANELS[i].id === pid) return PANELS[i].label;
     return pid;
@@ -234,11 +247,11 @@
    * Returns index or -1.
    */
   function matchOption(texts, target) {
-    var t = norm(target);
+    var t = norm(nameOnly(target));
     if (!t) return -1;
     var exact = -1, prefixHits = [];
     for (var i = 0; i < texts.length; i++) {
-      var c = norm(texts[i]);
+      var c = norm(nameOnly(texts[i]));
       if (!c) continue;
       if (exact < 0 && c === t) { exact = i; break; }
       if (c.indexOf(t) === 0) prefixHits.push(i);
@@ -249,11 +262,11 @@
 
   /** Ordered candidates for click-through retries: exact first, then prefixes. */
   function candidateIndexes(texts, target) {
-    var t = norm(target);
+    var t = norm(nameOnly(target));
     if (!t) return [];
     var exact = [], prefix = [];
     for (var i = 0; i < texts.length; i++) {
-      var c = norm(texts[i]);
+      var c = norm(nameOnly(texts[i]));
       if (!c) continue;
       if (c === t) exact.push(i);
       else if (c.indexOf(t) === 0) prefix.push(i);
@@ -279,13 +292,13 @@
         var opts = visibleOptions();
         var idx = -1;
         for (var i = 0; i < opts.length; i++) {
-          if (norm(opts[i].textContent) === norm(want)) { idx = i; break; }
+          if (norm(nameOnly(opts[i].textContent)) === norm(nameOnly(want))) { idx = i; break; }
         }
         if (idx < 0) { next(); return; }
         fireMouse(opts[idx], ['mousedown', 'mouseup', 'click']);
         setTimeout(function () {
           var now = selectText(root);
-          if (norm(now) === norm(target)) { resolve({ ok: true }); return; }
+          if (norm(nameOnly(now)) === norm(nameOnly(target))) { resolve({ ok: true }); return; }
           next();
         }, CLICK_VERIFY_MS);
       });
@@ -300,7 +313,7 @@
   function setNuiSelect(root, wantText) {
     return new Promise(function (resolve) {
       var current = selectText(root);
-      if ((current || null) === (wantText || null)) { resolve({ ok: true, skipped: 'same' }); return; }
+      if (norm(nameOnly(current)) === norm(nameOnly(wantText))) { resolve({ ok: true, skipped: 'same' }); return; }
       // Guard: dismiss any stale open menu from a previous field first.
       var preClose = visibleOptions().length
         ? (closeNuiMenu(root), sleep(120))
@@ -433,7 +446,7 @@
       var input = rootEl.querySelector('input[id]');
       var key = (input && input.id) ? input.id : rootEl.id;
       if (!key || fields[key]) return;
-      fields[key] = { k: 'select', text: selectText(rootEl) };
+      fields[key] = { k: 'select', text: nameOnly(selectText(rootEl)) };
     });
     // 3. Toggles / checkboxes
     Array.prototype.forEach.call(document.querySelectorAll('input[type="checkbox"][id]'), function (el) {

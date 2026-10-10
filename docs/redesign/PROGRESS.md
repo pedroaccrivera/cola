@@ -215,4 +215,15 @@ to the DOM), matching the popup helper. Verified by a spy harness: clicking Down
   `brandingExtract` with the reduced selection; Paste branding -> `brandingInject` with the
   same; Locate -> `brandingLocate fonts/font-family-primary`.
 
+**Fix (follow-up):** color selects render as `Name #hex` (e.g. `Border color #dddddd`,
+`Brand 1 #212529`). The engine stored that full string, so pasting into a site with a
+different palette never matched and every color field was skipped. `branding.js` now stores
+and matches color selects by **name only** (a `nameOnly()` helper strips a trailing ` #hex`),
+symmetrically in extraction (`collectVisibleFields`) and injection (`matchOption` /
+`candidateIndexes` / `clickThrough` / `setNuiSelect`). The Colors panel keeps its hex
+textboxes as-is. Old snapshots (with the hex) still paste, because the hex is stripped on
+both sides at match time. Verified with unit checks on `matchOption` / `candidateIndexes`
+(`Border color` -> `Border color #dddddd`; `Brand 1` does not match `Brand 10`; bare hex
+unchanged; non-color selects unaffected).
+
 **Deferred:** bulk scan/inactivate UI (6), audit (9).
