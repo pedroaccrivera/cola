@@ -403,6 +403,56 @@ packaging polish.
 - State persists in `q4_dock_state`: `mode`, `prevMode`, `width` (plus the existing
   `collapsed`, `height`, `tab`, `groups`).
 
-**Known limit:** the detached window is the Cola management window (Library: snapshots,
-history, presets, bulk, audit, data). A live copy/paste cockpit inside that window (driving the
-CMS tab through the message contract) is a possible follow-up, not part of this iteration.
+**Known limit (0.13.10):** the detached window was the Cola management window (Library:
+snapshots, history, presets, bulk, audit, data). A live copy/paste cockpit inside that window
+(driving the CMS tab through the message contract) was a follow-up - delivered in `0.13.11`.
+
+### 0.13.11 - Dock polish + Library tab + real detached cockpit
+
+Five follow-up improvements to the new dock.
+
+- **Section-header contrast (point 1):** `.cola-col__lbl` moves from `--cola-muted` to
+  `--cola-text` (with a slightly larger size) and the header rule uses `--cola-outline`, so
+  *Active target*, the active tab's header and *Runs* read clearly against the dark surface -
+  especially when the panels are stacked in the vertical (side) mode. In `right` mode each
+  header also gets a tinted band so stacked sections separate at a glance.
+- **Library becomes a dock tab (point 3):** the management surface (snapshot lanes, history,
+  presets, bulk state, export/import-all, reset theme) is now the 7th tab (`library`, `books`
+  icon) rendered by `dock.js`. The standalone `popout/popout.{html,css,js}` Library page is
+  removed. New actions: `lib-export-one`, `lib-clear-one`, `lib-clear-history`,
+  `lib-clear-presets`, `lib-clear-bulk`, `lib-export-all`, `lib-import-all`, `lib-reset-theme`.
+- **Toolbar icon opens/closes the extension (point 4):** `chrome.action.onClicked` now sends
+  `TOGGLE_DOCK` to the active tab's dock (open/close) instead of opening the Library; if the
+  tab has no Cola surface it opens the detached window instead. When a detached window is
+  open, the icon closes it (reattach).
+- **Detach opens the full extension (point 2):** `popout/panel.html` + `popout/panel.js` load
+  the *same* dock UI (`scripts/dock.js` + `scripts/dock.css`) inside a Chrome popup window,
+  bound to the CMS tab it left (`?tab=<id>`, passed by the SW from `sender.tab`). The host
+  re-exposes `Q4Cloner / Q4Page / Q4Person / Q4Branding / Q4BulkInact` as async **message
+  proxies** over `chrome.tabs.sendMessage`, so the engine and dock stay untouched. The host
+  fills the window (mode `detached` is force-shown), hides the resize grips, the collapsed bar
+  and the dock-mode/detach/collapse buttons, and skips scroll-root space reservation.
+  `detectContext` is now `async` so the detached host can resolve context via the pings; the
+  in-page path stays synchronous. `PERSON_PING` gained a read-only `isPersonListPage` flag.
+  The detached window id is mirrored into `chrome.storage.session`, so closing the window still
+  restores `prevMode` even after the MV3 worker was evicted and restarted.
+- **Tabs wrap in vertical mode (point 5):** in `right` mode the tab strip is `flex-wrap: wrap`
+  (auto height, no horizontal scroll), so tabs break onto multiple lines instead of scrolling
+  sideways with the mouse wheel.
+- **Whole-bar toggle is bottom-mode only:** because the wrapped strip leaves large empty areas
+  in side mode, clicking the empty bar/strip area no longer opens/closes the dock when
+  `mode === 'right'` (or inside the detached host). Use the collapse/expand controls there; the
+  cursor is `default` so it does not read as clickable.
+
+**Verified (headless harness, stubbed `chrome.*`)**
+- Page harness, `mode: 'right'`, tab `library`: 7 tabs incl. Library; Library column renders
+  with Export all; `.cola-col__lbl` computed color `rgb(230,224,233)`; right-mode header band
+  background set; tab strip `flex-wrap: wrap` with a 105px multi-row height; clicking
+  `lib-clear-history` emptied `q4_copy_history`.
+- Host harness (`data-cola-host`, `?tab=1`, canned `chrome.tabs.sendMessage`): dock mounts,
+  fills the window (`position: fixed`, 1402x877), context chip resolves to **Page editor**
+  via the async pings, dock-mode/detach/bar/grips hidden, tab strip wraps, and clicking
+  *Copy page* returned the proxied data and toasted *"Page copied: 12 properties, 3 active
+  modules."*; clicking the tab strip does **not** collapse the host (whole-bar toggle disabled).
+- `node --check` on `dock.js`, `background.js`, `content.js`, `panel.js`, `release.js`.
+

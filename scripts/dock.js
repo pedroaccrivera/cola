@@ -69,7 +69,8 @@
     check: 'M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z',
     gitDiff: 'M112,152a8,8,0,0,0-8,8v28.69L66.34,151A8,8,0,0,1,64,145.37V95a32,32,0,1,0-16,0v50.38a23.85,23.85,0,0,0,7,17L92.69,200H64a8,8,0,0,0,0,16h48a8,8,0,0,0,8-8V160A8,8,0,0,0,112,152ZM40,64A16,16,0,1,1,56,80,16,16,0,0,1,40,64Zm168,97V110.63a23.85,23.85,0,0,0-7-17L163.31,56H192a8,8,0,0,0,0-16H144a8,8,0,0,0-8,8V96a8,8,0,0,0,16,0V67.31L189.66,105a8,8,0,0,1,2.34,5.66V161a32,32,0,1,0,16,0Zm-8,47a16,16,0,1,1,16-16A16,16,0,0,1,200,208Z',
     sidebarSimple: 'M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM40,56H80V200H40ZM216,200H96V56H216V200Z',
-    splitHorizontal: 'M200,40H56A16,16,0,0,0,40,56V200a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40ZM56,56h64V200H56ZM200,200H136V56h64V200Z'
+    splitHorizontal: 'M200,40H56A16,16,0,0,0,40,56V200a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40ZM56,56h64V200H56ZM200,200H136V56h64V200Z',
+    books: 'M231.65,194.55,198.46,36.75a16,16,0,0,0-19-12.39L132.65,34.42a16.08,16.08,0,0,0-12.3,19l33.19,157.8A16,16,0,0,0,169.16,224a16.25,16.25,0,0,0,3.38-.36l46.81-10.06A16.09,16.09,0,0,0,231.65,194.55ZM136,50.15c0-.06,0-.09,0-.09l46.8-10,3.33,15.87L139.33,66Zm6.62,31.47,46.82-10.05,3.34,15.9L146,97.53Zm6.64,31.57,46.82-10.06,13.3,63.24-46.82,10.06ZM216,197.94l-46.8,10-3.33-15.87L212.67,182,216,197.85C216,197.91,216,197.94,216,197.94ZM104,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V48A16,16,0,0,0,104,32ZM56,48h48V64H56Zm0,32h48v96H56Zm48,128H56V192h48v16Z'
   };
 
   function ic(name, cls) {
@@ -107,7 +108,8 @@
     { id: 'people', icon: 'usersThree', label: 'People' },
     { id: 'branding', icon: 'palette', label: 'Branding' },
     { id: 'bulk', icon: 'listChecks', label: 'Bulk' },
-    { id: 'audit', icon: 'shieldCheck', label: 'Audit' }
+    { id: 'audit', icon: 'shieldCheck', label: 'Audit' },
+    { id: 'library', icon: 'books', label: 'Library' }
   ];
 
   var Dock = {
@@ -137,24 +139,46 @@
     ready: false,
 
     // ---------- context ----------
-    detectContext() {
+    // On the page the engine modules answer synchronously. In the detached host
+    // window they are async message proxies, so this is async either way.
+    async detectContext() {
+      if (!document.documentElement.hasAttribute('data-cola-host')) {
+        try {
+          if (window.Q4Cloner && window.Q4Cloner.isBrandingPage && window.Q4Cloner.isBrandingPage())
+            return { kind: 'branding', label: 'Global Branding' };
+          if (window.Q4Cloner && window.Q4Cloner.isPageEditPage && window.Q4Cloner.isPageEditPage())
+            return { kind: 'page', label: 'Page editor' };
+          if (window.Q4Cloner && window.Q4Cloner.isPersonEditPage && window.Q4Cloner.isPersonEditPage())
+            return { kind: 'person', label: 'Person editor' };
+          if (window.Q4Person && window.Q4Person.isPersonListPage && window.Q4Person.isPersonListPage())
+            return { kind: 'personlist', label: 'Person list' };
+          if (window.Q4BulkInact && window.Q4BulkInact.isListPage && window.Q4BulkInact.isListPage())
+            return { kind: 'listgrid', label: 'List grid' };
+          if (document.querySelector('table.grid-list[id$="_dataGrid"]'))
+            return { kind: 'listgrid', label: 'List grid' };
+          if (document.querySelector('div[id*="_divEdit"]'))
+            return { kind: 'module', label: 'Module editor' };
+        } catch (_) {}
+        return { kind: 'unknown', label: 'Unknown page' };
+      }
+      // Detached host: ask the bound CMS tab over the message channel.
       try {
-        if (window.Q4Cloner && window.Q4Cloner.isBrandingPage && window.Q4Cloner.isBrandingPage())
-          return { kind: 'branding', label: 'Global Branding' };
-        if (window.Q4Cloner && window.Q4Cloner.isPageEditPage && window.Q4Cloner.isPageEditPage())
-          return { kind: 'page', label: 'Page editor' };
-        if (window.Q4Cloner && window.Q4Cloner.isPersonEditPage && window.Q4Cloner.isPersonEditPage())
-          return { kind: 'person', label: 'Person editor' };
-        if (window.Q4Person && window.Q4Person.isPersonListPage && window.Q4Person.isPersonListPage())
-          return { kind: 'personlist', label: 'Person list' };
-        if (window.Q4BulkInact && window.Q4BulkInact.isListPage && window.Q4BulkInact.isListPage())
-          return { kind: 'listgrid', label: 'List grid' };
-        if (document.querySelector('table.grid-list[id$="_dataGrid"]'))
-          return { kind: 'listgrid', label: 'List grid' };
-        if (document.querySelector('div[id*="_divEdit"]'))
-          return { kind: 'module', label: 'Module editor' };
+        if (await this.hostPing('isBrandingPage')) return { kind: 'branding', label: 'Global Branding' };
+        if (await this.hostPing('isPageEditPage')) return { kind: 'page', label: 'Page editor' };
+        if (await this.hostPing('isPersonEditPage')) return { kind: 'person', label: 'Person editor' };
+        if (await this.hostPing('isPersonListPage')) return { kind: 'personlist', label: 'Person list' };
+        if (await this.hostPing('isListPage')) return { kind: 'listgrid', label: 'List grid' };
+        if (await this.hostPing('isModuleEditPage')) return { kind: 'module', label: 'Module editor' };
       } catch (_) {}
       return { kind: 'unknown', label: 'Unknown page' };
+    },
+    async hostPing(name) {
+      try {
+        if (window.Q4Cloner && window.Q4Cloner[name]) return !!(await window.Q4Cloner[name]());
+        if (window.Q4Person && window.Q4Person[name]) return !!(await window.Q4Person[name]());
+        if (window.Q4BulkInact && window.Q4BulkInact[name]) return !!(await window.Q4BulkInact[name]());
+      } catch (_) {}
+      return false;
     },
 
     // ---------- lanes ----------
@@ -211,7 +235,7 @@
       if (st.prevMode) this.state.prevMode = st.prevMode;
       this.applyModeAttr();
       this.run = await this.computeRun();
-      this.ctxData = this.detectContext();
+      this.ctxData = await this.detectContext();
       this.render();
     },
 
@@ -456,7 +480,7 @@
         if (!window.Q4Page) throw new Error('Page module not loaded. Reload the page.');
         var st = await window.Q4Page.startCrawl(null);
         this.toast('Crawling ' + (st.total || 0) + ' module(s)… the tab will navigate.', 'success');
-        if (st.queue && st.queue.length) {
+        if (st.queue && st.queue.length && st.queue[0] && st.queue[0].href) {
           var first = st.queue[0];
           setTimeout(function () { try { window.location.href = first.href; } catch (_) {} }, 400);
         } else {
@@ -498,7 +522,7 @@
         var st = await window.Q4Page.startModulesPaste(g.selection, null);
         this.toast(st.total ? 'Inactivating ' + st.total + ' modules… the tab will navigate.' : 'Nothing to inactivate.', 'success');
         await this.recordAudit({ action: 'paste-page-modules', target: snap.label || 'Page', summary: (st.total || 0) + ' modules (inactivate + provision)', ok: true });
-        if (st.phase === 'inactivate' && st.queue && st.queue.length) {
+        if (st.phase === 'inactivate' && st.queue && st.queue.length && st.queue[0] && st.queue[0].href) {
           var first = st.queue[0];
           setTimeout(function () { try { window.location.href = first.href; } catch (_) {} }, 400);
         } else {
@@ -1027,6 +1051,59 @@
       return (this.auditLog || []).filter(function (e) { return e.ts >= start.getTime(); });
     },
 
+    // ---------- Library tab (data & diagnostics) ----------
+    downloadText(name, text, mime) {
+      try {
+        var blob = new Blob([text], { type: mime || 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a'); a.href = url; a.download = name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      } catch (e) { this.toast('Export failed.', 'warn'); }
+    },
+    laneStorageKey(lane) { return { module: KEYS.module, page: KEYS.page, person: KEYS.person, branding: KEYS.branding }[lane] || null; },
+    libExportOne(lane) {
+      var snap = this.lanes[lane];
+      if (!snap) return this.toast('Nothing to export.', 'warn');
+      this.downloadText('cola-' + lane + '.json', JSON.stringify(snap, null, 2));
+    },
+    async libClearOne(lane) { var key = this.laneStorageKey(lane); if (!key) return; await storageSet({ [key]: null }); this.toast('Cleared.', 'success'); await this.refresh(); },
+    async libClearHistory() { await storageSet({ [KEYS.history]: [] }); this.toast('History cleared.', 'success'); await this.refresh(); },
+    async libClearPresets() { await storageSet({ [KEYS.presets]: [] }); this.toast('Presets cleared.', 'success'); await this.refresh(); },
+    async libClearBulk() { await storageSet({ [KEYS.bulkLast]: null, [KEYS.bulkScan]: null }); this.toast('Bulk state cleared.', 'success'); await this.refresh(); },
+    libExportAll() {
+      this.downloadText('cola-library-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify({
+        exportedAt: new Date().toISOString(), module: this.lanes.module, page: this.lanes.page, person: this.lanes.person,
+        branding: this.lanes.branding, history: this.history || [], presets: this.presets || []
+      }, null, 2));
+    },
+    triggerLibraryImport() { var inp = this.el && this.el.querySelector('[data-cola-library-import-file]'); if (inp) inp.click(); },
+    async handleLibraryImport(file) {
+      if (!file) return;
+      try {
+        var data = JSON.parse(await file.text());
+        var payload = {};
+        if (data.module) payload[KEYS.module] = data.module;
+        if (data.page) payload[KEYS.page] = data.page;
+        if (data.person) payload[KEYS.person] = data.person;
+        if (data.branding) payload[KEYS.branding] = data.branding;
+        if (Array.isArray(data.history)) payload[KEYS.history] = data.history;
+        if (Array.isArray(data.presets)) payload[KEYS.presets] = data.presets;
+        if (!Object.keys(payload).length) throw new Error('Unrecognized bundle');
+        await storageSet(payload);
+        this.toast('Imported.', 'success');
+        await this.refresh();
+      } catch (e) { this.toast('Import failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async libResetTheme() {
+      await storageSet({ [KEYS.theme]: 'dark' });
+      this.state.theme = 'dark';
+      if (this.el) this.el.setAttribute('data-theme', 'dark');
+      try { document.documentElement.setAttribute('data-cola-theme', 'dark'); } catch (_) {}
+      this.toast('Theme reset.', 'success');
+      this.render();
+    },
+
     // ---------- reserve space (occlusion mitigation) ----------
     findScrollRoot() {
       var best = null, bestArea = 0;
@@ -1046,6 +1123,7 @@
     },
     applyReserve() {
       try {
+        if (document.documentElement.hasAttribute('data-cola-host')) return;
         if (!this.scrollRoot) this.scrollRoot = this.findScrollRoot();
         var root = this.scrollRoot;
         if (!root) return;
@@ -1116,15 +1194,6 @@
     },
     setTab(t) { this.state.tab = t; this.saveState(); this.render(); if (t === 'audit') this.ensureAuditSelection(); },
 
-    // Ask the service worker to open the Library pop-out.
-    openPopout() {
-      try {
-        if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
-          chrome.runtime.sendMessage({ type: 'OPEN_POPOUT' }, function () {});
-        }
-      } catch (_) {}
-    },
-
     async saveState() {
       await storageSet({ [KEYS.state]: { collapsed: this.state.collapsed, height: this.state.height, width: this.state.width, tab: this.state.tab, groups: this.state.groups, mode: this.state.mode, prevMode: this.state.prevMode } });
     },
@@ -1151,7 +1220,10 @@
         if (!t) {
           // The whole top bar toggles the dock, except actionable controls.
           var bar = e.target.closest ? e.target.closest('.cola-dock__bar, .cola-dock__tabs') : null;
-          if (bar && !(e.target.closest && e.target.closest('button, a, input, select, textarea'))) {
+          // Whole-bar toggle: page bottom mode only. In side (right) mode the
+          // wrapped tab strip leaves large empty areas, so a click there must not
+          // open/close the dock (use the collapse/expand controls instead).
+          if (bar && this.state.mode !== 'right' && !document.documentElement.hasAttribute('data-cola-host') && !(e.target.closest && e.target.closest('button, a, input, select, textarea'))) {
             this.setCollapsed(!this.state.collapsed);
           }
           return;
@@ -1160,7 +1232,6 @@
         var idx = parseInt(t.getAttribute('data-cola-index'), 10);
         if (a === 'collapse') this.setCollapsed(true);
         else if (a === 'expand') this.setCollapsed(false);
-        else if (a === 'popout') this.openPopout();
         else if (a === 'dock-mode') this.toggleMode();
         else if (a === 'detach') this.detach();
         else if (a === 'tab') this.setTab(t.getAttribute('data-cola-tab'));
@@ -1240,6 +1311,14 @@
         else if (a === 'audit-export-json') this.exportAuditJson();
         else if (a === 'audit-export-csv') this.exportAuditCsv();
         else if (a === 'audit-clear') this.clearAudit();
+        else if (a === 'lib-export-one') this.libExportOne(t.getAttribute('data-cola-lane'));
+        else if (a === 'lib-clear-one') this.libClearOne(t.getAttribute('data-cola-lane'));
+        else if (a === 'lib-clear-history') this.libClearHistory();
+        else if (a === 'lib-clear-presets') this.libClearPresets();
+        else if (a === 'lib-clear-bulk') this.libClearBulk();
+        else if (a === 'lib-export-all') this.libExportAll();
+        else if (a === 'lib-import-all') this.triggerLibraryImport();
+        else if (a === 'lib-reset-theme') this.libResetTheme();
         else if (a === 'run-cancel') this.cancelRun();
         else if (a === 'run-resume') this.resumeRun();
       });
@@ -1249,6 +1328,7 @@
         else if (e.target.matches('[data-cola-page-import-file]')) this.handlePageImport(e.target.files && e.target.files[0]);
         else if (e.target.matches('[data-cola-person-import-file]')) this.handlePersonImport(e.target.files && e.target.files[0]);
         else if (e.target.matches('[data-cola-branding-import-file]')) this.handleBrandingImport(e.target.files && e.target.files[0]);
+        else if (e.target.matches('[data-cola-library-import-file]')) this.handleLibraryImport(e.target.files && e.target.files[0]);
       });
       // resize grip (delegated: render() rebuilds the innerHTML on every refresh,
       // so a listener bound to the grip element itself would be lost)
@@ -1831,6 +1911,49 @@
       '</section>';
     },
 
+    renderLibraryTab() {
+      var lanes = [
+        { k: 'module', name: 'Module', snap: this.lanes.module },
+        { k: 'page', name: 'Page', snap: this.lanes.page },
+        { k: 'person', name: 'Person', snap: this.lanes.person },
+        { k: 'branding', name: 'Branding', snap: this.lanes.branding }
+      ];
+      var rows = lanes.map(function (l) {
+        var s = this.laneSummary(l.k, l.snap);
+        return '<div class="cola-row"><span class="cola-grow"><span class="cola-row__t">' + esc(l.name) + '</span><br>' +
+          '<span class="cola-row__s">' + esc(s ? s.title + ' · ' + s.sub : 'empty') + '</span></span>' +
+          '<span class="cola-pill ' + (s ? 'cola-pill--ready' : 'cola-pill--empty') + '">' + (s ? 'Ready' : 'Empty') + '</span>' +
+          '<span class="cola-row__acts">' +
+            (s ? '<button class="cola-btn cola-btn--sm" data-cola-action="lib-export-one" data-cola-lane="' + l.k + '">Export</button>' : '') +
+            (s ? '<button class="cola-btn cola-btn--danger cola-btn--sm" data-cola-action="lib-clear-one" data-cola-lane="' + l.k + '">Clear</button>' : '') +
+          '</span></div>';
+      }, this).join('');
+      var hist = (this.history || []).length;
+      var pres = (this.presets || []).length;
+      return '<section class="cola-col" aria-label="Library">' +
+        '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('books', 'ic--sm') + 'Library</span><span class="cola-muted">data &amp; diagnostics</span></div>' +
+        '<div class="cola-col__scroll">' +
+          '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">Snapshots</span></div>' +
+          rows +
+          '<div class="cola-col__head"><span class="cola-col__lbl">History</span>' + (hist ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="lib-clear-history">Clear</button>' : '') + '</div>' +
+          '<div class="cola-muted">' + hist + ' copies saved.</div>' +
+          '<div class="cola-col__head"><span class="cola-col__lbl">Presets</span>' + (pres ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="lib-clear-presets">Clear</button>' : '') + '</div>' +
+          '<div class="cola-muted">' + pres + ' presets saved.</div>' +
+          '<div class="cola-col__head"><span class="cola-col__lbl">Bulk state</span>' + ((this.bulkLast || this.bulkScan) ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="lib-clear-bulk">Clear</button>' : '') + '</div>' +
+          '<div class="cola-muted">' + (this.bulkLast ? ('Last run: ' + (this.bulkLast.inactivated || 0) + ' of ' + (this.bulkLast.total || 0) + ' inactivated.') : 'No bulk runs recorded.') + '</div>' +
+          '<div class="cola-col__head"><span class="cola-col__lbl">Data</span></div>' +
+          '<div class="cola-inputrow">' +
+            '<button class="cola-btn" style="flex:1;justify-content:center" data-cola-action="lib-export-all">' + ic('download', 'ic--sm') + 'Export all</button>' +
+            '<button class="cola-btn" data-cola-action="lib-import-all">Import all</button>' +
+          '</div>' +
+          '<div class="cola-inputrow">' +
+            '<button class="cola-btn" style="flex:1;justify-content:center" data-cola-action="lib-reset-theme">Reset theme</button>' +
+          '</div>' +
+          '<input type="file" accept=".json" data-cola-library-import-file style="display:none" />' +
+        '</div>' +
+      '</section>';
+    },
+
     renderColB() {
       var t = this.state.tab;
       if (t === 'modules') return this.renderModulesTab();
@@ -1839,6 +1962,7 @@
       if (t === 'branding') return this.renderBrandingTab();
       if (t === 'bulk') return this.renderBulkTab();
       if (t === 'audit') return this.renderAuditTab();
+      if (t === 'library') return this.renderLibraryTab();
       return '<section class="cola-col" aria-label="Workspace"><div class="cola-col__head"><span class="cola-col__lbl">Workspace</span></div></section>';
     },
 
@@ -1899,6 +2023,12 @@
       try { Dock.version = (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || ''; } catch (_) {}
       document.documentElement.classList.add('cola-dock-on');
       Dock.mount();
+      // Toolbar icon opens/closes the dock: the SW forwards TOGGLE_DOCK.
+      try {
+        chrome.runtime.onMessage.addListener(function (msg) {
+          if (msg && msg.action === 'TOGGLE_DOCK') { try { Dock.setCollapsed(!Dock.state.collapsed); } catch (_) {} }
+        });
+      } catch (_) {}
       await Dock.refresh();
       if (Dock.state.tab === 'audit') Dock.ensureAuditSelection();
       // live refresh on storage changes from the engine / other surfaces
@@ -1920,7 +2050,7 @@
       try {
         new MutationObserver(function () {
           if (ctxTimer) return;
-          ctxTimer = setTimeout(function () { ctxTimer = null; var c = Dock.detectContext(); if (c.kind !== Dock.ctxData.kind) Dock.refresh(); }, 400);
+          ctxTimer = setTimeout(function () { ctxTimer = null; Dock.detectContext().then(function (c) { if (c.kind !== Dock.ctxData.kind) Dock.refresh(); }); }, 400);
         }).observe(document.body, { childList: true, subtree: true });
       } catch (_) {}
     } catch (e) {

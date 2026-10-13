@@ -1,0 +1,184 @@
+/**
+ * Cola - detached host (v0.13.11)
+ * Loads the same dock UI (scripts/dock.js) inside an extension window and binds
+ * it to one CMS tab over the content-script message channel. Every engine module
+ * the dock expects (Q4Cloner / Q4Page / Q4Person / Q4Branding / Q4BulkInact) is
+ * re-exposed here as an async message proxy, so dock.js runs unmodified and the
+ * engine stays untouched.
+ */
+(function () {
+  'use strict';
+
+  var params = new URLSearchParams(location.search);
+  var tabParam = params.get('tab');
+  var tabId = (tabParam != null && /^\d+$/.test(tabParam)) ? Number(tabParam) : null;
+
+  function send(action, extra) {
+    return new Promise(function (resolve) {
+      if (tabId == null) return resolve(null);
+      try {
+        chrome.tabs.sendMessage(tabId, Object.assign({ action: action }, extra || {}), function (r) {
+          if (chrome.runtime.lastError) return resolve(null);
+          resolve(r == null ? null : r);
+        });
+      } catch (_) { resolve(null); }
+    });
+  }
+  function ok(r, fallback) {
+    if (!r || !r.success) throw new Error((r && r.error) || fallback || 'Action failed.');
+    return r;
+  }
+  function storeGet(keys) {
+    return new Promise(function (res) { try { chrome.storage.local.get(keys, function (r) { res(r || {}); }); } catch (_) { res({}); } });
+  }
+  function storeSet(obj) {
+    return new Promise(function (res) { try { chrome.storage.local.set(obj, res); } catch (_) { res(); } });
+  }
+
+  // The dock reports through Q4Cloner.showToast; render it inside this window.
+  function showToast(message, type) {
+    try {
+      var host = document.getElementById('cola-host-toast');
+      if (!host) {
+        host = document.createElement('div');
+        host.id = 'cola-host-toast';
+        host.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2147483000;' +
+          'display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;' +
+          'font:600 12px/1.4 -apple-system,Segoe UI,Roboto,sans-serif';
+        document.body.appendChild(host);
+      }
+      var color = type === 'warn' ? '#fbbf24' : type === 'info' ? '#67e8f9' : '#4ade80';
+      var t = document.createElement('div');
+      t.style.cssText = 'max-width:80vw;padding:8px 14px;border-radius:999px;background:#211f26;color:#e6e0e9;' +
+        'border:1px solid ' + color + ';box-shadow:0 8px 24px rgba(0,0,0,.4)';
+      t.textContent = (type === 'warn' ? '\u26A0 ' : '\u2713 ') + message;
+      host.appendChild(t);
+      setTimeout(function () { t.remove(); }, 3600);
+    } catch (_) {}
+  }
+
+  // Mirror the engine's history write (shared chrome.storage).
+  async function saveToHistory(moduleData) {
+    try {
+      var r = await storeGet(['q4_copy_history']);
+      var history = r.q4_copy_history || [];
+      var md = moduleData || {};
+      var title = (md.topLevel && (md.topLevel.title || (md.topLevel.definition && md.topLevel.definition.text))) || 'Module';
+      var newItem = {
+        id: Date.now().toString(),
+        title: title,
+        definition: (md.topLevel && md.topLevel.definition && md.topLevel.definition.text) || 'Unknown',
+        region: (md.topLevel && md.topLevel.region && md.topLevel.region.text) || 'ContentPane',
+        propCount: md.propCount || Object.keys(md.properties || {}).length,
+        contentType: (md.contentEditor && md.contentEditor.type) || null,
+        contentLen: md.contentEditor ? ((md.contentEditor.html || md.contentEditor.raw || '').length) : 0,
+        copiedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        data: md
+      };
+      var filtered = history.filter(function (h) {
+        return h.title !== newItem.title || h.definition !== newItem.definition || h.contentType !== newItem.contentType;
+      });
+      await storeSet({ q4_copy_history: [newItem].concat(filtered).slice(0, 10) });
+    } catch (_) {}
+  }
+
+  // ---- engine proxies ----
+  window.Q4Cloner = {
+    getStorage: function (key) { return storeGet([key]).then(function (r) { return r[key]; }); },
+    setStorage: function (key, value) { var o = {}; o[key] = value; return storeSet(o); },
+    saveToHistory: saveToHistory,
+    showToast: showToast,
+    isBrandingPage: async function () { var r = await send('BRANDING_PING'); return !!(r && r.isBrandingPage); },
+    isPageEditPage: async function () { var r = await send('PAGE_PING'); return !!(r && r.isPageEditPage); },
+    isPersonEditPage: async function () { var r = await send('PERSON_PING'); return !!(r && r.isPersonEditPage); },
+    isModuleEditPage: async function () { var r = await send('PING'); return !!(r && r.isEditPage); },
+    extractData: async function () { return ok(await send('EXTRACT_MODULE'), 'Copy failed.').data; },
+    injectData: async function (data) { return await send('INJECT_MODULE', { data: data }); },
+    brandingExtract: async function (selection) { return ok(await send('BRANDING_EXTRACT', { selection: selection }), 'Copy failed.').data; },
+    brandingInject: async function (data, selection) { return await send('BRANDING_INJECT', { data: data, selection: selection }); },
+    brandingLocate: async function (panel, id) {
+      var r = await send('BRANDING_LOCATE', { panel: panel, id: id });
+      return r && r.success ? { ok: true } : { ok: false, reason: r && r.error };
+    },
+    pageExtract: async function () { return ok(await send('PAGE_EXTRACT'), 'Page copy failed.').data; },
+    pageInject: async function (data, selection) { return await send('PAGE_INJECT', { data: data, selection: selection }); },
+    pageLocate: async function (id) {
+      var r = await send('PAGE_LOCATE', { id: id });
+      return r && r.success ? { ok: true } : { ok: false, reason: r && r.error };
+    },
+    personExtract: async function () { return ok(await send('PERSON_EXTRACT'), 'Copy failed.').data; },
+    personInject: async function (data) { return await send('PERSON_INJECT', { data: data }); },
+    personExportZip: async function (data) { return ok(await send('PERSON_EXPORT_ZIP', { data: data }), 'ZIP failed.').data; },
+    personBulkStart: async function (owner) { return ok(await send('PERSON_BULK_START', { owner: owner }), 'Copy failed.'); },
+    personBulkExportZip: async function () { return ok(await send('PERSON_BULK_EXPORT_ZIP'), 'ZIP failed.').data; },
+    personBulkPasteStart: async function (owner) { return ok(await send('PERSON_BULK_PASTE_START', { owner: owner }), 'Paste failed.'); },
+    // The CMS tab resumes its own runs on page load; a claim nudges it along.
+    maybeResumePageCrawl: async function () { await send('PAGE_CRAWL_CLAIM'); return { resumed: true }; },
+    maybeResumePagePaste: async function () { await send('PAGE_PASTE_CLAIM'); return { resumed: true }; },
+    maybeResumePersonBulk: async function () { await send('PERSON_BULK_CLAIM'); return { resumed: true }; },
+    maybeResumePersonBulkPaste: async function () { await send('PERSON_BULK_PASTE_CLAIM'); return { resumed: true }; }
+  };
+
+  window.Q4Page = {
+    isPageEditPage: function () { return window.Q4Cloner.isPageEditPage(); },
+    getSelection: function () {
+      return storeGet(['q4_page_selection']).then(function (r) { return r.q4_page_selection || { props: true, modules: true }; });
+    },
+    setSelection: function (sel) { return storeSet({ q4_page_selection: sel }); },
+    extractAll: async function () { var r = await send('PAGE_EXTRACT'); return r && r.data; },
+    // queue[0].href is null: the CMS tab drives its own navigation (content.js
+    // already navigates on start), so the dock must not navigate this window.
+    startCrawl: async function () {
+      var r = await send('PAGE_CRAWL_START');
+      var total = (r && r.total) || 0;
+      return { total: total, queue: total ? [{ href: null }] : [] };
+    },
+    cancelCrawl: async function () { await send('PAGE_CRAWL_CANCEL'); },
+    startModulesPaste: async function (selection) {
+      var r = await send('PAGE_PASTE_MODULES_START', { selection: selection });
+      var total = (r && r.total) || 0;
+      var phase = r && r.phase;
+      return { phase: phase, total: total, queue: (phase === 'inactivate' && total) ? [{ href: null }] : [] };
+    },
+    cancelPasteState: async function () { await send('PAGE_PASTE_CANCEL'); },
+    locateField: function (id) { return window.Q4Cloner.pageLocate(id); }
+  };
+
+  window.Q4Person = {
+    isPersonEditPage: function () { return window.Q4Cloner.isPersonEditPage(); },
+    isPersonListPage: async function () { var r = await send('PERSON_PING'); return !!(r && r.isPersonListPage); },
+    extractAll: async function () { var r = await send('PERSON_EXTRACT'); return r && r.data; },
+    cancelBulk: async function () { await send('PERSON_BULK_CANCEL'); },
+    cancelBulkPaste: async function () { await send('PERSON_BULK_PASTE_CANCEL'); }
+  };
+
+  window.Q4Branding = {
+    PANELS: [
+      { id: 'settings', label: 'Settings' },
+      { id: 'fonts', label: 'Fonts' },
+      { id: 'colors', label: 'Colors' },
+      { id: 'module-specific-styling', label: 'Module specific styling' },
+      { id: 'global-component-styling', label: 'Global Component styling' },
+      { id: 'navigation-styling', label: 'Navigation styling' },
+      { id: 'banner-styling', label: 'Banner Styling' }
+    ],
+    getSelection: function () {
+      return storeGet(['q4_branding_selection']).then(function (r) { return r.q4_branding_selection || []; });
+    },
+    setSelection: function (sel) { return storeSet({ q4_branding_selection: sel }); }
+  };
+
+  window.Q4BulkInact = {
+    isListPage: async function () { var r = await send('BULK_PING'); return !!(r && r.isListPage); },
+    startScan: async function (owner) { await send('BULK_SCAN_START', { owner: owner }); },
+    scanStep: function () { return Promise.resolve(); },
+    cancelScan: async function () { await send('BULK_SCAN_CANCEL'); },
+    resumeBulk: async function () { await send('BULK_RESUME'); },
+    startInactivate: async function (owner) {
+      var r = await send('BULK_INACTIVATE_START', { owner: owner });
+      return { total: (r && r.total) || 0 };
+    },
+    cancelInactState: async function () { await send('BULK_INACTIVATE_CANCEL'); },
+    hideOverlay: function () {}
+  };
+})();

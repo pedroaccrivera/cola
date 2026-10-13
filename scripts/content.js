@@ -2041,7 +2041,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
       })();
       return true; // async
     } else if (request.action === 'PERSON_PING') {
-      sendResponse({ success: true, isPersonEditPage: Q4Cloner.isPersonEditPage() });
+      sendResponse({ success: true, isPersonEditPage: Q4Cloner.isPersonEditPage(), isPersonListPage: !!(window.Q4Person && window.Q4Person.isPersonListPage && window.Q4Person.isPersonListPage()) });
     } else if (request.action === 'PERSON_EXTRACT') {
       (async () => {
         try {
