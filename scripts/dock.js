@@ -1098,7 +1098,14 @@
       // collapse toggle (both bar and strip)
       d.addEventListener('click', (e) => {
         var t = e.target.closest('[data-cola-action]');
-        if (!t) return;
+        if (!t) {
+          // The whole top bar toggles the dock, except actionable controls.
+          var bar = e.target.closest ? e.target.closest('.cola-dock__bar, .cola-dock__tabs') : null;
+          if (bar && !(e.target.closest && e.target.closest('button, a, input, select, textarea'))) {
+            this.setCollapsed(!this.state.collapsed);
+          }
+          return;
+        }
         var a = t.getAttribute('data-cola-action');
         var idx = parseInt(t.getAttribute('data-cola-index'), 10);
         if (a === 'collapse') this.setCollapsed(true);
@@ -1199,10 +1206,12 @@
         e.preventDefault();
         var startY = e.clientY, startH = this.state.height;
         var self = this;
+        d.classList.add('cola-dock--resizing');
         function move(m) { self.applyHeight(startH + (startY - m.clientY)); }
         function up() {
           document.removeEventListener('mousemove', move);
           document.removeEventListener('mouseup', up);
+          d.classList.remove('cola-dock--resizing');
           self.saveState();
         }
         document.addEventListener('mousemove', move);
@@ -1259,7 +1268,7 @@
           (lane ? '<span class="ok">' + ic('checkCircle', 'ic--sm') + 'module ready</span>' : '<span>module lane empty</span>') +
         '</div>';
 
-      this.el.innerHTML = bar + '<div class="cola-dock__grip"></div>' + tabs + body + status;
+      this.el.innerHTML = bar + '<div class="cola-dock__body"><div class="cola-dock__grip"></div>' + tabs + body + status + '</div>';
     },
 
     renderColA() {

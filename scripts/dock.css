@@ -52,7 +52,8 @@
   line-height: 1.5;
   border-top: 2px solid var(--cola-primary);
   box-shadow: 0 -8px 30px rgba(0, 0, 0, .35);
-  height: var(--cola-dock-h, 320px);
+  height: auto;
+  overflow: hidden;
   box-sizing: border-box;
 }
 .cola-dock *, .cola-dock *::before, .cola-dock *::after { box-sizing: border-box; }
@@ -76,13 +77,15 @@
   --cola-info:    #0e7490;  --cola-on-info:    #ffffff;
 }
 
-/* ---- collapsed: single bar ---- */
-.cola-dock[data-collapsed="true"] { height: 42px; }
-.cola-dock[data-collapsed="true"] .cola-dock__grip,
-.cola-dock[data-collapsed="true"] .cola-dock__tabs,
-.cola-dock[data-collapsed="true"] .cola-dock__cols,
-.cola-dock[data-collapsed="true"] .cola-dock__status { display: none; }
-.cola-dock[data-collapsed="false"] .cola-dock__bar { display: none; }
+/* ---- open/close: the body collapses to 0 while the bar grows to 42px, so the
+   movement animates (no display:none, which cannot transition). ---- */
+.cola-dock__body {
+  height: var(--cola-dock-h, 320px);
+  display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  transition: height var(--cola-dur) var(--cola-ease);
+}
+.cola-dock[data-collapsed="true"] .cola-dock__body { height: 0; }
+.cola-dock--resizing .cola-dock__body { transition: none; }
 
 /* ---- resize grip ---- */
 .cola-dock__grip {
@@ -97,8 +100,12 @@
 
 /* ---- collapsed bar ---- */
 .cola-dock__bar {
-  height: 42px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+  height: 0; opacity: 0; overflow: hidden;
+  display: flex; align-items: center; gap: 10px; padding: 0 12px;
+  cursor: pointer;
+  transition: height var(--cola-dur) var(--cola-ease), opacity var(--cola-dur) var(--cola-ease);
 }
+.cola-dock[data-collapsed="true"] .cola-dock__bar { height: 42px; opacity: 1; }
 .cola-dock__brandx {
   display: inline-flex; align-items: center; gap: 7px;
   font-family: var(--cola-display); font-weight: 600; font-size: 14px;
@@ -109,7 +116,7 @@
 .cola-dock__tabs {
   height: 42px; flex: none; display: flex; align-items: center; gap: 3px;
   padding: 0 10px; background: #17161c; border-bottom: 1px solid var(--cola-border);
-  overflow-x: auto; overflow-y: hidden;
+  overflow-x: auto; overflow-y: hidden; cursor: pointer;
 }
 .cola-dock[data-theme="light"] .cola-dock__tabs { background: var(--cola-panel); }
 .cola-dock__brand {

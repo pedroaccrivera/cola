@@ -374,3 +374,14 @@ packaging polish.
   select row -> 3 diff lines; Undo -> re-inject + `rollback` logged.
 
 **Deferred:** physical `popup/` + Tailwind deletion; global Cmd/Ctrl+Shift+V shortcut.
+
+---
+
+## Post-0.13.9 UX iterations
+
+- **Whole-bar toggle:** the entire top bar (the collapsed bar and the tab strip) now
+  opens/closes the dock, except actionable controls (tabs, Pop out, Collapse). Clicking the
+  brand, badge, context chip, spacer or empty area toggles it.
+- **Animated open/close:** the dock body collapses to 0 while the collapsed bar grows to 42px,
+  with a 180ms height/opacity transition (no `display:none`, which cannot transition).
+  Dragging to resize disables the transition so the drag stays 1:1.
