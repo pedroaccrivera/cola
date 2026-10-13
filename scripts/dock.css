@@ -288,6 +288,20 @@
 .cola-io { display: flex; gap: 10px; align-items: center; }
 .cola-row--dim { opacity: .55; }
 
+/* ---- Phase 9: Audit ---- */
+.cola-row[data-cola-action] { cursor: pointer; }
+.cola-row--sel { background: color-mix(in srgb, var(--cola-primary) 12%, transparent); border-radius: var(--cola-r); }
+.cola-diff { font-family: var(--cola-mono); font-size: 10.5px; border: 1px solid var(--cola-border); border-radius: var(--cola-r); overflow: hidden; }
+.cola-diffline { display: flex; gap: 8px; padding: 4px 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cola-diffline__s { width: 10px; flex: none; }
+.cola-diffline--add { background: color-mix(in srgb, var(--cola-success) 12%, transparent); color: var(--cola-success); }
+.cola-diffline--del { background: color-mix(in srgb, var(--cola-danger) 12%, transparent); color: var(--cola-danger); }
+.cola-diffline--chg { background: color-mix(in srgb, var(--cola-warning) 12%, transparent); color: var(--cola-warning); }
+.cola-checklist { display: flex; flex-direction: column; gap: 6px; }
+.cola-ci { display: flex; align-items: center; gap: 8px; font-size: 11px; }
+.cola-ci.ok .ic { color: var(--cola-success); }
+.cola-ci.warn .ic { color: var(--cola-warning); }
+
 /* run console */
 .cola-run { border: 1px solid var(--cola-border); border-radius: var(--cola-r-lg); background: var(--cola-panel); padding: 10px 11px; position: relative; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cola-primary) 32%, transparent); }
 .cola-run__top { display: flex; align-items: center; gap: 8px; }

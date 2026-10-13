@@ -36,6 +36,8 @@
     bulkState: 'q4_bulk_inact_state',
     bulkLast: 'q4_bulk_inact_last',
     bulkScope: 'q4_bulk_scope',
+    auditLog: 'q4_audit_log',
+    restorePoints: 'q4_restore_points',
     personBulk: 'q4_person_bulk',
     personPaste: 'q4_person_paste'
   };
@@ -61,7 +63,8 @@
     magnifier: 'M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z',
     checkCircle: 'M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z',
     download: 'M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z',
-    check: 'M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z'
+    check: 'M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z',
+    gitDiff: 'M112,152a8,8,0,0,0-8,8v28.69L66.34,151A8,8,0,0,1,64,145.37V95a32,32,0,1,0-16,0v50.38a23.85,23.85,0,0,0,7,17L92.69,200H64a8,8,0,0,0,0,16h48a8,8,0,0,0,8-8V160A8,8,0,0,0,112,152ZM40,64A16,16,0,1,1,56,80,16,16,0,0,1,40,64Zm168,97V110.63a23.85,23.85,0,0,0-7-17L163.31,56H192a8,8,0,0,0,0-16H144a8,8,0,0,0-8,8V96a8,8,0,0,0,16,0V67.31L189.66,105a8,8,0,0,1,2.34,5.66V161a32,32,0,1,0,16,0Zm-8,47a16,16,0,1,1,16-16A16,16,0,0,1,200,208Z'
   };
 
   function ic(name, cls) {
@@ -119,6 +122,11 @@
     bulkState: null,
     bulkLast: null,
     bulkScope: 'single',
+    auditLog: [],
+    restorePoints: [],
+    auditSelected: null,
+    auditDiffLines: null,
+    auditSession: null,
     run: null,
     scrollRoot: null,
     ready: false,
@@ -172,7 +180,7 @@
     },
 
     async refresh() {
-      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste, KEYS.brandingSel, KEYS.bulkScan, KEYS.bulkState, KEYS.bulkLast, KEYS.bulkScope];
+      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste, KEYS.brandingSel, KEYS.bulkScan, KEYS.bulkState, KEYS.bulkLast, KEYS.bulkScope, KEYS.auditLog, KEYS.restorePoints];
       var r = await storageGet(keys);
       this.lanes.module = r[KEYS.module] || null;
       this.lanes.page = r[KEYS.page] || null;
@@ -188,6 +196,8 @@
       this.bulkState = r[KEYS.bulkState] || null;
       this.bulkLast = r[KEYS.bulkLast] || null;
       this.bulkScope = (r[KEYS.bulkScope] === 'all') ? 'all' : 'single';
+      this.auditLog = r[KEYS.auditLog] || [];
+      this.restorePoints = r[KEYS.restorePoints] || [];
       this.run = await this.computeRun();
       this.ctxData = this.detectContext();
       this.render();
@@ -230,13 +240,20 @@
       var snap = this.lanes.module || (await storageGet([KEYS.module]))[KEYS.module];
       if (!snap) { this.toast('No module in clipboard. Copy a module first.', 'warn'); return; }
       var filtered = this.filterSnapshot(snap);
+      var label = (snap.topLevel && (snap.topLevel.title || (snap.topLevel.definition && snap.topLevel.definition.text))) || 'Module';
+      var rpId = null;
+      try { rpId = await this.captureRestorePoint('module', label, await window.Q4Cloner.extractData()); } catch (_) {}
       try {
         var res = await window.Q4Cloner.injectData(filtered);
         if (res && res.appliedCount != null) {
           var missed = (res.missedProps && res.missedProps.length) || 0;
           this.toast(res.appliedCount + ' fields pasted' + (missed ? ' (' + missed + ' skipped)' : ''), missed ? 'warn' : 'success');
+          await this.recordAudit({ action: 'paste-module', target: label, summary: res.appliedCount + ' fields' + (missed ? ' · ' + missed + ' skipped' : ''), ok: true, restoreId: rpId });
         }
-      } catch (e) { this.toast('Paste failed: ' + ((e && e.message) || e), 'warn'); }
+      } catch (e) {
+        this.toast('Paste failed: ' + ((e && e.message) || e), 'warn');
+        await this.recordAudit({ action: 'paste-module', target: label, summary: 'failed', ok: false });
+      }
     },
 
     toast(msg, type) {
@@ -452,6 +469,7 @@
         var res = await window.Q4Cloner.pageInject(snap, { props: true, modules: false });
         var skipped = (res.missedProps || []).filter(function (m) { return m.panel !== 'modules'; });
         this.toast(res.appliedCount + ' fields pasted' + (skipped.length ? ', ' + skipped.length + ' skipped' : '') + '. Review, then Save.', skipped.length ? 'warn' : 'success');
+        await this.recordAudit({ action: 'paste-page', target: snap.label || 'Page', summary: res.appliedCount + ' props' + (skipped.length ? ' · ' + skipped.length + ' skipped' : ''), ok: true });
         await this.refresh();
       } catch (e) { this.toast('Page paste failed: ' + ((e && e.message) || e), 'warn'); }
     },
@@ -467,6 +485,7 @@
         if (!window.Q4Page) throw new Error('Page module not loaded. Reload the page.');
         var st = await window.Q4Page.startModulesPaste(g.selection, null);
         this.toast(st.total ? 'Inactivating ' + st.total + ' modules… the tab will navigate.' : 'Nothing to inactivate.', 'success');
+        await this.recordAudit({ action: 'paste-page-modules', target: snap.label || 'Page', summary: (st.total || 0) + ' modules (inactivate + provision)', ok: true });
         if (st.phase === 'inactivate' && st.queue && st.queue.length) {
           var first = st.queue[0];
           setTimeout(function () { try { window.location.href = first.href; } catch (_) {} }, 400);
@@ -612,11 +631,18 @@
     async pastePerson() {
       var snap = this.lanes.person;
       if (!snap) return this.toast('No person snapshot. Copy a person first.', 'warn');
+      var label = snap.name || 'Person';
+      var rpId = null;
+      try { if (window.Q4Person) rpId = await this.captureRestorePoint('person', label, await window.Q4Person.extractAll()); } catch (_) {}
       try {
         var res = await window.Q4Cloner.personInject(snap);
         var missed = (res.missedProps && res.missedProps.length) || 0;
         this.toast((res.appliedCount || 0) + ' person fields pasted' + (missed ? ' (' + missed + ' need review)' : ''), missed ? 'warn' : 'success');
-      } catch (e) { this.toast('Person paste failed: ' + ((e && e.message) || e), 'warn'); }
+        await this.recordAudit({ action: 'paste-person', target: label, summary: (res.appliedCount || 0) + ' fields' + (missed ? ' · ' + missed + ' skipped' : ''), ok: true, restoreId: rpId });
+      } catch (e) {
+        this.toast('Person paste failed: ' + ((e && e.message) || e), 'warn');
+        await this.recordAudit({ action: 'paste-person', target: label, summary: 'failed', ok: false });
+      }
     },
     downloadBase64(filename, base64, mime) {
       try {
@@ -676,6 +702,7 @@
     async pasteDepartment() {
       try {
         await window.Q4Cloner.personBulkPasteStart(null);
+        await this.recordAudit({ action: 'paste-department', target: (this.personBulk && this.personBulk.department && this.personBulk.department.text) || 'Department', summary: 'bulk paste started', ok: true });
         await window.Q4Cloner.maybeResumePersonBulkPaste();
         await this.refresh();
       } catch (e) { this.toast('Department paste failed: ' + ((e && e.message) || e), 'warn'); }
@@ -761,6 +788,7 @@
         var res = await window.Q4Cloner.brandingInject(snap, this.selectedBranding());
         var missed = (res.missedProps && res.missedProps.length) || 0;
         this.toast((res.appliedCount || 0) + ' branding fields pasted' + (missed ? ' (' + missed + ' skipped)' : ''), missed ? 'warn' : 'success');
+        await this.recordAudit({ action: 'paste-branding', target: snap.projectId || 'Branding', summary: (res.appliedCount || 0) + ' fields' + (missed ? ' · ' + missed + ' skipped' : ''), ok: true });
         await this.refresh();
       } catch (e) { this.toast('Branding paste failed: ' + ((e && e.message) || e), 'warn'); }
     },
@@ -860,6 +888,7 @@
         if (!window.Q4BulkInact) throw new Error('Bulk module not loaded. Reload the page.');
         var st = await window.Q4BulkInact.startInactivate(null);
         this.toast('Inactivating ' + (st.total || 0) + ' items… the tab will navigate.', 'success');
+        await this.recordAudit({ action: 'inactivate', target: 'List (' + ((this.bulkScan && this.bulkScan.scope === 'single' && this.bulkScan.scopePage != null) ? 'page ' + this.bulkScan.scopePage : 'all pages') + ')', summary: (st.total || 0) + ' items', ok: true });
         await this.refresh();
         try {
           var p = window.Q4BulkInact.resumeBulk();
@@ -873,6 +902,117 @@
         this.toast('Inactivate cancelled. Already-inactivated items stay inactive.', 'success');
         await this.refresh();
       } catch (e) { this.toast('Cancel failed.', 'warn'); }
+    },
+
+    // ---------- Audit tab (Phase 9) ----------
+    auditId(prefix) { return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); },
+    async recordAudit(entry) {
+      try {
+        var log = (this.auditLog || []).slice();
+        entry.id = entry.id || this.auditId('a_');
+        entry.ts = Date.now();
+        log.push(entry);
+        if (log.length > 200) log = log.slice(-200);
+        this.auditLog = log;
+        await storageSet({ [KEYS.auditLog]: log });
+      } catch (_) {}
+    },
+    async captureRestorePoint(domain, label, snapshot) {
+      if (!snapshot) return null;
+      try {
+        var rps = (this.restorePoints || []).slice();
+        var id = this.auditId('rp_');
+        rps.push({ id: id, ts: Date.now(), domain: domain, label: label || '', snapshot: snapshot });
+        if (rps.length > 20) rps = rps.slice(-20);
+        this.restorePoints = rps;
+        await storageSet({ [KEYS.restorePoints]: rps });
+        return id;
+      } catch (_) { return null; }
+    },
+    restorePointById(id) { return (this.restorePoints || []).filter(function (r) { return r.id === id; })[0] || null; },
+    lastRollbackable() {
+      var log = this.auditLog || [];
+      for (var i = log.length - 1; i >= 0; i--) { if (log[i].restoreId && log[i].action !== 'rollback') return log[i]; }
+      return null;
+    },
+    async undoLast() {
+      var entry = this.lastRollbackable();
+      if (!entry) return this.toast('Nothing to roll back yet.', 'warn');
+      var rp = this.restorePointById(entry.restoreId);
+      if (!rp) return this.toast('Restore point not found.', 'warn');
+      try {
+        if (rp.domain === 'module') await window.Q4Cloner.injectData(rp.snapshot);
+        else if (rp.domain === 'person' && window.Q4Cloner.personInject) await window.Q4Cloner.personInject(rp.snapshot);
+        else return this.toast('Rollback is supported for module and person pastes.', 'warn');
+        await this.recordAudit({ action: 'rollback', target: entry.target, summary: 'restored previous values', ok: true });
+        this.toast('Restored previous values. Save in the CMS to persist.', 'success');
+        await this.refresh();
+      } catch (e) { this.toast('Rollback failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async auditDiff(entry) {
+      var rp = entry && entry.restoreId ? this.restorePointById(entry.restoreId) : null;
+      if (!rp) return null;
+      var cur = null;
+      try {
+        if (rp.domain === 'module') cur = await window.Q4Cloner.extractData();
+        else if (rp.domain === 'person' && window.Q4Person) cur = await window.Q4Person.extractAll();
+      } catch (_) {}
+      if (!cur) return null;
+      var before = rp.snapshot.properties || rp.snapshot.fields || {};
+      var after = cur.properties || cur.fields || {};
+      var lines = [];
+      Object.keys(before).forEach(function (k) { if (!(k in after)) lines.push({ t: 'del', k: k }); });
+      Object.keys(after).forEach(function (k) {
+        if (!(k in before)) lines.push({ t: 'add', k: k });
+        else if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) lines.push({ t: 'chg', k: k });
+      });
+      return lines;
+    },
+    async selectAudit(id) {
+      this.auditSelected = id;
+      this.auditDiffLines = null;
+      var e = (this.auditLog || []).filter(function (x) { return x.id === id; })[0];
+      if (e) this.auditDiffLines = await this.auditDiff(e);
+      this.render();
+    },
+    async ensureAuditSelection() {
+      var log = this.auditLog || [];
+      if (!log.length) return;
+      var id = this.auditSelected;
+      var e = id ? log.filter(function (x) { return x.id === id; })[0] : null;
+      if (!e) { e = this.lastRollbackable() || log[log.length - 1]; id = e.id; this.auditSelected = id; }
+      if (e && e.restoreId && !this.auditDiffLines) { this.auditDiffLines = await this.auditDiff(e); }
+      this.render();
+    },
+    async clearAudit() {
+      await storageSet({ [KEYS.auditLog]: [], [KEYS.restorePoints]: [] });
+      this.auditLog = []; this.restorePoints = []; this.auditSelected = null; this.auditDiffLines = null;
+      this.toast('Audit log cleared.', 'success');
+      await this.refresh();
+    },
+    exportAuditJson() {
+      try {
+        var blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), log: this.auditLog || [], restorePoints: (this.restorePoints || []).map(function (r) { return { id: r.id, ts: r.ts, domain: r.domain, label: r.label }; }) }, null, 2)], { type: 'application/json' });
+        var url = URL.createObjectURL(blob); var a = document.createElement('a');
+        a.href = url; a.download = 'cola-audit-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      } catch (e) { this.toast('Export failed.', 'warn'); }
+    },
+    exportAuditCsv() {
+      try {
+        var rows = [['time', 'action', 'target', 'summary', 'ok', 'rollbackable']];
+        (this.auditLog || []).forEach(function (e) { rows.push([new Date(e.ts).toISOString(), e.action || '', e.target || '', e.summary || '', e.ok ? 'yes' : 'no', e.restoreId ? 'yes' : 'no']); });
+        var csv = rows.map(function (r) { return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(','); }).join('\n');
+        var blob = new Blob([csv], { type: 'text/csv' }); var url = URL.createObjectURL(blob); var a = document.createElement('a');
+        a.href = url; a.download = 'cola-audit-' + new Date().toISOString().slice(0, 10) + '.csv';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      } catch (e) { this.toast('Export failed.', 'warn'); }
+    },
+    auditToday() {
+      var start = new Date(); start.setHours(0, 0, 0, 0);
+      return (this.auditLog || []).filter(function (e) { return e.ts >= start.getTime(); });
     },
 
     // ---------- reserve space (occlusion mitigation) ----------
@@ -920,7 +1060,7 @@
       this.applyReserve();
       this.saveState();
     },
-    setTab(t) { this.state.tab = t; this.saveState(); this.render(); },
+    setTab(t) { this.state.tab = t; this.saveState(); this.render(); if (t === 'audit') this.ensureAuditSelection(); },
 
     // Ask the service worker to open the Library pop-out.
     openPopout() {
@@ -1033,6 +1173,11 @@
         else if (a === 'bulk-resume') this.bulkResume();
         else if (a === 'bulk-inactivate') this.bulkInactivate();
         else if (a === 'bulk-inactivate-cancel') this.bulkCancelInactivate();
+        else if (a === 'audit-undo') this.undoLast();
+        else if (a === 'audit-select') this.selectAudit(t.getAttribute('data-cola-id'));
+        else if (a === 'audit-export-json') this.exportAuditJson();
+        else if (a === 'audit-export-csv') this.exportAuditCsv();
+        else if (a === 'audit-clear') this.clearAudit();
         else if (a === 'run-cancel') this.cancelRun();
         else if (a === 'run-resume') this.resumeRun();
       });
@@ -1526,6 +1671,87 @@
       '</section>';
     },
 
+    renderAuditTab() {
+      var log = (this.auditLog || []).slice().reverse();
+      var today = this.auditToday();
+      var rp = this.lastRollbackable();
+      var session = this.auditSession || '—';
+
+      var sessionCard =
+        '<div class="cola-card">' +
+          '<div class="cola-kv"><span class="cola-kv__k">Session</span><span class="cola-kv__v">' + esc(session) + '</span></div>' +
+          '<div class="cola-kv"><span class="cola-kv__k">Today</span><span class="cola-kv__v">' + today.length + ' actions</span></div>' +
+          '<div class="cola-kv"><span class="cola-kv__k">Restore points</span><span class="cola-kv__v">' + (this.restorePoints || []).length + '</span></div>' +
+        '</div>';
+
+      var undo = '<button class="cola-btn ' + (rp ? 'cola-btn--primary' : '') + ' cola-btn--block" data-cola-action="audit-undo"' + (rp ? '' : ' disabled') + '>' +
+        ic('arrowClockwise', 'ic--sm') + (rp ? 'Undo: ' + esc(rp.target || 'last paste') : 'Nothing to undo') + '</button>';
+
+      var rows = log.length
+        ? log.map(function (e) {
+            var when = new Date(e.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            return '<div class="cola-row' + (this.auditSelected === e.id ? ' cola-row--sel' : '') + '" data-cola-action="audit-select" data-cola-id="' + esc(e.id) + '">' +
+              '<span class="cola-row__s" style="flex:none;width:46px">' + esc(when) + '</span>' +
+              '<span class="cola-grow"><span class="cola-row__t">' + esc(e.target || e.action || 'action') + '</span><br><span class="cola-row__s">' + esc((e.action || '') + ' · ' + (e.summary || '')) + '</span></span>' +
+              (e.ok === false ? '<span class="cola-pill" style="color:var(--cola-danger);border-color:color-mix(in srgb,var(--cola-danger) 35%,transparent)">fail</span>' : '') +
+              (e.restoreId ? '<span class="cola-pill">undo</span>' : '') +
+            '</div>';
+          }, this).join('')
+        : '<div class="cola-muted">No actions logged yet. Copy/paste actions appear here.</div>';
+
+      return '<section class="cola-col" aria-label="Audit">' +
+        '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('shieldCheck', 'ic--sm') + 'Audit</span><span class="cola-muted">' + (this.auditLog || []).length + ' entries</span></div>' +
+        '<div class="cola-col__scroll">' +
+          '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">Session &amp; safety</span></div>' +
+          sessionCard +
+          undo +
+          '<div class="cola-col__head"><span class="cola-col__lbl">Timeline</span><span class="cola-col__toggles">' +
+            '<button class="cola-minibtn" data-cola-action="audit-export-json">JSON</button>' +
+            '<button class="cola-minibtn" data-cola-action="audit-export-csv">CSV</button>' +
+            '<button class="cola-minibtn" data-cola-action="audit-clear">Clear</button></span></div>' +
+          '<div>' + rows + '</div>' +
+        '</div>' +
+      '</section>';
+    },
+
+    renderAuditInspector() {
+      var selId = this.auditSelected;
+      var sel = selId ? (this.auditLog || []).filter(function (x) { return x.id === selId; })[0] : null;
+      var entry = sel || this.lastRollbackable() || (this.auditLog || []).slice(-1)[0] || null;
+      var diff = this.auditDiffLines;
+      var diffHtml;
+      if (!entry) diffHtml = '<div class="cola-muted">Select an action to inspect.</div>';
+      else if (!entry.restoreId) diffHtml = '<div class="cola-muted">No restore point for this action. Diff is available for module and person pastes.</div>';
+      else if (!diff) diffHtml = '<div class="cola-muted">Diff unavailable here (open a module/person editor to compare).</div>';
+      else if (!diff.length) diffHtml = '<div class="cola-banner cola-banner--ok">' + ic('checkCircle', 'ic--sm') + '<span>No field changes detected since the restore point.</span></div>';
+      else diffHtml = '<div class="cola-diff">' + diff.map(function (l) {
+        var sign = l.t === 'add' ? '+' : (l.t === 'del' ? '-' : '~');
+        var cls = l.t === 'add' ? 'cola-diffline--add' : (l.t === 'del' ? 'cola-diffline--del' : 'cola-diffline--chg');
+        return '<div class="cola-diffline ' + cls + '"><span class="cola-diffline__s">' + sign + '</span><span>' + esc(l.k) + '</span></div>';
+      }).join('') + '</div>';
+
+      var report = (this.lanes.branding && this.lanes.branding.lastPaste) || (this.lanes.page && this.lanes.page.lastPaste) || null;
+      var skipped = report && report.missed ? report.missed.length : 0;
+      var lastModuleRp = null;
+      for (var i = (this.restorePoints || []).length - 1; i >= 0; i--) { if (this.restorePoints[i].domain === 'module') { lastModuleRp = this.restorePoints[i]; break; } }
+      var runActive = !!this.run;
+      var integrity =
+        '<div class="cola-checklist">' +
+          '<div class="cola-ci ' + (skipped ? 'warn' : 'ok') + '">' + ic(skipped ? 'warning' : 'check', 'ic--sm') + '<span>' + (skipped ? skipped + ' skipped field(s) in the last paste' : 'No skipped fields in the last paste') + '</span></div>' +
+          '<div class="cola-ci ' + (runActive ? 'warn' : 'ok') + '">' + ic(runActive ? 'warning' : 'check', 'ic--sm') + '<span>' + (runActive ? 'A run is active on this tab' : 'No run active on this tab') + '</span></div>' +
+          '<div class="cola-ci ok">' + ic('check', 'ic--sm') + '<span>' + (lastModuleRp ? 'Restore point captured for the last module paste' : 'No module restore point yet') + '</span></div>' +
+        '</div>';
+
+      return '<section class="cola-col" aria-label="Inspector">' +
+        '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('gitDiff', 'ic--sm') + 'Inspector</span><span class="cola-muted">' + (entry ? esc(entry.action || '') : '') + '</span></div>' +
+        '<div class="cola-col__scroll">' +
+          diffHtml +
+          '<div class="cola-col__head" style="padding-top:2px"><span class="cola-col__lbl">Integrity</span></div>' +
+          integrity +
+        '</div>' +
+      '</section>';
+    },
+
     renderColB() {
       var t = this.state.tab;
       if (t === 'modules') return this.renderModulesTab();
@@ -1533,16 +1759,12 @@
       if (t === 'people') return this.renderPeopleTab();
       if (t === 'branding') return this.renderBrandingTab();
       if (t === 'bulk') return this.renderBulkTab();
-      var stubs = {
-        audit: ['Audit', 'shieldCheck', 'Timeline, diff and restore points arrive in Phase 9.']
-      }[t];
-      return '<section class="cola-col" aria-label="Workspace">' +
-        '<div class="cola-col__head"><span class="cola-col__lbl">' + ic(stubs[1], 'ic--sm') + esc(stubs[0]) + '</span></div>' +
-        '<div class="cola-banner cola-banner--info">' + ic('warning', 'ic--sm') + '<span>' + esc(stubs[2]) + '</span></div>' +
-      '</section>';
+      if (t === 'audit') return this.renderAuditTab();
+      return '<section class="cola-col" aria-label="Workspace"><div class="cola-col__head"><span class="cola-col__lbl">Workspace</span></div></section>';
     },
 
     renderColC() {
+      if (this.state.tab === 'audit') return this.renderAuditInspector();
       var run = this.run;
       var supported = !!run && ['crawl', 'page-paste', 'bulk-scan', 'bulk-inact', 'dept-copy', 'dept-paste'].indexOf(run.engine) >= 0;
       var runHtml = run
@@ -1591,10 +1813,12 @@
       Dock.state.groups = Array.isArray(st.groups) ? st.groups : null;
       Dock.state.theme = (pref[KEYS.theme] === 'light') ? 'light' : 'dark';
       try { document.documentElement.setAttribute('data-cola-theme', Dock.state.theme); } catch (_) {}
+      Dock.auditSession = 's_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
       try { Dock.version = (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || ''; } catch (_) {}
       document.documentElement.classList.add('cola-dock-on');
       Dock.mount();
       await Dock.refresh();
+      if (Dock.state.tab === 'audit') Dock.ensureAuditSelection();
       // live refresh on storage changes from the engine / other surfaces
       try {
         chrome.storage.onChanged.addListener(function (changes, area) {
@@ -1602,7 +1826,8 @@
           Object.keys(changes).forEach(function (k) {
             if (k === KEYS.crawl || k === KEYS.pagePaste || k === KEYS.bulkScan || k === KEYS.bulkState ||
                 k === KEYS.personBulk || k === KEYS.personPaste || k === KEYS.module || k === KEYS.page ||
-                k === KEYS.person || k === KEYS.branding || k === KEYS.history || k === KEYS.presets) {
+                k === KEYS.person || k === KEYS.branding || k === KEYS.history || k === KEYS.presets ||
+                k === KEYS.auditLog || k === KEYS.restorePoints) {
               Dock.refresh();
             }
           });

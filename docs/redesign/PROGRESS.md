@@ -17,7 +17,7 @@
 | 6. Bulk Inactivate | `0.13.6` | **done** | scope + scan + inactivate |
 | 7. Retire the FAB | `0.13.7` | **done** | dock becomes the only surface |
 | 8. Pop-out + Library + polish | `0.13.8` | **done** | pop-out page, a11y/dark QA |
-| 9. Audit | `0.13.9` | backlog | restore points, timeline, diff, integrity |
+| 9. Audit | `0.13.9` | **done** | restore points, timeline, diff, integrity |
 
 Commit hashes are in `git log`; each phase is one commit with a matching version bump.
 
@@ -328,3 +328,43 @@ packaging polish.
   editing.
 
 **Deferred:** audit (9).
+
+---
+
+## Phase 9 - `0.13.9` - Audit tab (done)
+
+**Goal:** a coherent, honest safety surface - timeline, restore points, diff, integrity.
+
+**Delivered**
+- New storage: `q4_audit_log` (bounded ring, 200) and `q4_restore_points` (bounded, 20).
+- **Column B (Audit tab):** Session & safety (session id, actions today, restore-point count)
+  + **Undo last operation**; Timeline (newest first: time, action, target, summary, a FAIL
+  pill for failures, an UNDO pill when a restore point exists) with **Export JSON / CSV** and
+  Clear. Selecting a row inspects it.
+- **Column C (Audit tab):** Inspector - a value diff (added / removed / changed) between the
+  restore point and the current DOM extract, plus an Integrity checklist (skipped fields in
+  the last paste, run active on this tab, restore point captured).
+- **Restore points** captured automatically before a **module paste** and a **person paste**
+  (fast, same-page extract). **Rollback** ("Undo last operation") re-applies the previous
+  restore point to the live DOM (then the operator Saves); recorded as a `rollback` entry.
+- **Audit entries** recorded for paste-module, paste-person, paste-branding, paste-page,
+  paste-page-modules, paste-department and inactivate.
+- Live refresh: `q4_audit_log` / `q4_restore_points` added to the dock's
+  `chrome.storage.onChanged` refresh list; opening the Audit tab auto-computes the diff for
+  the latest rollbackable action.
+
+**Honest limits (doc `06`)**
+- Rollback re-applies values and still needs a CMS Save; it is offered for module and person
+  pastes (the domains with a cheap pre-apply snapshot). Page / branding / bulk are logged but
+  not auto-rolled-back.
+- Integrity ships required-empty (from the last report), run-activity and restore-point
+  presence. WCAG contrast and orphan-refs remain backlog (doc `06` §3.3.1); no server lock
+  detection.
+
+**Verified**
+- `node --check`; headless render of a populated Audit tab (session, timeline with FAIL/UNDO
+  pills, diff, integrity) with zero console errors.
+- Interactive assertion: paste-module -> restore point captured + `paste-module` logged;
+  select row -> 3 diff lines; Undo -> re-inject + `rollback` logged.
+
+**Deferred:** physical `popup/` + Tailwind deletion; global Cmd/Ctrl+Shift+V shortcut.
