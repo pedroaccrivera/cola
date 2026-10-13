@@ -1,8 +1,13 @@
-# Cola (v0.11.1)
+# Cola (v0.13.9)
 
 **Cola** is a lightweight Google Chrome Extension (Manifest V3) built to clone and duplicate full module configurations in the Q4 CMS (Evergreen and Legacy) across pages, sections, and client projects with a single click.
 
 > **The name:** *cola* is a double entendre — copying/pasting, and the school/college cheat sheet. Both are shortcuts: clone the full configuration instead of rebuilding it by hand.
+
+> **UI (v0.13.x):** the primary surface is the **bottom DevDock** injected into the CMS page
+> (six tabs: Modules, Page, People, Branding, Bulk, Audit), plus a **Library pop-out**
+> (toolbar icon). The old 380×520 popup and the floating FAB were retired. See
+> `docs/redesign/` for the plan and `docs/redesign/PROGRESS.md` for the phase-by-phase log.
 
 ---
 
@@ -100,22 +105,27 @@ Follow these steps to load the extension in Developer Mode:
 
 ```
 clone-module/
-├── manifest.json            # Manifest V3 configuration
-├── popup/
-│   ├── popup.html           # Popup UI (Recent, Page, Branding, Bulk, Presets tabs)
-│   ├── popup.js             # Controller for clipboard, history, presets, page, branding, bulk & JSON
-│   └── popup.css            # Clean popup styling
+├── manifest.json            # Manifest V3 (service worker + content scripts)
 ├── scripts/
-│   ├── content.js           # Content script: module/page extract+inject, toolbars, message router
- │   ├── content-main.js      # MAIN-world bridge (editors, Save/inactivate clicks, postbacks)
-│   ├── branding.js          # Global Branding 7-panel clone engine
-│   ├── page.js              # Page properties + modules crawl/provision engine
- │   ├── bulk-inactivate.js # List scan + batch inactivate engine (+ own overlay CSS)
-│   └── floating-toolbar.css # In-page toolbar and toast styles
-├── icons/
-│   ├── icon-16.png
-│   ├── icon-48.png
-│   └── icon-128.png
+│   ├── background.js        # Service worker: opens the Library pop-out
+│   ├── tab-binding.js       # Run-ownership guard (sessionStorage token)
+│   ├── branding.js          # Global Branding engine
+│   ├── page.js              # Page clone engine
+│   ├── person.js            # Person / department engine
+│   ├── bulk-inactivate.js   # Bulk inactivate engine
+│   ├── content.js           # Content-script router (engine)
+│   ├── content-main.js      # MAIN-world bridge
+│   ├── dock.js              # DevDock controller (bottom dock shell + 6 tabs)
+│   ├── dock.css             # DevDock styles (Obsidian Vibrant)
+│   ├── floating-toolbar.css # Toasts / overlay / field marks
+│   └── bulk-inactivate.css  # Bulk overlay styles
+├── popout/                  # Library pop-out (full tab)
+│   ├── popout.html
+│   ├── popout.css
+│   └── popout.js
+├── icons/                   # icon-16 / 48 / 128
+├── fonts/                   # Inter / Hanken Grotesk / JetBrains Mono (self-hosted)
+├── docs/redesign/           # redesign plan + PROGRESS (phase log)
 ├── test-lab.html            # Local interactive test lab
 └── README.md                # Installation and usage guide
 ```

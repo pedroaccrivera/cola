@@ -326,12 +326,12 @@ packaging polish.
   console errors.
 - Interactive: the dock **Pop out** button sends `{type:'OPEN_POPOUT'}`.
 
-**Deferred (pending confirmation)**
-- Physical deletion of `popup/` and `tailwind.config.js`, and removal of the `tailwindcss`
-  devDependency. The popup is already unreachable (no `default_popup`) and unshipped; files
-  are retained for reference until you confirm.
-- Global keyboard shortcut (Cmd/Ctrl+Shift+V fast-paste) - skipped to avoid clashing with CMS
-  editing.
+**Follow-up**
+- **Done:** the retired `popup/` and `tailwind.config.js` were deleted, and the `tailwindcss`
+  devDependency removed (package.json + lock). The active surfaces (dock + Library) are
+  Tailwind-free.
+- **Still deferred:** global keyboard shortcut (Cmd/Ctrl+Shift+V fast-paste) - skipped to
+  avoid clashing with CMS editing.
 
 **Deferred:** audit (9).
 
