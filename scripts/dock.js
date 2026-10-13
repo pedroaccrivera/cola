@@ -1047,11 +1047,14 @@
     },
 
     // ---------- render ----------
-    setHeight(h) {
+    applyHeight(h) {
       h = Math.max(MIN_H, Math.min(MAXH(), Math.round(h)));
       this.state.height = h;
       if (this.el) this.el.style.setProperty('--cola-dock-h', h + 'px');
       this.applyReserve();
+    },
+    setHeight(h) {
+      this.applyHeight(h);
       this.saveState();
     },
     setCollapsed(c) {
@@ -1188,19 +1191,23 @@
         else if (e.target.matches('[data-cola-person-import-file]')) this.handlePersonImport(e.target.files && e.target.files[0]);
         else if (e.target.matches('[data-cola-branding-import-file]')) this.handleBrandingImport(e.target.files && e.target.files[0]);
       });
-      // resize grip
-      var grip = d.querySelector('.cola-dock__grip');
-      if (grip) {
+      // resize grip (delegated: render() rebuilds the innerHTML on every refresh,
+      // so a listener bound to the grip element itself would be lost)
+      d.addEventListener('mousedown', (e) => {
+        var grip = e.target && e.target.closest ? e.target.closest('.cola-dock__grip') : null;
+        if (!grip) return;
+        e.preventDefault();
+        var startY = e.clientY, startH = this.state.height;
         var self = this;
-        grip.addEventListener('mousedown', function (ev) {
-          ev.preventDefault();
-          var startY = ev.clientY, startH = self.state.height;
-          function move(m) { self.setHeight(startH + (startY - m.clientY)); }
-          function up() { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); }
-          document.addEventListener('mousemove', move);
-          document.addEventListener('mouseup', up);
-        });
-      }
+        function move(m) { self.applyHeight(startH + (startY - m.clientY)); }
+        function up() {
+          document.removeEventListener('mousemove', move);
+          document.removeEventListener('mouseup', up);
+          self.saveState();
+        }
+        document.addEventListener('mousemove', move);
+        document.addEventListener('mouseup', up);
+      });
       window.addEventListener('resize', () => { this.setHeight(this.state.height); this.render(); });
     },
 

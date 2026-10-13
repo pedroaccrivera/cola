@@ -86,7 +86,7 @@
 
 /* ---- resize grip ---- */
 .cola-dock__grip {
-  height: 6px; flex: none; cursor: ns-resize;
+  height: 8px; flex: none; cursor: ns-resize;
   display: flex; align-items: center; justify-content: center;
   background: var(--cola-bg);
 }

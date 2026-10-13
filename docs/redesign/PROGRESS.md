@@ -83,6 +83,12 @@ reading the same storage the popup reads. No engine change.
 **Verified:** `node --check`; headless harness renders the shell with zero console errors
 (tab strip, three columns, run console reading a live crawl state, status bar).
 
+**Fix (follow-up):** the dock was not resizable. The resize grip's `mousedown` listener was
+bound to the grip element, but `render()` rebuilds the dock's `innerHTML` on every refresh,
+so the listener was attached to a discarded node. The grip now uses **event delegation** on
+the container (like the click handler), survives re-renders, and live-resizes without
+writing to storage on every frame (persist on mouseup). Grip height 6 -> 8px.
+
 **Deferred to later phases:** tab bodies (2-6), run-console controls (with the owning tab),
 Audit (9).
 
