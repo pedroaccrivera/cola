@@ -16,7 +16,7 @@
 | 5. Branding | `0.13.5` | **done** | panels + skipped-field review |
 | 6. Bulk Inactivate | `0.13.6` | **done** | scope + scan + inactivate |
 | 7. Retire the FAB | `0.13.7` | **done** | dock becomes the only surface |
-| 8. Pop-out + Library + polish | `0.13.8` | backlog | pop-out page, a11y/dark QA |
+| 8. Pop-out + Library + polish | `0.13.8` | **done** | pop-out page, a11y/dark QA |
 | 9. Audit | `0.13.9` | backlog | restore points, timeline, diff, integrity |
 
 Commit hashes are in `git log`; each phase is one commit with a matching version bump.
@@ -285,3 +285,46 @@ console with the bulk engines.
   `_shellMode = 'popup'`.
 
 **Deferred:** pop-out + Library + polish (8), audit (9).
+
+---
+
+## Phase 8 - `0.13.8` - Pop-out + Library + polish (done)
+
+**Goal:** a full-tab Library (management + settings + diagnostics), the pop-out wiring, and
+packaging polish.
+
+**Delivered**
+- `scripts/background.js` (new service worker): the toolbar icon opens the Library, and it
+  handles the dock's `OPEN_POPOUT` message.
+- `manifest.json`: removed `action.default_popup` (the popup is retired as the action target)
+  and added `background.service_worker`.
+- `popout/` (new): the **Library** page - Snapshots (Module/Page/Person/Branding, each with
+  Export/Clear), History, Presets, Bulk last-run, and Data & diagnostics (Export all /
+  Import all / Reset theme / Storage used). Obsidian Vibrant, light + dark, self-contained
+  (no Tailwind).
+- `scripts/dock.js`: the tab strip now has a **Pop out** button that messages the worker
+  (`OPEN_POPOUT`).
+- `scripts/release.js`: the packaging allowlist was stale - it shipped the popup but **not**
+  the dock. It now ships the dock (`dock.js`, `dock.css`), the service worker, and
+  `popout/*`, and no longer ships `popup/*`.
+
+**Polish**
+- The active surfaces (dock + Library) are Tailwind-free (hand-written token CSS).
+- Library theme toggle + reset (writes `q4_theme`); the dock reads the same key.
+- a11y: dock tablist / aria-labels retained; Library uses semantic buttons + focus-visible.
+
+**Verified**
+- `node --check` on `background.js` / `dock.js` / `release.js` / `popout.js`; manifest JSON
+  valid.
+- Headless render of the Library (Snapshots / History / Presets / Bulk / Data) with zero
+  console errors.
+- Interactive: the dock **Pop out** button sends `{type:'OPEN_POPOUT'}`.
+
+**Deferred (pending confirmation)**
+- Physical deletion of `popup/` and `tailwind.config.js`, and removal of the `tailwindcss`
+  devDependency. The popup is already unreachable (no `default_popup`) and unshipped; files
+  are retained for reference until you confirm.
+- Global keyboard shortcut (Cmd/Ctrl+Shift+V fast-paste) - skipped to avoid clashing with CMS
+  editing.
+
+**Deferred:** audit (9).

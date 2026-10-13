@@ -922,6 +922,15 @@
     },
     setTab(t) { this.state.tab = t; this.saveState(); this.render(); },
 
+    // Ask the service worker to open the Library pop-out.
+    openPopout() {
+      try {
+        if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+          chrome.runtime.sendMessage({ type: 'OPEN_POPOUT' }, function () {});
+        }
+      } catch (_) {}
+    },
+
     async saveState() {
       await storageSet({ [KEYS.state]: { collapsed: this.state.collapsed, height: this.state.height, tab: this.state.tab, groups: this.state.groups } });
     },
@@ -951,6 +960,7 @@
         var idx = parseInt(t.getAttribute('data-cola-index'), 10);
         if (a === 'collapse') this.setCollapsed(true);
         else if (a === 'expand') this.setCollapsed(false);
+        else if (a === 'popout') this.openPopout();
         else if (a === 'tab') this.setTab(t.getAttribute('data-cola-tab'));
         else if (a === 'copy-module') this.copyModule();
         else if (a === 'paste-module') this.pasteModule();
@@ -1076,6 +1086,7 @@
           }, this).join('') +
           '<span class="cola-dock__spacer"></span>' +
           '<span class="cola-ctxchip"><span class="cola-ctxchip__dot"></span>' + esc(ctx.label) + '</span>' +
+          '<button class="cola-iconbtn" data-cola-action="popout" title="Open the Cola Library" aria-label="Open the Cola Library">' + ic('squareOut', 'ic--sm') + '</button>' +
           '<button class="cola-iconbtn" data-cola-action="collapse" title="Collapse dock" aria-label="Collapse dock">' + ic('caretDown') + '</button>' +
         '</div>';
 
