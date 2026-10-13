@@ -1013,6 +1013,9 @@
   var overlay = { root: null, countdownTimer: null, state: 'idle', spinAnim: null };
 
   function overlayThemeDark() {
+    try {
+      if (document.documentElement && document.documentElement.getAttribute('data-cola-theme') === 'dark') return true;
+    } catch (_) {}
     var fab = document.querySelector('.q4-cloner-fab-wrapper');
     if (fab && (fab.getAttribute('data-theme') === 'dark' || fab.classList.contains('dark'))) return true;
     if (document.documentElement && document.documentElement.classList.contains('dark')) return true;

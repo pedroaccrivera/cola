@@ -1579,6 +1579,7 @@
       Dock.state.tab = st.tab || 'modules';
       Dock.state.groups = Array.isArray(st.groups) ? st.groups : null;
       Dock.state.theme = (pref[KEYS.theme] === 'light') ? 'light' : 'dark';
+      try { document.documentElement.setAttribute('data-cola-theme', Dock.state.theme); } catch (_) {}
       try { Dock.version = (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || ''; } catch (_) {}
       document.documentElement.classList.add('cola-dock-on');
       Dock.mount();

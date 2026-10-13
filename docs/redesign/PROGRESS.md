@@ -15,7 +15,7 @@
 | 4. People | `0.13.4` | **done** | person + department + ZIP |
 | 5. Branding | `0.13.5` | **done** | panels + skipped-field review |
 | 6. Bulk Inactivate | `0.13.6` | **done** | scope + scan + inactivate |
-| 7. Retire the FAB | `0.13.7` | backlog | dock becomes the only surface |
+| 7. Retire the FAB | `0.13.7` | **done** | dock becomes the only surface |
 | 8. Pop-out + Library + polish | `0.13.8` | backlog | pop-out page, a11y/dark QA |
 | 9. Audit | `0.13.9` | backlog | restore points, timeline, diff, integrity |
 
@@ -257,3 +257,31 @@ console with the bulk engines.
   `hideOverlay` + toast.
 
 **Deferred:** retire the FAB (7), pop-out + Library + polish (8), audit (9).
+
+---
+
+## Phase 7 - `0.13.7` - Retire the FAB (done)
+
+**Goal:** the dock becomes the only in-page surface; remove the duplicate FAB.
+
+**Delivered**
+- `scripts/content.js`: `injectToolbar()` is now gated by the shell mode. A new
+  `Q4Cloner.resolveShellMode()` reads `q4_shell` / `q4_dock_enabled` once and caches it; when
+  the mode is `dock` (default) the FAB is never injected, and the fallback MutationObserver
+  also skips. The popup fallback (`q4_shell === 'popup'`, or `q4_dock_enabled === false`)
+  keeps the FAB.
+- **Theme signal:** the FAB used to carry the `data-theme` that the paste/branding overlay
+  read. The dock now sets `data-cola-theme` on `<html>`, and `branding.js overlayThemeDark()`
+  reads it, so overlays follow the user's theme without the FAB.
+- **Tab binding:** kept intact on purpose. The dock is inherently bound to its own tab, so
+  the popup's pin/claim banner is no longer needed for the dock; but the `tab-binding.js`
+  token guard stays as the hard run-ownership safety (removing it would risk cross-tab
+  hijack). The popup keeps its banner until it is retired in Phase 8.
+
+**Verified**
+- `node --check` on `content.js` / `dock.js` / `branding.js`.
+- Harness loading `content.js` with a stubbed extension env: default (dock) -> no
+  `.q4-cloner-fab-wrapper`, `_shellMode = 'dock'`; `q4_shell = 'popup'` -> FAB injected,
+  `_shellMode = 'popup'`.
+
+**Deferred:** pop-out + Library + polish (8), audit (9).

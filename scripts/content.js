@@ -54,6 +54,21 @@ const Q4Cloner = {
     } catch (e) {}
   },
 
+  // v0.13.7: which shell is active? 'dock' (default) or 'popup'.
+  // The dock replaces the in-page FAB; the popup fallback keeps it.
+  _shellMode: null,
+  async resolveShellMode() {
+    if (this._shellMode) return this._shellMode;
+    let mode = 'dock';
+    try {
+      const shell = await this.getStorage('q4_shell');
+      const enabled = await this.getStorage('q4_dock_enabled');
+      mode = (shell === 'popup' || enabled === false) ? 'popup' : 'dock';
+    } catch (_) { mode = 'dock'; }
+    this._shellMode = mode;
+    return mode;
+  },
+
   // Helper to save into history (last 10)
   async saveToHistory(moduleData) {
     const history = (await this.getStorage('q4_copy_history')) || [];
@@ -1062,6 +1077,10 @@ const Q4Cloner = {
 
   // Injects collapsible FAB [icon] + [panel] + [arrow] into CMS
   async injectToolbar() {
+    // v0.13.7: the DevDock replaces the FAB. Skip the FAB when the dock is the
+    // active shell (default). The popup fallback (q4_shell === 'popup', or
+    // q4_dock_enabled === false) keeps it.
+    try { if ((await this.resolveShellMode()) === 'dock') return; } catch (_) {}
     if (document.querySelector('.q4-cloner-fab-wrapper')) return;
     // Clean up legacy toolbar from <0.5.1 (flat toolbar without wrapper)
     const legacy = document.querySelector('.q4-cloner-toolbar:not(.q4-cloner-panel)');
@@ -1802,8 +1821,9 @@ if (typeof document !== 'undefined') {
     bootPageFlows();
   }
 
-  // Fallback observer for dynamic DOM loads
+  // Fallback observer for dynamic DOM loads (FAB only; skipped in dock mode)
   const observer = new MutationObserver(() => {
+    if (Q4Cloner._shellMode === 'dock') return;
     if (!document.querySelector('.q4-cloner-fab-wrapper') && document.querySelector('div[id*="_divEdit"]')) {
       Q4Cloner.injectToolbar();
     }
