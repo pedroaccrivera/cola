@@ -10,9 +10,9 @@ const path = require("node:path");
 
 const ROOT = path.resolve(__dirname, "..");
 
-// Explicit allowlist: everything Chrome loads (manifest + content
-// scripts + popup + fonts + icons). content-main.js is injected at
-// runtime via chrome.runtime.getURL, so it must ship too.
+// Explicit allowlist: everything Chrome loads (manifest + service worker +
+// content scripts + pop-out Library + fonts + icons). content-main.js is
+// injected at runtime via chrome.runtime.getURL, so it must ship too.
 const FILES = [
   "manifest.json",
   "popout/popout.html",
