@@ -17,6 +17,9 @@
   var DEFAULT_H = 320;
   var MIN_H = 200;
   var COLLAPSED_H = 42;
+  var MIN_W = 300;
+  var MAX_W = 900;
+  var COLLAPSED_W = 44;
   var KEYS = {
     shell: 'q4_shell',
     enabled: 'q4_dock_enabled',
@@ -64,7 +67,9 @@
     checkCircle: 'M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z',
     download: 'M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z',
     check: 'M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z',
-    gitDiff: 'M112,152a8,8,0,0,0-8,8v28.69L66.34,151A8,8,0,0,1,64,145.37V95a32,32,0,1,0-16,0v50.38a23.85,23.85,0,0,0,7,17L92.69,200H64a8,8,0,0,0,0,16h48a8,8,0,0,0,8-8V160A8,8,0,0,0,112,152ZM40,64A16,16,0,1,1,56,80,16,16,0,0,1,40,64Zm168,97V110.63a23.85,23.85,0,0,0-7-17L163.31,56H192a8,8,0,0,0,0-16H144a8,8,0,0,0-8,8V96a8,8,0,0,0,16,0V67.31L189.66,105a8,8,0,0,1,2.34,5.66V161a32,32,0,1,0,16,0Zm-8,47a16,16,0,1,1,16-16A16,16,0,0,1,200,208Z'
+    gitDiff: 'M112,152a8,8,0,0,0-8,8v28.69L66.34,151A8,8,0,0,1,64,145.37V95a32,32,0,1,0-16,0v50.38a23.85,23.85,0,0,0,7,17L92.69,200H64a8,8,0,0,0,0,16h48a8,8,0,0,0,8-8V160A8,8,0,0,0,112,152ZM40,64A16,16,0,1,1,56,80,16,16,0,0,1,40,64Zm168,97V110.63a23.85,23.85,0,0,0-7-17L163.31,56H192a8,8,0,0,0,0-16H144a8,8,0,0,0-8,8V96a8,8,0,0,0,16,0V67.31L189.66,105a8,8,0,0,1,2.34,5.66V161a32,32,0,1,0,16,0Zm-8,47a16,16,0,1,1,16-16A16,16,0,0,1,200,208Z',
+    sidebarSimple: 'M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM40,56H80V200H40ZM216,200H96V56H216V200Z',
+    splitHorizontal: 'M200,40H56A16,16,0,0,0,40,56V200a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40ZM56,56h64V200H56ZM200,200H136V56h64V200Z'
   };
 
   function ic(name, cls) {
@@ -107,7 +112,7 @@
 
   var Dock = {
     el: null,
-    state: { collapsed: false, height: DEFAULT_H, tab: 'modules', theme: 'dark', groups: null },
+    state: { collapsed: false, height: DEFAULT_H, width: 400, tab: 'modules', theme: 'dark', groups: null, mode: 'bottom', prevMode: 'bottom' },
     ctxData: { kind: 'unknown', label: 'Unknown page' },
     lanes: { module: null, page: null, person: null, branding: null },
     history: [],
@@ -180,7 +185,7 @@
     },
 
     async refresh() {
-      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste, KEYS.brandingSel, KEYS.bulkScan, KEYS.bulkState, KEYS.bulkLast, KEYS.bulkScope, KEYS.auditLog, KEYS.restorePoints];
+      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste, KEYS.brandingSel, KEYS.bulkScan, KEYS.bulkState, KEYS.bulkLast, KEYS.bulkScope, KEYS.auditLog, KEYS.restorePoints, KEYS.state];
       var r = await storageGet(keys);
       this.lanes.module = r[KEYS.module] || null;
       this.lanes.page = r[KEYS.page] || null;
@@ -198,6 +203,13 @@
       this.bulkScope = (r[KEYS.bulkScope] === 'all') ? 'all' : 'single';
       this.auditLog = r[KEYS.auditLog] || [];
       this.restorePoints = r[KEYS.restorePoints] || [];
+      var st = r[KEYS.state] || {};
+      if (st.mode && st.mode !== this.state.mode) {
+        this.state.mode = st.mode;
+        if (st.mode !== 'detached') this.state.prevMode = st.mode;
+      }
+      if (st.prevMode) this.state.prevMode = st.prevMode;
+      this.applyModeAttr();
       this.run = await this.computeRun();
       this.ctxData = this.detectContext();
       this.render();
@@ -1037,31 +1049,70 @@
         if (!this.scrollRoot) this.scrollRoot = this.findScrollRoot();
         var root = this.scrollRoot;
         if (!root) return;
-        if (root.dataset.colaDockBasePad == null) {
-          root.dataset.colaDockBasePad = String(parseFloat(getComputedStyle(root).paddingBottom) || 0);
+        if (root.dataset.colaDockBasePad == null) root.dataset.colaDockBasePad = String(parseFloat(getComputedStyle(root).paddingBottom) || 0);
+        if (root.dataset.colaDockBasePadR == null) root.dataset.colaDockBasePadR = String(parseFloat(getComputedStyle(root).paddingRight) || 0);
+        var baseB = parseFloat(root.dataset.colaDockBasePad) || 0;
+        var baseR = parseFloat(root.dataset.colaDockBasePadR) || 0;
+        var mode = this.state.mode;
+        if (mode === 'right') {
+          root.style.paddingBottom = baseB + 'px';
+          root.style.paddingRight = (baseR + (this.state.collapsed ? COLLAPSED_W : (this.state.width || 400))) + 'px';
+        } else if (mode === 'detached') {
+          root.style.paddingBottom = baseB + 'px';
+          root.style.paddingRight = baseR + 'px';
+        } else {
+          root.style.paddingBottom = (baseB + (this.state.collapsed ? COLLAPSED_H : this.state.height)) + 'px';
+          root.style.paddingRight = baseR + 'px';
         }
-        var base = parseFloat(root.dataset.colaDockBasePad) || 0;
-        var h = this.state.collapsed ? COLLAPSED_H : this.state.height;
-        root.style.paddingBottom = (base + h) + 'px';
       } catch (_) {}
     },
 
     // ---------- render ----------
+    applyModeAttr() {
+      if (!this.el) return;
+      this.el.setAttribute('data-mode', this.state.mode || 'bottom');
+      this.el.setAttribute('data-collapsed', String(this.state.collapsed));
+      this.el.style.setProperty('--cola-dock-w', (this.state.width || 400) + 'px');
+      this.el.style.setProperty('--cola-dock-h', this.state.height + 'px');
+    },
     applyHeight(h) {
       h = Math.max(MIN_H, Math.min(MAXH(), Math.round(h)));
       this.state.height = h;
       if (this.el) this.el.style.setProperty('--cola-dock-h', h + 'px');
       this.applyReserve();
     },
-    setHeight(h) {
-      this.applyHeight(h);
-      this.saveState();
+    setHeight(h) { this.applyHeight(h); this.saveState(); },
+    applyWidth(w) {
+      w = Math.max(MIN_W, Math.min(MAX_W, Math.round(w)));
+      this.state.width = w;
+      if (this.el) this.el.style.setProperty('--cola-dock-w', w + 'px');
+      this.applyReserve();
     },
+    setWidth(w) { this.applyWidth(w); this.saveState(); },
     setCollapsed(c) {
       this.state.collapsed = !!c;
-      if (this.el) this.el.setAttribute('data-collapsed', String(this.state.collapsed));
+      this.applyModeAttr();
       this.applyReserve();
       this.saveState();
+    },
+    setMode(mode) {
+      if (mode !== 'bottom' && mode !== 'right') return;
+      this.state.mode = mode;
+      this.state.prevMode = mode;
+      this.applyModeAttr();
+      this.applyReserve();
+      this.saveState();
+      this.render();
+    },
+    toggleMode() { this.setMode(this.state.mode === 'right' ? 'bottom' : 'right'); },
+    detach() {
+      this.state.prevMode = (this.state.mode === 'detached') ? (this.state.prevMode || 'bottom') : this.state.mode;
+      this.state.mode = 'detached';
+      this.applyModeAttr();
+      this.applyReserve();
+      this.saveState();
+      this.render();
+      try { if (chrome.runtime && chrome.runtime.sendMessage) chrome.runtime.sendMessage({ type: 'OPEN_DETACHED' }, function () {}); } catch (_) {}
     },
     setTab(t) { this.state.tab = t; this.saveState(); this.render(); if (t === 'audit') this.ensureAuditSelection(); },
 
@@ -1075,7 +1126,7 @@
     },
 
     async saveState() {
-      await storageSet({ [KEYS.state]: { collapsed: this.state.collapsed, height: this.state.height, tab: this.state.tab, groups: this.state.groups } });
+      await storageSet({ [KEYS.state]: { collapsed: this.state.collapsed, height: this.state.height, width: this.state.width, tab: this.state.tab, groups: this.state.groups, mode: this.state.mode, prevMode: this.state.prevMode } });
     },
 
     mount() {
@@ -1083,10 +1134,9 @@
       var d = el('div', 'cola-dock');
       d.id = 'cola-dock-root';
       d.setAttribute('data-theme', this.state.theme || 'dark');
-      d.setAttribute('data-collapsed', String(this.state.collapsed));
-      d.style.setProperty('--cola-dock-h', this.state.height + 'px');
       document.body.appendChild(d);
       this.el = d;
+      this.applyModeAttr();
       this.render();
       this.applyReserve();
       this.wireEvents();
@@ -1111,6 +1161,8 @@
         if (a === 'collapse') this.setCollapsed(true);
         else if (a === 'expand') this.setCollapsed(false);
         else if (a === 'popout') this.openPopout();
+        else if (a === 'dock-mode') this.toggleMode();
+        else if (a === 'detach') this.detach();
         else if (a === 'tab') this.setTab(t.getAttribute('data-cola-tab'));
         else if (a === 'copy-module') this.copyModule();
         else if (a === 'paste-module') this.pasteModule();
@@ -1201,19 +1253,27 @@
       // resize grip (delegated: render() rebuilds the innerHTML on every refresh,
       // so a listener bound to the grip element itself would be lost)
       d.addEventListener('mousedown', (e) => {
-        var grip = e.target && e.target.closest ? e.target.closest('.cola-dock__grip') : null;
-        if (!grip) return;
+        var t = e.target;
+        var gripY = t && t.closest ? t.closest('.cola-dock__grip') : null;
+        var gripX = t && t.closest ? t.closest('.cola-dock__grip-x') : null;
+        if (!gripY && !gripX) return;
         e.preventDefault();
-        var startY = e.clientY, startH = this.state.height;
         var self = this;
         d.classList.add('cola-dock--resizing');
-        function move(m) { self.applyHeight(startH + (startY - m.clientY)); }
-        function up() {
+        var move, up;
+        if (gripX) {
+          var startX = e.clientX, startW = this.state.width;
+          move = function (m) { self.applyWidth(startW + (startX - m.clientX)); };
+        } else {
+          var startY = e.clientY, startH = this.state.height;
+          move = function (m) { self.applyHeight(startH + (startY - m.clientY)); };
+        }
+        up = function () {
           document.removeEventListener('mousemove', move);
           document.removeEventListener('mouseup', up);
           d.classList.remove('cola-dock--resizing');
           self.saveState();
-        }
+        };
         document.addEventListener('mousemove', move);
         document.addEventListener('mouseup', up);
       });
@@ -1246,9 +1306,12 @@
               ic(t.icon, 'ic--sm') + esc(t.label) + '</button>';
           }, this).join('') +
           '<span class="cola-dock__spacer"></span>' +
+          '<span class="cola-dock__tabs-right">' +
           '<span class="cola-ctxchip"><span class="cola-ctxchip__dot"></span>' + esc(ctx.label) + '</span>' +
-          '<button class="cola-iconbtn" data-cola-action="popout" title="Open the Cola Library" aria-label="Open the Cola Library">' + ic('squareOut', 'ic--sm') + '</button>' +
+          '<button class="cola-iconbtn" data-cola-action="dock-mode" title="' + (this.state.mode === 'right' ? 'Dock to bottom' : 'Dock to side') + '" aria-label="Toggle dock position">' + ic(this.state.mode === 'right' ? 'splitHorizontal' : 'sidebarSimple', 'ic--sm') + '</button>' +
+          '<button class="cola-iconbtn" data-cola-action="detach" title="Detach to a window" aria-label="Detach to a window">' + ic('squareOut', 'ic--sm') + '</button>' +
           '<button class="cola-iconbtn" data-cola-action="collapse" title="Collapse dock" aria-label="Collapse dock">' + ic('caretDown') + '</button>' +
+          '</span>' +
         '</div>';
 
       // body: Phase 1 = 3 columns
@@ -1263,12 +1326,12 @@
         '<div class="cola-dock__status">' +
           '<span class="w">Cola DevDock v' + esc(this.version || '') + '</span><span class="sep">·</span>' +
           '<span class="acc">' + esc((TABS.filter(function (t) { return t.id === this.state.tab; }, this)[0] || {}).label || '') + '</span><span class="sep">·</span>' +
-          '<span>bound: this tab</span>' +
+          '<span class="cola-dock__status-bound">bound: this tab</span>' +
           '<span class="cola-grow"></span>' +
           (lane ? '<span class="ok">' + ic('checkCircle', 'ic--sm') + 'module ready</span>' : '<span>module lane empty</span>') +
         '</div>';
 
-      this.el.innerHTML = bar + '<div class="cola-dock__body"><div class="cola-dock__grip"></div>' + tabs + body + status + '</div>';
+      this.el.innerHTML = bar + '<div class="cola-dock__body"><div class="cola-dock__grip"></div>' + tabs + body + status + '</div><div class="cola-dock__grip-x"></div>';
     },
 
     renderColA() {
@@ -1827,6 +1890,9 @@
       Dock.state.height = Math.max(MIN_H, Math.min(MAXH(), st.height || DEFAULT_H));
       Dock.state.tab = st.tab || 'modules';
       Dock.state.groups = Array.isArray(st.groups) ? st.groups : null;
+      Dock.state.mode = (st.mode === 'right' || st.mode === 'detached') ? st.mode : 'bottom';
+      Dock.state.prevMode = (st.prevMode === 'right') ? 'right' : 'bottom';
+      Dock.state.width = Math.max(MIN_W, Math.min(MAX_W, st.width || 400));
       Dock.state.theme = (pref[KEYS.theme] === 'light') ? 'light' : 'dark';
       try { document.documentElement.setAttribute('data-cola-theme', Dock.state.theme); } catch (_) {}
       Dock.auditSession = 's_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -1843,7 +1909,7 @@
             if (k === KEYS.crawl || k === KEYS.pagePaste || k === KEYS.bulkScan || k === KEYS.bulkState ||
                 k === KEYS.personBulk || k === KEYS.personPaste || k === KEYS.module || k === KEYS.page ||
                 k === KEYS.person || k === KEYS.branding || k === KEYS.history || k === KEYS.presets ||
-                k === KEYS.auditLog || k === KEYS.restorePoints) {
+                k === KEYS.auditLog || k === KEYS.restorePoints || k === KEYS.state) {
               Dock.refresh();
             }
           });

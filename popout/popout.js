@@ -129,6 +129,22 @@
   });
 
   (async function boot() {
+    var detached = location.search.indexOf('detached=1') >= 0;
+    if (detached) {
+      document.title = 'Cola - detached';
+      var tag = document.getElementById('detachTag'); if (tag) tag.style.display = '';
+      var rb = document.getElementById('reattach');
+      if (rb) {
+        rb.style.display = '';
+        rb.addEventListener('click', function () {
+          chrome.storage.local.get(['q4_dock_state'], function (r) {
+            var s = (r && r.q4_dock_state) || {};
+            s.mode = s.prevMode || 'bottom';
+            chrome.storage.local.set({ q4_dock_state: s }, function () { window.close(); });
+          });
+        });
+      }
+    }
     var r = await get([K.theme]);
     document.documentElement.setAttribute('data-theme', r[K.theme] === 'light' ? 'light' : 'dark');
     var ver = ''; try { ver = chrome.runtime.getManifest().version; } catch (_) {}

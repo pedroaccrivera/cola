@@ -385,3 +385,24 @@ packaging polish.
 - **Animated open/close:** the dock body collapses to 0 while the collapsed bar grows to 42px,
   with a 180ms height/opacity transition (no `display:none`, which cannot transition).
   Dragging to resize disables the transition so the drag stays 1:1.
+
+### 0.13.10 - Dock to side + Detach
+
+- **Dock to side (right):** a new `mode` (`'bottom' | 'right' | 'detached'`) in
+  `q4_dock_state`. In `right` mode the dock is pinned to the right edge
+  (`width: var(--cola-dock-w)`, full height); the panels stack **vertically** (one column, the
+  whole side scrolls) and a **left-edge grip** resizes the width (persisted). Collapse shrinks
+  it to a 44px rail. Space is reserved on the **right** (`padding-right` on the scroll root)
+  instead of the bottom.
+- **Detach:** the dock hides (`data-mode="detached"`) and the service worker opens a separate
+  **Cola window** (`popout/popout.html?detached=1`, a Chrome popup window) with a **Reattach**
+  button. Closing that window (or Reattach) restores `prevMode` (`'bottom' | 'right'`), so
+  detached always returns to the previous docked position.
+- The tab strip gained a **dock-mode** toggle and a **detach** button; the right-side controls
+  are pinned (sticky) so they stay visible when the tabs scroll at narrow widths.
+- State persists in `q4_dock_state`: `mode`, `prevMode`, `width` (plus the existing
+  `collapsed`, `height`, `tab`, `groups`).
+
+**Known limit:** the detached window is the Cola management window (Library: snapshots,
+history, presets, bulk, audit, data). A live copy/paste cockpit inside that window (driving the
+CMS tab through the message contract) is a possible follow-up, not part of this iteration.
