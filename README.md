@@ -1,4 +1,4 @@
-# Cola (v0.14.1)
+# Cola (v0.14.2)
 
 **Cola** is a lightweight Google Chrome Extension (Manifest V3) built to clone and duplicate full module configurations in the Q4 CMS (Evergreen and Legacy) across pages, sections, and client projects with a single click.
 
@@ -62,7 +62,7 @@ Follow these steps to load the extension in Developer Mode:
 ### 7. Bulk Inactivate List Items
 - Scan a CMS list grid on the current page or across all pages (page-scope selector, this-page default; all-pages keeps the directed pager walk with guaranteed termination), then inactivate every pending item: unchecks each item's Active box and clicks Save per item, verifying the checkbox on the reloaded item page. Cancel/Resume anytime, FAB controls, last-run report. Reversible — items can be re-activated.
 
-### 8. FAQ Cloner (v0.14.1)
+### 8. FAQ Cloner (v0.14.2)
 - **Capture** on any FAQ page (e.g. an investor site): **Detect** understands Q4 Evergreen `.evergreen-faq` widgets plus generic `<details>`, `<dl>` and `[aria-expanded]` patterns; **Pick manually** uses a DevTools-style element picker — hover outlines the element with its selector/size, page clicks are blocked while picking, and clicking the question title auto-expands a collapsed answer so the second click can select it. The pick derives the repeated item pattern, so any accordion/list works. Each pick adds or replaces one group in the capture.
 - **Open it anywhere:** the toolbar icon opens the dock in the active tab even on a non-Q4 origin site (the FAQ bundle is injected on demand); it only falls back to the detached window when the page cannot be injected (e.g. `chrome://` pages). On origin pages the dock opens directly on the **FAQ** tab.
 - Answers keep the **original source HTML**, cleaned of scripts/styles/iframes/forms, ids/classes/data-*/on*/style attributes; relative links, images and posters are absolutized against the source page. Empty answers are skipped and reported.

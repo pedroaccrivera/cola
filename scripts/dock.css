@@ -137,12 +137,18 @@
 }
 .cola-dock[data-mode="right"][data-collapsed="true"] .cola-dock__bar {
   height: 100%; width: 100%; flex-direction: column; align-items: center;
-  justify-content: flex-start; padding: 12px 0; gap: 12px; cursor: default;
+  justify-content: flex-start; padding: 10px 0 12px; gap: 10px; cursor: default;
 }
 .cola-dock[data-mode="right"][data-collapsed="true"] .cola-dock__bar .cola-ctxchip,
 .cola-dock[data-mode="right"][data-collapsed="true"] .cola-dock__bar .cola-grow,
 .cola-dock[data-mode="right"][data-collapsed="true"] .cola-dock__bar .cola-muted { display: none; }
-.cola-dock[data-mode="right"][data-collapsed="true"] .cola-dock__brandx > span:not(.ic) { display: none; }
+.cola-dock[data-mode="right"][data-collapsed="true"] .cola-dock__brandx {
+  flex-direction: column; justify-content: center; gap: 6px;
+  width: 100%; font-size: 12px; line-height: 1; white-space: nowrap;
+}
+.cola-dock[data-mode="right"][data-collapsed="true"] .cola-dock__brandx .cola-dock__brandname {
+  display: inline-block; letter-spacing: .01em;
+}
 .cola-dock[data-mode="right"] .cola-dock__badge { display: none; }
 .cola-dock[data-mode="right"] .cola-dock__status-bound { display: none; }
 .cola-dock__status { flex-wrap: nowrap; overflow: hidden; }

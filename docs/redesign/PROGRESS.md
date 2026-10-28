@@ -579,3 +579,22 @@ plan lives in `docs/faq-clone/PLAN.md`.
   the unpacked build, picker exercised on the origin site, toolbar-icon dock
   injection, and a full CMS build/Save.
 - `node --check` on `faq.js`, `dock.js`, `background.js`; manifest JSON valid.
+
+### 0.14.2 - Collapsed side-rail brand fix
+
+- **Vertical brand.** In the collapsed right-hand dock the brand is now a
+  vertical stack instead of an inline "palette icon + Cola" row: the icon sits
+  above a dedicated `.cola-dock__brandname` span, centered in the 44px rail.
+  The old inline-flex sizing made the name overflow the rail and clip.
+- **No regression in the tab strip.** The same name span is used by the
+  expanded tab-strip brand, which keeps its horizontal icon + label layout.
+- Rail padding/gap tightened (`10px 0 12px`, `gap: 10px`; brand gap `6px`,
+  font `12px`) so the icon, name and chevron fit without touching the edges.
+
+**Verified**
+- Headless-Chrome fixture at 1x and 3x device scale with the real `dock.css` /
+  `dock.js` and a collapsed `mode: right` state: icon above **Cola**, name
+  fully visible, chevron below, no horizontal clipping.
+- `node --check scripts/dock.js`; `npm test` (FAQ capture, lite bridge and
+  six CMS E2E scenarios) still passes.
+- `npm run release` builds `cola-0.14.2.zip`; manifest reports `0.14.2`.

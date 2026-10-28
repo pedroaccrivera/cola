@@ -1464,7 +1464,7 @@
       // collapsed bar
       var bar =
         '<div class="cola-dock__bar">' +
-          '<span class="cola-dock__brandx">' + ic('palette', 'ic--lg') + 'Cola</span>' +
+          '<span class="cola-dock__brandx">' + ic('palette', 'ic--lg') + '<span class="cola-dock__brandname">Cola</span></span>' +
           '<span class="cola-ctxchip"><span class="cola-ctxchip__dot"></span>' + esc(ctx.label) + '</span>' +
           (run ? '<span class="cola-muted">' + ic('arrowClockwise', 'ic--sm') + ' ' + esc(run.label) + ' ' + (run.total ? run.done + '/' + run.total : '') + '</span>' : '') +
           '<span class="cola-grow"></span>' +
@@ -1474,7 +1474,7 @@
       // tab strip
       var tabs =
         '<div class="cola-dock__tabs" role="tablist">' +
-          '<span class="cola-dock__brand">' + ic('palette', 'ic--lg') + 'Cola</span>' +
+          '<span class="cola-dock__brand">' + ic('palette', 'ic--lg') + '<span class="cola-dock__brandname">Cola</span></span>' +
           '<span class="cola-dock__badge">DevDock</span>' +
           TABS.map(function (t) {
             return '<button class="cola-tab" role="tab" data-cola-action="tab" data-cola-tab="' + t.id + '" aria-selected="' + (t.id === this.state.tab) + '">' +
