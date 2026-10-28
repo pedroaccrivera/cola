@@ -25,7 +25,7 @@ Follow these steps to load the extension in Developer Mode:
 3. In the top-right corner, enable the **"Developer mode"** toggle.
 4. In the top-left corner, click **"Load unpacked"**.
 5. Select this project folder:
-   `clone-module/`
+   `cola/`
 6. **"Cola"** is now active and ready to use!
 7. *(Tip)*: Click the puzzle icon 🧩 on the Chrome toolbar and pin 📌 **Cola** for instant access.
 
@@ -98,7 +98,7 @@ Follow these steps to load the extension in Developer Mode:
 ## 📁 File Structure
 
 ```
-clone-module/
+cola/
 ├── manifest.json            # Manifest V3 (service worker + content scripts)
 ├── scripts/
 │   ├── background.js        # Service worker: toggles/injects the dock, detached window
