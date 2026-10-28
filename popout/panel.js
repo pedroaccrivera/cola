@@ -134,8 +134,10 @@
       return { total: total, queue: total ? [{ href: null }] : [] };
     },
     cancelCrawl: async function () { await send('PAGE_CRAWL_CANCEL'); },
-    startModulesPaste: async function (selection) {
-      var r = await send('PAGE_PASTE_MODULES_START', { selection: selection });
+    startModulesPaste: async function (selection, owner, opts) {
+      // v0.13.12: forward savePropsFirst so the CMS tab persists page
+      // properties before the modules run navigates away.
+      var r = await send('PAGE_PASTE_MODULES_START', { selection: selection, savePropsFirst: !!(opts && opts.savePropsFirst) });
       var total = (r && r.total) || 0;
       var phase = r && r.phase;
       return { phase: phase, total: total, queue: (phase === 'inactivate' && total) ? [{ href: null }] : [] };
@@ -180,5 +182,26 @@
     },
     cancelInactState: async function () { await send('BULK_INACTIVATE_CANCEL'); },
     hideOverlay: function () {}
+  };
+
+  // v0.14.0: FAQ cloner. The capture half runs on the bound tab too (it may be
+  // an origin page); the build half runs on the CMS Faq List tab.
+  window.Q4Faq = {
+    isFaqListPage: async function () { var r = await send('FAQ_PING'); return !!(r && r.isFaqListPage); },
+    isFaqEditPage: async function () { var r = await send('FAQ_PING'); return !!(r && r.isFaqEditPage); },
+    isFaqNewPage: async function () { var r = await send('FAQ_PING'); return !!(r && r.isFaqNewPage); },
+    isFaqQuestionPage: async function () { var r = await send('FAQ_PING'); return !!(r && r.isFaqQuestionPage); },
+    isCmsFaqPage: async function () { var r = await send('FAQ_PING'); return !!(r && r.isCmsFaqPage); },
+    expandAll: async function () { var r = await send('FAQ_EXPAND_ALL'); return !!(r && r.success); },
+    detectOriginGroups: async function () { var r = await send('FAQ_DETECT'); return (r && r.result) || null; },
+    startPicker: async function () { var r = await send('FAQ_PICK_START'); return (r && r.result) || null; },
+    cancelPicker: async function () { var r = await send('FAQ_PICK_CANCEL'); return (r && r.result) || null; },
+    isPicking: async function () { var r = await send('FAQ_PICK_STATE'); return !!(r && r.picking); },
+    findExistingLists: async function () { var r = await send('FAQ_FIND_LISTS'); return (r && r.lists) || []; },
+    buildPlan: async function () { return ok(await send('FAQ_PLAN'), 'Plan failed.').plan; },
+    startBuild: async function (owner) { return ok(await send('FAQ_BUILD_START', { owner: owner }), 'Build failed.'); },
+    resumeRun: async function () { var r = await send('FAQ_RESUME'); return (r && r.result) || null; },
+    cancelRun: async function () { var r = await send('FAQ_CANCEL'); return (r && r.result) || null; },
+    claimRun: async function (owner) { var r = await send('FAQ_CLAIM', { owner: owner }); return (r && r.result) || null; }
   };
 })();

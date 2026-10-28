@@ -1598,7 +1598,7 @@
     return -1;
   }
 
-  function startModulesPaste(selection, owner) {
+  function startModulesPaste(selection, owner, opts) {
     return getStore('q4_page_snapshot').then(function (snap) {
       if (!isPageEditPage()) throw new Error('Open the destination page editor first.');
       if (!snap || !snap.modules || !snap.modules.data || !Object.keys(snap.modules.data).length) {
@@ -1621,8 +1621,15 @@
       var queue = listed.items
         .filter(function (m) { return !m.inactive && m.href; })
         .map(function (m) { return { itemId: m.itemId, name: m.name, region: m.region, href: m.href }; });
+      // v0.13.12: a combined Props + Modules paste just injected the page
+      // properties into the DOM but never saved them. The modules run starts
+      // by navigating away (inactivate), which reloads the page from the
+      // server and discards those properties — the modules come out right
+      // while the destination page ends up with blank properties. Start the
+      // run in a 'mother-save' phase so the page is persisted first.
+      var savePropsFirst = !!(opts && opts.savePropsFirst);
       var state = {
-        phase: 'inactivate', destPageUrl: '', selection: sel,
+        phase: savePropsFirst ? 'mother-save' : 'inactivate', destPageUrl: '', selection: sel,
         queue: queue, done: [], errors: {}, attempts: {},
         total: queue.length, startedAt: new Date().toISOString()
       };
@@ -1784,6 +1791,7 @@
           : ('createQueue=' + ((state.createQueue || []).length) + ' step=' + ((state.current && state.current.step) || '-'));
         console.log('[cola:page-paste][resume] phase=' + state.phase + ' ' + extra + ' @ ' + pageFingerprint());
       } catch (_) {}
+      if (state.phase === 'mother-save') return doMotherPropsSave(Q4Cloner, state); // v0.13.12
       if (state.phase === 'inactivate') return doInactivateResume(Q4Cloner, state);
       if (state.phase === 'create') return doCreateResume(Q4Cloner, state); // v0.7.6
       return { resumed: false, reason: 'unknown phase' };
@@ -2346,6 +2354,36 @@
     }).then(function (res) {
       if (res.reloaded) return { resumed: true, waiting: true };
       return mark(state, 'mother save retry (no reload)').then(function () {
+        return saveAndAwaitReload(20000);
+      }).then(function (res2) {
+        if (res2.reloaded) return { resumed: true, waiting: true };
+        return abortRun(Q4Cloner, state, res2.clicked ? 'mother-save-timeout' : 'mother-save-missing');
+      });
+    });
+  }
+
+  /**
+   * v0.13.12: persist the destination page's freshly injected properties
+   * BEFORE the modules run touches anything. The inactivate phase navigates
+   * to module editors, so an unsaved mother page would reload from the server
+   * and lose every pasted property.
+   *
+   * The state is flipped to 'inactivate' and persisted BEFORE clicking Save:
+   * a successful Save reloads the page (this context dies), so the resumed
+   * load must already know to continue with the module run. If the page
+   * refuses to save twice (required fields, validation), the whole run aborts
+   * with the reason surfaced — never a silent loss of properties.
+   */
+  function doMotherPropsSave(Q4Cloner, state) {
+    state.phase = 'inactivate';
+    state.propsSaved = true;
+    return setStore(PASTE_KEY, state).then(function () {
+      return mark(state, 'saving page properties before modules');
+    }).then(function () {
+      return saveAndAwaitReload(20000);
+    }).then(function (res) {
+      if (res.reloaded) return { resumed: true, waiting: true };
+      return mark(state, 'properties save retry (no reload)').then(function () {
         return saveAndAwaitReload(20000);
       }).then(function (res2) {
         if (res2.reloaded) return { resumed: true, waiting: true };

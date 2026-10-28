@@ -456,3 +456,126 @@ Five follow-up improvements to the new dock.
   modules."*; clicking the tab strip does **not** collapse the host (whole-bar toggle disabled).
 - `node --check` on `dock.js`, `background.js`, `content.js`, `panel.js`, `release.js`.
 
+
+### 0.14.0 - FAQ cloner (capture + CMS build)
+
+New **FAQ** dock tab (`question` icon) and `scripts/faq.js` engine. The approved
+plan lives in `docs/faq-clone/PLAN.md`.
+
+- **Capture (any page).** `detectOriginGroups()` understands Q4 Evergreen
+  (`.evergreen-faq` -> `.ModuleTitle`, `.evergreen-faq-item` ->
+  `.evergreen-faq-question-text` / `.evergreen-faq-answer`) plus generic
+  `<details>`, `<dl>` and `[aria-expanded]` widgets. The 2-click picker derives a
+  repeated-item selector (common ancestor + sibling signature + block-root
+  heading) and merges one group per pick; `Escape` cancels.
+- **Answer HTML** keeps the source markup, stripped of script/style/link/meta/
+  iframe/form/noscript/object/embed and ids/classes/data-*/on*/style; `href`,
+  `src` and `poster` are absolutized against the source URL, `target=_blank`
+  gains `rel=noopener noreferrer`, empty `<p>` and edge `<br>` are removed.
+  Questions with no title or an empty answer are skipped and reported (an
+  answer that is only an image/table still counts as content).
+- **Selection** (`q4_faq_selection`) stores `groupIds`, per-group `names`,
+  `mapping` (`'new'` or an existing list name) and `clean`. Saving/merging a
+  snapshot reconciles it: new groups are selected, stale ids/names/mappings are
+  dropped, explicit deselections survive a picker merge.
+- **Build (Faq List page).** `startBuild` creates a queue (`action:'auto'`
+  resolved at run time: mapping -> normalized name match -> pager walk ->
+  create). Per list: Add New -> name + Active + language + Save -> Add question
+  -> title + RadEditor HTML -> Save (repeat) -> final Save -> Back, with
+  `after-name-save` / `after-question-save` handling both CMS landing pages.
+  Existing lists get a multiset diff by normalized title, so only missing
+  questions are added. A 1200 ms throttle separates questions in both the
+  Add New and the stay-on-question paths.
+- **Resumable state machine.** Phases `list-start`, `list-walk`, `list-create`,
+  `edit-name`, `after-name-save`, `edit-add`, `question-fill`,
+  `after-question-save`, `edit-verify`, `edit-save`, `edit-back`, `done`;
+  state is saved before every click and the owner tab (`Q4TabBinding`) resumes
+  on each postback. `clickAndExpect` uses a page fingerprint + navigation
+  marker + 9 s `waitChange`, retrying up to twice. Pager hops are capped at 6.
+- **Verification.** After the questions, `edit-verify` re-reads the grid and
+  checks *every attempted question* (index-based, so duplicate titles work),
+  re-adding a silently rejected save up to twice; abandoned ones are reported
+  without blocking the rest. The final Save can land on the edit page (stays)
+  or on the list page; both are handled.
+- **UI.** Capture view on origin pages (Detect / Pick / Save / Clear), build
+  view on the Faq List page (selection, rename, mapping dropdown, Build button,
+  last-run report), run view on new/edit/question pages. Blocking overlay with
+  Cancel; detached cockpit exposes the same API through `panel.js`
+  (`FAQ_PING`/`FAQ_DETECT`/`FAQ_EXPAND_ALL`/picker/build/cancel/claim).
+  `detectContext` now also recognises the new-list page (`faqnew`).
+
+**Verified**
+- `node test/faq-capture.js`: cleanHtml (tags/attrs/absolute URLs/rel/empty
+  paragraphs), Evergreen + `<details>` detection, empty-answer skipping,
+  2-click picker with repeated items, second pick merge, Escape cancel,
+  selection reconciliation.
+- `node test/faq-e2e.js`: jsdom lab that swaps a fresh window on every
+  "postback" (shared `chrome.storage.local`), 6 scenarios - create + append
+  through the pager (17 page loads), stay-on-question save (17), idempotent
+  re-run (0 added / 5 skipped), silent save failure detected and re-added (20),
+  cancel stops the machine with no summary, and a final Save that redirects
+  straight back to the grid (15).
+- `test-lab-faq.html`: manual browser lab with the three mock pages and a
+  one-click end-to-end PASS/FAIL check.
+- `node --check` on `faq.js`, `dock.js`, `content.js`, `content-main.js`,
+  `panel.js`; manifest is valid JSON.
+
+### 0.14.1 - FAQ picker + dock injection on origin pages
+
+- **DevTools-style picker.** Replaced the old class-outline picker with a fixed
+  overlay layer: hovering any element draws a translucent box, a mono label
+  with tag/id/classes and its pixel size, and a crosshair cursor. Interactions
+  are captured at `window` (mousedown/up, click, contextmenu) so page links and
+  accordions do not fire, while the dock and the picker bar remain clickable.
+  `Escape` and the bar's Cancel button close it.
+- **Collapsed answers work.** After the title pick, the picker tries to reveal
+  the answer: native `<details>`; `aria-expanded=false` buttons/role-buttons
+  (one-shot synthetic click that prevents navigation/form submit but lets the
+  site toggle); `aria-controls` panels; and common hidden
+  `[class*=answer|accordion|panel]` wrappers near the title. Hidden inline
+  styles are restored when the picker closes.
+- **Robust repeated-item derivation.** Selectors are built with stable class
+  names only (state classes such as `open`, `active`, `is-*`, `has-*` are
+  ignored) plus a tag-only fallback, and sibling items are matched by resolving
+  both the title and answer selectors. Group names now ignore headings inside
+  the repeated items and prefer the nearest preceding section heading. If no
+  siblings match, a single-item capture is still saved and the toast asks the
+  user to pick again to merge more items.
+- **Toolbar icon opens the dock anywhere.** If the active tab has no Cola
+  listener, the background injects a lite bundle (`tab-binding.js`, `faq.js`,
+  `dock.js`, `dock.css`) through `activeTab` + `scripting`, then sends
+  `SHOW_DOCK` (retried while the dock boots) and selects the **FAQ** tab. It
+  only falls back to the detached window when injection is impossible
+  (`chrome://`, Web Store, disabled dock). The generic `:root` tokens in
+  `floating-toolbar.css` are deliberately not injected into third-party sites.
+- **Lite message bridge.** Without `content.js`, `faq.js` now exposes the same
+  `FAQ_PING/DETECT/EXPAND_ALL/PICK_*/FIND_LISTS/PLAN/BUILD_START/RESUME/CANCEL/
+  CLAIM` contract (identical response shapes), so the in-page dock and the
+  detached cockpit work on origin pages. `faq.js` and `dock.js` also have a
+  self-contained toast fallback. `SHOW_DOCK`/`TOGGLE_DOCK` restore a stale
+  `detached` mode to `prevMode` so the icon always reveals the page dock.
+- The dock now polls `Q4Faq.isPicking()` while the picker is open, so Esc or a
+  successful pick clears the "Picker active" banner without a storage write.
+
+**Verified**
+- `node test/faq-capture.js`: existing cleanHtml/detection/selection coverage
+  plus hover overlay + label, state classes (`open`/`active`), item-heading
+  exclusion from the group name, image-only answers (outer `<img>` kept and
+  absolutized), cross-item picks rejected, re-picking the same block replacing
+  (not duplicating) its group, and a collapsed `aria-expanded` accordion that
+  is revealed for the answer pick and restored afterwards.
+- `node test/faq-lite.js` (new): lite bridge installs only without `Q4Cloner`,
+  every `FAQ_*` response shape, plan/build errors on an origin page, icon
+  injection file list + `SHOW_DOCK{tab:'faq'}`, popout fallback when CSS
+  injection fails, and reattach (close popout, then SHOW_DOCK) when a detached
+  window is already open.
+- `node test/faq-e2e.js`: all 6 reload-heavy CMS scenarios still pass.
+- Live headless-Chrome fixture with real layout + CDP mouse events: hover box
+  and `button#q1  566 × 32` label, crosshair, title click reveals the
+  `aria-controls` panel and advances the bar, answer click captures 3 questions
+  (`<p>` preserved), removes the overlay/bar, restores the hidden panel and
+  shows the toast; Escape cancels and restores the panel.
+- Manual validation confirmed by the user (2026-10-28): extension loaded from
+  the unpacked build, picker exercised on the origin site, toolbar-icon dock
+  injection, and a full CMS build/Save.
+- `node --check` on `faq.js`, `dock.js`, `background.js`; manifest JSON valid.

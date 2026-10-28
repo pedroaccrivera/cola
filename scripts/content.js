@@ -511,10 +511,17 @@ const Q4Cloner = {
   _callMain(action, payload) {
     this._ensureMainBridge();
     const id = Math.random().toString(36).slice(2);
-    const reqType = action === 'extract' ? 'q4cloner:extract:request'
-      : action === 'save' ? 'q4cloner:save:request' : 'q4cloner:inject:request';
-    const resType = action === 'extract' ? 'q4cloner:extract:response'
-      : action === 'save' ? 'q4cloner:save:response' : 'q4cloner:inject:response';
+    const PAIRS = {
+      extract: ['q4cloner:extract:request', 'q4cloner:extract:response'],
+      save: ['q4cloner:save:request', 'q4cloner:save:response'],
+      inject: ['q4cloner:inject:request', 'q4cloner:inject:response'],
+      click: ['q4cloner:click:request', 'q4cloner:click:response'],
+      postback: ['q4cloner:postback:request', 'q4cloner:postback:response'],
+      faqeditor: ['q4cloner:faqeditor:request', 'q4cloner:faqeditor:response']
+    };
+    const pair = PAIRS[action] || PAIRS.inject;
+    const reqType = pair[0];
+    const resType = pair[1];
     return new Promise((resolve) => {
       let done = false;
       const handler = (e) => {
@@ -544,8 +551,11 @@ const Q4Cloner = {
           if (!done && window.__Q4ClonerMain) {
             let r = null;
             if (action === 'extract') r = window.__Q4ClonerMain.extractContentEditor();
-            else r = window.__Q4ClonerMain.injectContentEditor(payload);
+            else if (action === 'inject') r = window.__Q4ClonerMain.injectContentEditor(payload);
+            // Side-effecting actions (click/postback/faqeditor) are NOT retried
+            // here: the message path is the only executor, to avoid double clicks.
             // Don't resolve here directly; let message path win. This is just warm-up.
+            void r;
           }
         } catch (_) {}
       }, 50);
@@ -1354,7 +1364,8 @@ const Q4Cloner = {
           html += '<div class="q4-cloner-review-actions"><span class="q4-cloner-review-dismiss" data-fab-page="cancel-crawl">Cancel crawl</span></div>';
         }
         if (paste && paste.phase) {
-          const label = paste.phase === 'inactivate' ? 'Inactivating' : (paste.phase === 'create' ? 'Creating' : paste.phase);
+          const label = paste.phase === 'mother-save' ? 'Saving page properties'
+            : (paste.phase === 'inactivate' ? 'Inactivating' : (paste.phase === 'create' ? 'Creating' : paste.phase));
           const done = (paste.done || []).length;
           const errs = Object.keys(paste.errors || {}).length;
           const last = (paste.trace || []).length ? paste.trace[paste.trace.length - 1].msg : '';
@@ -1782,8 +1793,9 @@ if (typeof document !== 'undefined') {
                (ps.phase === 'create' && (ps.createQueue || []).length) ||
                (ps.phase !== 'inactivate' && ps.phase !== 'create'));
             if (psPending) {
-              const label = ps.phase === 'inactivate' ? 'Inactivating existing modules'
-                : (ps.phase === 'create' ? 'Creating modules' : ps.phase);
+              const label = ps.phase === 'mother-save' ? 'Saving page properties before modules'
+                : (ps.phase === 'inactivate' ? 'Inactivating existing modules'
+                : (ps.phase === 'create' ? 'Creating modules' : ps.phase));
               const done = (ps.done || []).length;
               const last = (ps.trace || []).length ? ps.trace[ps.trace.length - 1].msg : '';
               let elapsed = '';
@@ -1979,7 +1991,8 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
       (async () => {
         try {
           if (!window.Q4Page) throw new Error('Page module not loaded. Reload the page.');
-          const st = await window.Q4Page.startModulesPaste(request.selection, request.owner || null);
+          const st = await window.Q4Page.startModulesPaste(request.selection, request.owner || null,
+            { savePropsFirst: !!request.savePropsFirst });
           sendResponse({ success: true, phase: st.phase, total: st.total });
           if (st.phase === 'inactivate' && st.queue.length) {
             const first = st.queue[0];
@@ -2321,6 +2334,117 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
           await window.Q4BulkInact.claimBulk(request.owner || null);
           const r = await window.Q4BulkInact.resumeBulk();
           sendResponse({ success: true, resumed: !!(r && r.resumed), detail: (r && (r.reason || (r.finished ? 'finished' : ''))) || '' });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'FAQ_PING') {
+      try {
+        if (!window.Q4Faq) throw new Error('FAQ module not loaded. Reload the page.');
+        sendResponse({
+          success: true,
+          isFaqListPage: !!window.Q4Faq.isFaqListPage(),
+          isFaqEditPage: !!window.Q4Faq.isFaqEditPage(),
+          isFaqNewPage: !!window.Q4Faq.isFaqNewPage(),
+          isFaqQuestionPage: !!window.Q4Faq.isFaqQuestionPage(),
+          isCmsFaqPage: !!window.Q4Faq.isCmsFaqPage()
+        });
+      } catch (e) {
+        sendResponse({ success: false, error: String((e && e.message) || e) });
+      }
+    } else if (request.action === 'FAQ_EXPAND_ALL') {
+      (async () => {
+        try {
+          if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+          await window.Q4Faq.expandAll();
+          sendResponse({ success: true });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'FAQ_DETECT') {
+      try {
+        if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+        sendResponse({ success: true, result: window.Q4Faq.detectOriginGroups() });
+      } catch (e) {
+        sendResponse({ success: false, error: String((e && e.message) || e) });
+      }
+    } else if (request.action === 'FAQ_PICK_START') {
+      try {
+        if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+        sendResponse({ success: true, result: window.Q4Faq.startPicker() });
+      } catch (e) {
+        sendResponse({ success: false, error: String((e && e.message) || e) });
+      }
+    } else if (request.action === 'FAQ_PICK_CANCEL') {
+      try {
+        if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+        sendResponse({ success: true, result: window.Q4Faq.cancelPicker() });
+      } catch (e) {
+        sendResponse({ success: false, error: String((e && e.message) || e) });
+      }
+    } else if (request.action === 'FAQ_PICK_STATE') {
+      try {
+        sendResponse({ success: true, picking: !!(window.Q4Faq && window.Q4Faq.isPicking && window.Q4Faq.isPicking()) });
+      } catch (e) {
+        sendResponse({ success: false, error: String((e && e.message) || e) });
+      }
+    } else if (request.action === 'FAQ_FIND_LISTS') {
+      try {
+        if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+        sendResponse({ success: true, lists: window.Q4Faq.findExistingLists() });
+      } catch (e) {
+        sendResponse({ success: false, error: String((e && e.message) || e) });
+      }
+    } else if (request.action === 'FAQ_PLAN') {
+      (async () => {
+        try {
+          if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+          sendResponse({ success: true, plan: await window.Q4Faq.buildPlan() });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'FAQ_BUILD_START') {
+      (async () => {
+        try {
+          if (!window.Q4Faq) throw new Error('FAQ module not loaded. Reload the page.');
+          const r = await window.Q4Faq.startBuild(request.owner || null);
+          sendResponse({ success: true, total: r.total, queue: r.queue });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'FAQ_RESUME') {
+      (async () => {
+        try {
+          if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+          sendResponse({ success: true, result: await window.Q4Faq.resumeRun() });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'FAQ_CANCEL') {
+      (async () => {
+        try {
+          if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+          sendResponse({ success: true, result: await window.Q4Faq.cancelRun() });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'FAQ_CLAIM') {
+      (async () => {
+        try {
+          if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+          await window.Q4Faq.claimRun(request.owner || null);
+          sendResponse({ success: true, result: await window.Q4Faq.resumeRun() });
         } catch (e) {
           sendResponse({ success: false, error: String((e && e.message) || e) });
         }

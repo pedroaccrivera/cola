@@ -426,6 +426,90 @@ html[data-cola-host] .cola-dock__status-bound { display: none !important; }
 .cola-dock .ic--lg svg { width: 18px; height: 18px; }
 .cola-dock :focus-visible { outline: 2px solid var(--cola-accent); outline-offset: 2px; border-radius: 4px; }
 
+/* ---- FAQ tab (v0.14.0) ---- */
+.cola-dock .cola-select {
+  width: 100%; height: 28px; padding: 0 6px; background: var(--cola-surface); color: var(--cola-text);
+  border: 1px solid var(--cola-border); border-radius: var(--cola-r); font: inherit; font-size: 11px;
+}
+.cola-dock .cola-select:focus { outline: none; border-color: var(--cola-accent); box-shadow: 0 0 0 2px var(--cola-glow); }
+
+/* FAQ picker (origin page): DevTools-style hover overlay + instruction bar.
+   Kept outside .cola-dock because it renders on arbitrary sites; colors are
+   hardcoded on purpose. */
+html.q4faq-picking,
+html.q4faq-picking * { cursor: crosshair !important; }
+html.q4faq-picking #cola-dock-root,
+html.q4faq-picking #cola-dock-root * { cursor: auto !important; }
+html.q4faq-picking #q4faq-pickbar,
+html.q4faq-picking #q4faq-pickbar * { cursor: default !important; }
+html.q4faq-picking #q4faq-pickbar button { cursor: pointer !important; }
+
+.q4faq-pick-layer {
+  position: fixed; inset: 0; z-index: 2147483600; pointer-events: none;
+}
+.q4faq-pick-box {
+  position: fixed; display: none; box-sizing: border-box;
+  border: 2px solid #8b6cff;
+  background: rgba(124, 92, 255, .16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .55), 0 0 0 1px rgba(0, 0, 0, .25);
+  pointer-events: none;
+}
+.q4faq-pick-box.on { display: block; }
+.q4faq-pick-tip {
+  position: absolute; left: -2px; bottom: 100%; margin-bottom: 4px;
+  max-width: 75vw; padding: 3px 7px; border-radius: 4px;
+  background: #111014; color: #f4f0ff; border: 1px solid #8b6cff;
+  font: 500 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .4);
+}
+.q4faq-pick-tip.below { bottom: auto; top: 100%; margin: 4px 0 0; }
+.q4faq-pick-picked {
+  outline: 2px dashed #fbbf24 !important;
+  outline-offset: 1px !important;
+}
+.q4faq-pickbar {
+  position: fixed; left: 50%; top: 14px; transform: translateX(-50%);
+  z-index: 2147483601; min-width: 320px; max-width: 92vw;
+  padding: 10px 14px; border-radius: 12px;
+  background: #1c1b20; color: #e6e0e9;
+  border: 1px solid #6d4aff;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .45);
+  font: 500 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  pointer-events: auto;
+}
+.q4faq-pickbar__t { font-weight: 700; letter-spacing: .02em; margin-bottom: 2px; color: #cfbcff; }
+.q4faq-pickbar__dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: #8b6cff; margin-right: 6px; vertical-align: 1px;
+  box-shadow: 0 0 0 3px rgba(124, 92, 255, .22);
+}
+.q4faq-pickbar__s { opacity: .92; }
+.q4faq-pickbar__h { margin-top: 4px; font-size: 10px; opacity: .62; }
+.q4faq-pickbar__a { margin-top: 8px; display: flex; justify-content: flex-end; }
+.q4faq-pickbar__a button {
+  background: none; border: 1px solid #4a4650; color: #e6e0e9; cursor: pointer;
+  border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 11px;
+}
+.q4faq-pickbar__a button:hover { border-color: #cfbcff; color: #cfbcff; }
+
+/* Self-contained toast for origin pages (the full content.js toast is absent
+   when only the FAQ bundle is injected). */
+.q4faq-toast-host {
+  position: fixed; right: 16px; top: 16px; z-index: 2147483602;
+  display: flex; flex-direction: column; gap: 6px; align-items: flex-end;
+  pointer-events: none;
+  font: 500 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+.q4faq-toast {
+  max-width: 360px; padding: 8px 12px; border-radius: 8px;
+  background: #1c1b20; color: #e6e0e9;
+  border: 1px solid #35343d; border-left: 3px solid #4ade80;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .4);
+}
+.q4faq-toast--warn { border-left-color: #fbbf24; }
+.q4faq-toast--error { border-left-color: #f87171; }
+
 @media (max-width: 680px) {
   .cola-dock__cols { grid-template-columns: 1fr; overflow-y: auto; }
   .cola-col + .cola-col { border-left: none; border-top: 1px solid var(--cola-border); }

@@ -42,7 +42,11 @@
     auditLog: 'q4_audit_log',
     restorePoints: 'q4_restore_points',
     personBulk: 'q4_person_bulk',
-    personPaste: 'q4_person_paste'
+    personPaste: 'q4_person_paste',
+    faqSnapshot: 'q4_faq_snapshot',
+    faqSelection: 'q4_faq_selection',
+    faqRun: 'q4_faq_run',
+    faqLast: 'q4_faq_last'
   };
 
   var ICONS = {
@@ -70,7 +74,9 @@
     gitDiff: 'M112,152a8,8,0,0,0-8,8v28.69L66.34,151A8,8,0,0,1,64,145.37V95a32,32,0,1,0-16,0v50.38a23.85,23.85,0,0,0,7,17L92.69,200H64a8,8,0,0,0,0,16h48a8,8,0,0,0,8-8V160A8,8,0,0,0,112,152ZM40,64A16,16,0,1,1,56,80,16,16,0,0,1,40,64Zm168,97V110.63a23.85,23.85,0,0,0-7-17L163.31,56H192a8,8,0,0,0,0-16H144a8,8,0,0,0-8,8V96a8,8,0,0,0,16,0V67.31L189.66,105a8,8,0,0,1,2.34,5.66V161a32,32,0,1,0,16,0Zm-8,47a16,16,0,1,1,16-16A16,16,0,0,1,200,208Z',
     sidebarSimple: 'M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM40,56H80V200H40ZM216,200H96V56H216V200Z',
     splitHorizontal: 'M200,40H56A16,16,0,0,0,40,56V200a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40ZM56,56h64V200H56ZM200,200H136V56h64V200Z',
-    books: 'M231.65,194.55,198.46,36.75a16,16,0,0,0-19-12.39L132.65,34.42a16.08,16.08,0,0,0-12.3,19l33.19,157.8A16,16,0,0,0,169.16,224a16.25,16.25,0,0,0,3.38-.36l46.81-10.06A16.09,16.09,0,0,0,231.65,194.55ZM136,50.15c0-.06,0-.09,0-.09l46.8-10,3.33,15.87L139.33,66Zm6.62,31.47,46.82-10.05,3.34,15.9L146,97.53Zm6.64,31.57,46.82-10.06,13.3,63.24-46.82,10.06ZM216,197.94l-46.8,10-3.33-15.87L212.67,182,216,197.85C216,197.91,216,197.94,216,197.94ZM104,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V48A16,16,0,0,0,104,32ZM56,48h48V64H56Zm0,32h48v96H56Zm48,128H56V192h48v16Z'
+    books: 'M231.65,194.55,198.46,36.75a16,16,0,0,0-19-12.39L132.65,34.42a16.08,16.08,0,0,0-12.3,19l33.19,157.8A16,16,0,0,0,169.16,224a16.25,16.25,0,0,0,3.38-.36l46.81-10.06A16.09,16.09,0,0,0,231.65,194.55ZM136,50.15c0-.06,0-.09,0-.09l46.8-10,3.33,15.87L139.33,66Zm6.62,31.47,46.82-10.05,3.34,15.9L146,97.53Zm6.64,31.57,46.82-10.06,13.3,63.24-46.82,10.06ZM216,197.94l-46.8,10-3.33-15.87L212.67,182,216,197.85C216,197.91,216,197.94,216,197.94ZM104,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V48A16,16,0,0,0,104,32ZM56,48h48V64H56Zm0,32h48v96H56Zm48,128H56V192h48v16Z',
+    // Phase 10 (v0.14.0): FAQ cloner
+    question: 'M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm0-136c-16.54,0-30,11.66-30,26v2a8,8,0,0,0,16,0v-2c0-5.51,6.28-10,14-10s14,4.49,14,10-6.28,10-14,10a8,8,0,0,0-8,8v8a8,8,0,0,0,16,0v-1.07c13.63-2.87,22-12.16,22-24.93C158,91.66,144.54,80,128,80Z'
   };
 
   function ic(name, cls) {
@@ -106,6 +112,7 @@
     { id: 'modules', icon: 'squaresFour', label: 'Modules' },
     { id: 'page', icon: 'fileText', label: 'Page' },
     { id: 'people', icon: 'usersThree', label: 'People' },
+    { id: 'faq', icon: 'question', label: 'FAQ' },
     { id: 'branding', icon: 'palette', label: 'Branding' },
     { id: 'bulk', icon: 'listChecks', label: 'Bulk' },
     { id: 'audit', icon: 'shieldCheck', label: 'Audit' },
@@ -134,6 +141,14 @@
     auditSelected: null,
     auditDiffLines: null,
     auditSession: null,
+    faqSnapshot: null,
+    faqSelection: null,
+    faqRun: null,
+    faqLast: null,
+    faqDraft: null,
+    faqLists: null,
+    faqGroupsOpen: {},
+    faqPicking: false,
     run: null,
     scrollRoot: null,
     ready: false,
@@ -144,6 +159,14 @@
     async detectContext() {
       if (!document.documentElement.hasAttribute('data-cola-host')) {
         try {
+          if (window.Q4Faq && window.Q4Faq.isFaqQuestionPage && window.Q4Faq.isFaqQuestionPage())
+            return { kind: 'faqquestion', label: 'FAQ question' };
+          if (window.Q4Faq && window.Q4Faq.isFaqEditPage && window.Q4Faq.isFaqEditPage())
+            return { kind: 'faqedit', label: 'FAQ editor' };
+          if (window.Q4Faq && window.Q4Faq.isFaqNewPage && window.Q4Faq.isFaqNewPage())
+            return { kind: 'faqnew', label: 'New FAQ list' };
+          if (window.Q4Faq && window.Q4Faq.isFaqListPage && window.Q4Faq.isFaqListPage())
+            return { kind: 'faqlist', label: 'FAQ list' };
           if (window.Q4Cloner && window.Q4Cloner.isBrandingPage && window.Q4Cloner.isBrandingPage())
             return { kind: 'branding', label: 'Global Branding' };
           if (window.Q4Cloner && window.Q4Cloner.isPageEditPage && window.Q4Cloner.isPageEditPage())
@@ -163,6 +186,10 @@
       }
       // Detached host: ask the bound CMS tab over the message channel.
       try {
+        if (await this.hostPing('isFaqQuestionPage')) return { kind: 'faqquestion', label: 'FAQ question' };
+        if (await this.hostPing('isFaqEditPage')) return { kind: 'faqedit', label: 'FAQ editor' };
+        if (await this.hostPing('isFaqNewPage')) return { kind: 'faqnew', label: 'New FAQ list' };
+        if (await this.hostPing('isFaqListPage')) return { kind: 'faqlist', label: 'FAQ list' };
         if (await this.hostPing('isBrandingPage')) return { kind: 'branding', label: 'Global Branding' };
         if (await this.hostPing('isPageEditPage')) return { kind: 'page', label: 'Page editor' };
         if (await this.hostPing('isPersonEditPage')) return { kind: 'person', label: 'Person editor' };
@@ -174,6 +201,7 @@
     },
     async hostPing(name) {
       try {
+        if (window.Q4Faq && window.Q4Faq[name]) return !!(await window.Q4Faq[name]());
         if (window.Q4Cloner && window.Q4Cloner[name]) return !!(await window.Q4Cloner[name]());
         if (window.Q4Person && window.Q4Person[name]) return !!(await window.Q4Person[name]());
         if (window.Q4BulkInact && window.Q4BulkInact[name]) return !!(await window.Q4BulkInact[name]());
@@ -209,7 +237,8 @@
     },
 
     async refresh() {
-      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste, KEYS.brandingSel, KEYS.bulkScan, KEYS.bulkState, KEYS.bulkLast, KEYS.bulkScope, KEYS.auditLog, KEYS.restorePoints, KEYS.state];
+      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste, KEYS.brandingSel, KEYS.bulkScan, KEYS.bulkState, KEYS.bulkLast, KEYS.bulkScope, KEYS.auditLog, KEYS.restorePoints, KEYS.state,
+        KEYS.faqSnapshot, KEYS.faqSelection, KEYS.faqRun, KEYS.faqLast];
       var r = await storageGet(keys);
       this.lanes.module = r[KEYS.module] || null;
       this.lanes.page = r[KEYS.page] || null;
@@ -227,6 +256,10 @@
       this.bulkScope = (r[KEYS.bulkScope] === 'all') ? 'all' : 'single';
       this.auditLog = r[KEYS.auditLog] || [];
       this.restorePoints = r[KEYS.restorePoints] || [];
+      this.faqSnapshot = r[KEYS.faqSnapshot] || null;
+      this.faqSelection = r[KEYS.faqSelection] || null;
+      this.faqRun = r[KEYS.faqRun] || null;
+      this.faqLast = r[KEYS.faqLast] || null;
       var st = r[KEYS.state] || {};
       if (st.mode && st.mode !== this.state.mode) {
         this.state.mode = st.mode;
@@ -236,18 +269,25 @@
       this.applyModeAttr();
       this.run = await this.computeRun();
       this.ctxData = await this.detectContext();
+      try {
+        this.faqPicking = !!(window.Q4Faq && window.Q4Faq.isPicking && await window.Q4Faq.isPicking());
+      } catch (_) { this.faqPicking = false; }
+      if (this.ctxData.kind === 'faqlist' && window.Q4Faq && window.Q4Faq.findExistingLists) {
+        try { this.faqLists = await window.Q4Faq.findExistingLists(); }
+        catch (_) { this.faqLists = this.faqLists || []; }
+      }
       this.render();
     },
 
     async computeRun() {
-      var r = await storageGet([KEYS.crawl, KEYS.pagePaste, KEYS.bulkScan, KEYS.bulkState, KEYS.personBulk, KEYS.personPaste]);
+      var r = await storageGet([KEYS.crawl, KEYS.pagePaste, KEYS.bulkScan, KEYS.bulkState, KEYS.personBulk, KEYS.personPaste, KEYS.faqRun]);
       function doneLen(s) { return (s && (s.done && s.done.length)) || 0; }
       function total(s) { return (s && (s.total || (s.queue && s.queue.length) || (s.createQueue && s.createQueue.length))) || 0; }
       var s;
       s = r[KEYS.crawl];
       if (s && s.queue && s.queue.length) return { engine: 'crawl', label: 'Copying page contents', phase: 'running', done: doneLen(s), total: total(s) };
       s = r[KEYS.pagePaste];
-      if (s && s.phase) return { engine: 'page-paste', label: s.phase === 'create' ? 'Provisioning modules' : 'Pasting page modules', phase: 'running', done: doneLen(s), total: total(s) };
+      if (s && s.phase) return { engine: 'page-paste', label: s.phase === 'mother-save' ? 'Saving page properties' : (s.phase === 'create' ? 'Provisioning modules' : 'Pasting page modules'), phase: 'running', done: doneLen(s), total: total(s) };
       s = r[KEYS.bulkState];
       if (s && s.phase) return { engine: 'bulk-inact', label: s.phase === 'verify' ? 'Verifying inactivation' : 'Inactivating list items', phase: 'running', done: doneLen(s), total: total(s) };
       s = r[KEYS.bulkScan];
@@ -256,6 +296,17 @@
       if (s && s.queue && !s.finished) return { engine: 'dept-paste', label: 'Pasting department', phase: 'running', done: doneLen(s), total: total(s) };
       s = r[KEYS.personBulk];
       if (s && s.queue && !s.finished) return { engine: 'dept-copy', label: 'Copying department', phase: 'running', done: doneLen(s), total: total(s) };
+      s = r[KEYS.faqRun];
+      if (s && !s.finished && !s.cancelled) {
+        var item = s.queue && s.queue[s.index];
+        return {
+          engine: 'faq',
+          label: 'Cloning FAQ lists',
+          phase: item ? ('list ' + ((s.index || 0) + 1) + '/' + (s.queue || []).length + ' · ' + (item.name || '')) : 'running',
+          done: doneLen(s),
+          total: total(s)
+        };
+      }
       return null;
     },
 
@@ -293,7 +344,28 @@
     },
 
     toast(msg, type) {
-      try { if (window.Q4Cloner && window.Q4Cloner.showToast) window.Q4Cloner.showToast(msg, type || 'success'); } catch (_) {}
+      try {
+        if (window.Q4Cloner && window.Q4Cloner.showToast) {
+          window.Q4Cloner.showToast(msg, type || 'success');
+          return;
+        }
+      } catch (_) {}
+      // Fallback for pages where the dock was injected without content.js
+      // (origin sites opened from the toolbar icon).
+      try {
+        var host = document.getElementById('q4faq-toast-host');
+        if (!host) {
+          host = document.createElement('div');
+          host.id = 'q4faq-toast-host';
+          host.className = 'q4faq-toast-host';
+          (document.body || document.documentElement).appendChild(host);
+        }
+        var item = document.createElement('div');
+        item.className = 'q4faq-toast q4faq-toast--' + (type === 'warn' ? 'warn' : (type === 'error' ? 'error' : 'success'));
+        item.textContent = String(msg == null ? '' : msg);
+        host.appendChild(item);
+        setTimeout(function () { try { item.remove(); } catch (_) {} }, 4200);
+      } catch (_) {}
     },
 
     // ---------- Module tab: selective injection (doc 08) ----------
@@ -519,8 +591,12 @@
         }
         this.pageGate = null;
         if (!window.Q4Page) throw new Error('Page module not loaded. Reload the page.');
-        var st = await window.Q4Page.startModulesPaste(g.selection, null);
-        this.toast(st.total ? 'Inactivating ' + st.total + ' modules… the tab will navigate.' : 'Nothing to inactivate.', 'success');
+        // v0.13.12: properties were just injected — save the page before the
+        // modules run navigates away, otherwise they are discarded on reload.
+        var st = await window.Q4Page.startModulesPaste(g.selection, null, { savePropsFirst: !!g.selection.props });
+        this.toast(st.phase === 'mother-save'
+          ? 'Saving page properties… the tab will reload, then modules go.'
+          : (st.total ? 'Inactivating ' + st.total + ' modules… the tab will navigate.' : 'Nothing to inactivate.'), 'success');
         await this.recordAudit({ action: 'paste-page-modules', target: snap.label || 'Page', summary: (st.total || 0) + ' modules (inactivate + provision)', ok: true });
         if (st.phase === 'inactivate' && st.queue && st.queue.length && st.queue[0] && st.queue[0].href) {
           var first = st.queue[0];
@@ -634,6 +710,7 @@
         else if (run.engine === 'bulk-inact' && window.Q4BulkInact) await window.Q4BulkInact.cancelInactState();
         else if (run.engine === 'dept-copy' && window.Q4Person) await window.Q4Person.cancelBulk();
         else if (run.engine === 'dept-paste' && window.Q4Person) await window.Q4Person.cancelBulkPaste();
+        else if (run.engine === 'faq' && window.Q4Faq) await window.Q4Faq.cancelRun();
         else return this.toast('This run is controlled from its own tab.', 'warn');
         this.toast('Run cancelled. Progress so far is kept.', 'success');
         await this.refresh();
@@ -647,6 +724,7 @@
         else if ((run.engine === 'bulk-scan' || run.engine === 'bulk-inact') && window.Q4BulkInact) await window.Q4BulkInact.resumeBulk();
         else if (run.engine === 'dept-copy') await window.Q4Cloner.maybeResumePersonBulk();
         else if (run.engine === 'dept-paste') await window.Q4Cloner.maybeResumePersonBulkPaste();
+        else if (run.engine === 'faq' && window.Q4Faq) await window.Q4Faq.resumeRun();
         else return this.toast('This run is controlled from its own tab.', 'warn');
         this.toast('Resume requested.', 'success');
         await this.refresh();
@@ -1300,6 +1378,20 @@
         else if (a === 'branding-clear-report') this.brandingClearReport();
         else if (a === 'branding-export') this.exportBrandingJson();
         else if (a === 'branding-import') this.triggerBrandingImport();
+        else if (a === 'faq-detect') this.faqDetect();
+        else if (a === 'faq-pick') this.faqPick();
+        else if (a === 'faq-pick-cancel') this.faqPickCancel();
+        else if (a === 'faq-save-capture') this.faqSaveCapture();
+        else if (a === 'faq-discard-draft') this.faqDiscardDraft();
+        else if (a === 'faq-clear-capture') this.faqClearCapture();
+        else if (a === 'faq-group-remove') this.faqGroupRemove(t.getAttribute('data-cola-id'));
+        else if (a === 'faq-group-toggle') this.faqGroupToggle(t.getAttribute('data-cola-id'));
+        else if (a === 'faq-select-all') this.faqSelectAll(true);
+        else if (a === 'faq-select-none') this.faqSelectAll(false);
+        else if (a === 'faq-build-start') this.faqBuildStart();
+        else if (a === 'faq-run-cancel') this.faqRunCancel();
+        else if (a === 'faq-run-resume') this.faqRunResume();
+        else if (a === 'faq-run-claim') this.faqRunClaim();
         else if (a === 'bulk-scope') this.bulkSetScope(t.getAttribute('data-cola-scope'));
         else if (a === 'bulk-scan') this.bulkScanStart();
         else if (a === 'bulk-scan-cancel') this.bulkCancelScan();
@@ -1329,6 +1421,9 @@
         else if (e.target.matches('[data-cola-person-import-file]')) this.handlePersonImport(e.target.files && e.target.files[0]);
         else if (e.target.matches('[data-cola-branding-import-file]')) this.handleBrandingImport(e.target.files && e.target.files[0]);
         else if (e.target.matches('[data-cola-library-import-file]')) this.handleLibraryImport(e.target.files && e.target.files[0]);
+        else if (e.target.matches('[data-cola-faq-name]')) this.faqGroupName(e.target.getAttribute('data-cola-faq-name'), e.target.value);
+        else if (e.target.matches('[data-cola-faq-bname]')) this.faqGroupRename(e.target.getAttribute('data-cola-faq-bname'), e.target.value);
+        else if (e.target.matches('[data-cola-faq-map]')) this.faqSetMapping(e.target.getAttribute('data-cola-faq-map'), e.target.value);
       });
       // resize grip (delegated: render() rebuilds the innerHTML on every refresh,
       // so a listener bound to the grip element itself would be lost)
@@ -1768,6 +1863,350 @@
       return head + '<div class="cola-muted" style="margin:4px 0">' + note + '</div>' + tools + '<div>' + rows + '</div>';
     },
 
+    // ---------- FAQ tab (v0.14.0) ----------
+    faqSelectionOrDefault() {
+      var snap = this.faqSnapshot;
+      if (!snap || !snap.groups || !snap.groups.length) return null;
+      var sel = this.faqSelection;
+      if (!sel || sel.snapshotAt !== snap.capturedAt) {
+        sel = { snapshotAt: snap.capturedAt, groupIds: [], names: {}, mapping: {}, clean: true };
+        snap.groups.forEach(function (g) { sel.groupIds.push(g.id); sel.names[g.id] = g.name; });
+      }
+      sel.names = sel.names || {};
+      sel.mapping = sel.mapping || {};
+      if (sel.clean == null) sel.clean = true;
+      return sel;
+    },
+    async faqSaveSelection(sel) {
+      this.faqSelection = sel;
+      await storageSet({ [KEYS.faqSelection]: sel });
+      await this.refresh();
+    },
+    faqStats(groups) {
+      var out = { groups: (groups || []).length, questions: 0, images: 0 };
+      (groups || []).forEach(function (g) {
+        (g.questions || []).forEach(function (qq) {
+          out.questions++;
+          out.images += (((qq.htmlClean || qq.htmlRaw || '').match(/<img\b/gi)) || []).length;
+        });
+      });
+      return out;
+    },
+    renderFaqLast() {
+      var last = this.faqLast;
+      if (!last) return '';
+      var when = last.at ? new Date(last.at).toLocaleString() : '';
+      return '<div class="cola-card" style="margin-top:8px">' +
+        '<div class="cola-kv"><span class="cola-kv__k">Last build</span><span class="cola-kv__v">' + esc(when) + '</span></div>' +
+        '<div class="cola-kv"><span class="cola-kv__k">Lists</span><span class="cola-kv__v">' + (last.lists || 0) + ' of ' + (last.total || 0) + '</span></div>' +
+        '<div class="cola-kv"><span class="cola-kv__k">Questions</span><span class="cola-kv__v">' + (last.added || 0) + ' added · ' + (last.skipped || 0) + ' skipped</span></div>' +
+        '<div class="cola-kv"><span class="cola-kv__k">Errors</span><span class="cola-kv__v">' + (last.errors || 0) + (last.warnings ? ' · ' + last.warnings + ' warning(s)' : '') + '</span></div>' +
+      '</div>';
+    },
+    renderFaqTab() {
+      var kind = this.ctxData.kind;
+      if (kind === 'faqlist') return this.renderFaqBuild();
+      if (kind === 'faqedit' || kind === 'faqnew' || kind === 'faqquestion') return this.renderFaqRun();
+      return this.renderFaqCapture();
+    },
+    renderFaqCapture() {
+      var draft = this.faqDraft;
+      var snap = this.faqSnapshot;
+      var groups = (draft && draft.groups) || (snap && snap.groups) || [];
+      var stats = this.faqStats(groups);
+      var isDraft = !!draft;
+      var picking = !!this.faqPicking;
+      var src = (draft && draft.sourceUrl) || (snap && snap.sourceUrl) || '';
+      var head = '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('question', 'ic--sm') + 'FAQ capture</span><span class="cola-muted">' +
+        (groups.length ? (stats.groups + ' list(s) · ' + stats.questions + ' q' + (stats.images ? ' · ' + stats.images + ' img' : '')) : 'empty') + '</span></div>';
+
+      var intro = groups.length
+        ? '<div class="cola-muted" style="margin:4px 0">Source: ' + esc(String(src).slice(0, 130)) + '</div>'
+        : '<div class="cola-banner cola-banner--info">' + ic('question', 'ic--sm') + '<span>Open the FAQ page you want to clone, then <b>Detect</b> (Q4 Evergreen widgets) — or <b>Pick manually</b> and click the title then the answer of one item.</span></div>';
+
+      var skipped = (draft && draft.skippedEmpty) || (snap && snap.stats && snap.stats.empty) || 0;
+      var emptyNote = skipped
+        ? '<div class="cola-banner cola-banner--warn">' + ic('warning', 'ic--sm') +
+          '<span>' + skipped + ' question(s) without a title or answer were skipped and will not be created in the CMS.</span></div>'
+        : '';
+
+      var rows = groups.map(function (g, i) {
+        var qn = (g.questions || []).length;
+        return '<div class="cola-card" style="margin-bottom:6px">' +
+          '<div class="cola-row" style="padding:0"><span class="cola-grow"><span class="cola-row__t">' + esc(g.name || ('Group ' + (i + 1))) + '</span><br>' +
+          '<span class="cola-row__s">' + qn + ' question(s) · ' + esc(String(g.sourceHint || '').slice(0, 56)) + '</span></span>' +
+          (isDraft ? '<button class="cola-iconbtn" data-cola-action="faq-group-remove" data-cola-id="' + esc(g.id) + '" aria-label="Remove">' + ic('x', 'ic--sm') + '</button>' : '') +
+          '</div>' +
+          (isDraft ? '<input class="cola-input" style="margin-top:4px" type="text" value="' + esc(g.name) + '" data-cola-faq-name="' + esc(g.id) + '" />' : '') +
+        '</div>';
+      }).join('');
+
+      var actions;
+      if (isDraft) {
+        actions = '<button class="cola-btn cola-btn--primary cola-btn--block" data-cola-action="faq-save-capture">' + ic('check', 'ic--sm') + 'Save capture</button>' +
+          '<div class="cola-inputrow" style="margin-top:6px">' +
+            '<button class="cola-btn" style="flex:1;justify-content:center" data-cola-action="faq-detect">Re-detect</button>' +
+            '<button class="cola-btn" data-cola-action="faq-pick">Pick manually</button>' +
+            '<button class="cola-btn cola-btn--ghost" data-cola-action="faq-discard-draft">Discard</button>' +
+          '</div>';
+      } else {
+        actions = '<div class="cola-inputrow">' +
+          '<button class="cola-btn" style="flex:1;justify-content:center" data-cola-action="faq-detect">' + ic('magnifier', 'ic--sm') + 'Detect page</button>' +
+          (picking
+            ? '<button class="cola-btn cola-btn--danger" data-cola-action="faq-pick-cancel">Cancel pick</button>'
+            : '<button class="cola-btn" data-cola-action="faq-pick">Pick manually</button>') +
+          '</div>' +
+          (snap ? '<div class="cola-inputrow" style="margin-top:6px"><button class="cola-btn cola-btn--ghost" style="flex:1;justify-content:center" data-cola-action="faq-clear-capture">Clear saved capture</button></div>' : '');
+      }
+
+      return '<section class="cola-col" aria-label="FAQ">' + head +
+        '<div class="cola-col__scroll">' + intro + emptyNote +
+          (picking ? '<div class="cola-banner cola-banner--warn">' + ic('warning', 'ic--sm') + '<span>Picker active on the page: click the title, then the answer. Esc cancels.</span></div>' : '') +
+          rows + actions + this.renderFaqLast() +
+          '<div class="cola-banner cola-banner--warn" style="margin-top:8px">' + ic('warning', 'ic--sm') + '<span>Build runs on the destination <b>Faq List</b> page (same project). Open it and start from the FAQ tab.</span></div>' +
+        '</div></section>';
+    },
+    renderFaqRunCard() {
+      var run = this.faqRun;
+      if (!run) return '';
+      var active = !run.finished && !run.cancelled;
+      var item = run.queue && run.queue[run.index];
+      var done = (run.done || []).length;
+      var total = (run.queue || []).length;
+      var pct = total ? Math.round(done / total * 100) : 8;
+      var qInfo = item && item.missing ? (' · ' + (item.questionIndex || 0) + '/' + item.missing.length + ' q') : (item ? (' · ' + (item.questions || []).length + ' q') : '');
+      var errCount = (run.errors || []).length;
+      return '<div class="cola-run" role="progressbar" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + done + '">' +
+        '<div class="cola-run__top">' + ic('arrowClockwise', 'ic--sm') + '<span class="cola-run__title">' + (active ? 'Cloning FAQ lists' : 'FAQ run (finished)') + '</span><span class="cola-run__phase">' + esc(run.phase || '') + '</span></div>' +
+        '<div class="cola-run__bar"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="cola-run__step">' + done + ' of ' + total + ' list(s)' + (item ? ' · ' + esc(item.name) + qInfo : '') + (errCount ? ' · ' + errCount + ' error(s)' : '') + '</div>' +
+        (active
+          ? '<div class="cola-run__ctrls">' +
+              '<button class="cola-btn cola-btn--danger cola-btn--sm" data-cola-action="faq-run-cancel">' + ic('pause', 'ic--sm') + 'Cancel</button>' +
+              '<button class="cola-btn cola-btn--sm" data-cola-action="faq-run-resume">' + ic('arrowClockwise', 'ic--sm') + 'Resume</button>' +
+              '<button class="cola-btn cola-btn--sm" data-cola-action="faq-run-claim" title="Drive this run from this tab">Take over</button>' +
+            '</div>'
+          : '') +
+      '</div>';
+    },
+    renderFaqRun() {
+      var head = '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('question', 'ic--sm') + 'FAQ build</span><span class="cola-muted">' + esc(this.ctxData.label) + '</span></div>';
+      var body = this.faqRun
+        ? this.renderFaqRunCard() + '<div class="cola-muted" style="margin-top:6px">This run navigates by itself and resumes after every postback. Keep this tab open.</div>'
+        : '<div class="cola-muted">No FAQ run on this tab. Open the Faq List page and start from the FAQ tab.</div>';
+      return '<section class="cola-col" aria-label="FAQ build">' + head + '<div class="cola-col__scroll">' + body + '</div></section>';
+    },
+    renderFaqBuild() {
+      var snap = this.faqSnapshot;
+      var run = this.faqRun;
+      var runActive = !!(run && !run.finished && !run.cancelled);
+      var head = '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('question', 'ic--sm') + 'FAQ build</span><span class="cola-muted">' +
+        (runActive ? ('running · ' + ((run.done || []).length) + '/' + ((run.queue || []).length)) : 'ready') + '</span></div>';
+
+      if (!snap || !snap.groups || !snap.groups.length) {
+        return '<section class="cola-col" aria-label="FAQ build">' + head +
+          '<div class="cola-col__scroll">' +
+            '<div class="cola-banner cola-banner--info">' + ic('warning', 'ic--sm') + '<span>No FAQ capture saved. Open the source page, capture it in the FAQ tab, then come back to this list page.</span></div>' +
+            this.renderFaqLast() +
+          '</div></section>';
+      }
+
+      var sel = this.faqSelectionOrDefault();
+      var lists = this.faqLists || [];
+      var groups = snap.groups || [];
+      var selected = groups.filter(function (g) { return sel.groupIds.indexOf(g.id) >= 0; });
+      var totalQ = 0;
+      selected.forEach(function (g) { totalQ += (g.questions || []).length; });
+
+      var rows = groups.map(function (g) {
+        var on = sel.groupIds.indexOf(g.id) >= 0;
+        var name = sel.names[g.id] || g.name;
+        var map = sel.mapping[g.id] || '';
+        var matched = null;
+        lists.forEach(function (l) { if (String(l.name).trim().toLowerCase() === String(name).trim().toLowerCase()) matched = l; });
+        var options = '<option value="">Auto — ' + esc(matched ? ('append to "' + matched.name + '"') : 'create new list') + '</option>' +
+          '<option value="new"' + (map === 'new' ? ' selected' : '') + '>Create new list</option>' +
+          lists.map(function (l) {
+            return '<option value="' + esc(l.name) + '"' + (map === l.name ? ' selected' : '') + '>Append to "' + esc(l.name) + '"</option>';
+          }).join('');
+        return '<div class="cola-card" style="margin-bottom:6px;opacity:' + (on ? '1' : '.55') + '">' +
+          '<div class="cola-row" style="padding:0">' +
+            '<button class="cola-check ' + (on ? 'on' : '') + '" style="flex:none" data-cola-action="faq-group-toggle" data-cola-id="' + esc(g.id) + '">' +
+              '<span class="cola-check__box">' + ic('check', 'ic--sm') + '</span>' +
+              '<span class="cola-check__t"><span class="cola-check__n">' + esc(name) + '</span>' +
+              '<span class="cola-check__s">' + (g.questions || []).length + ' q' + (matched && !map ? ' · match' : '') + '</span></span>' +
+            '</button>' +
+          '</div>' +
+          '<input class="cola-input" style="margin:4px 0" type="text" value="' + esc(name) + '" data-cola-faq-bname="' + esc(g.id) + '" />' +
+          '<select class="cola-select" data-cola-faq-map="' + esc(g.id) + '">' + options + '</select>' +
+        '</div>';
+      }).join('');
+
+      var startBtn = runActive
+        ? ''
+        : '<button class="cola-btn cola-btn--primary cola-btn--block" data-cola-action="faq-build-start"' + (selected.length ? '' : ' disabled') + '>' +
+            ic('clipboard', 'ic--sm') + 'Build ' + selected.length + ' list(s) · ' + totalQ + ' question(s)</button>';
+
+      return '<section class="cola-col" aria-label="FAQ build">' + head +
+        '<div class="cola-col__scroll">' +
+          '<div class="cola-muted" style="margin:2px 0 6px">Capture: ' + esc(String(snap.sourceUrl || '').slice(0, 110)) + '</div>' +
+          (runActive ? this.renderFaqRunCard() : '') +
+          '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">Lists</span>' +
+            '<span class="cola-col__toggles"><button class="cola-minibtn" data-cola-action="faq-select-all">All</button><button class="cola-minibtn" data-cola-action="faq-select-none">None</button></span></div>' +
+          rows + startBtn +
+          '<div class="cola-banner cola-banner--info" style="margin-top:8px">' + ic('checkCircle', 'ic--sm') + '<span>Lists with the same name are appended to (questions already there are skipped). Answers keep the original HTML. Everything is saved but stays <b>In Progress</b>.</span></div>' +
+          this.renderFaqLast() +
+        '</div></section>';
+    },
+    // capture actions
+    async faqDetect() {
+      if (!window.Q4Faq) return this.toast('FAQ module not loaded. Reload the page.', 'warn');
+      try {
+        await window.Q4Faq.expandAll();
+        var res = window.Q4Faq.detectOriginGroups();
+        if (!res || !res.groups || !res.groups.length) {
+          this.toast('No FAQ pattern detected. Use Pick manually.', 'warn');
+          return;
+        }
+        this.faqDraft = { mode: 'auto', groups: res.groups, sourceUrl: location.href, sourceTitle: document.title, capturedAt: new Date().toISOString(), skippedEmpty: res.skippedEmpty || 0 };
+        this.render();
+        this.toast(res.groups.length + ' list(s) detected.' + (res.skippedEmpty ? ' ' + res.skippedEmpty + ' empty answer(s) skipped.' : ''), 'success');
+      } catch (e) { this.toast('Detect failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async faqPick() {
+      if (!window.Q4Faq) return this.toast('FAQ module not loaded.', 'warn');
+      try {
+        await window.Q4Faq.startPicker();
+        this.faqPicking = true;
+        this.render();
+        this.watchFaqPicker();
+      } catch (e) { this.toast('Picker failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    watchFaqPicker() {
+      var self = this;
+      try { clearTimeout(self._faqPickTimer); } catch (_) {}
+      self._faqPickTimer = setTimeout(async function () {
+        var picking = false;
+        try { picking = !!(window.Q4Faq && window.Q4Faq.isPicking && await window.Q4Faq.isPicking()); } catch (_) {}
+        if (!picking) {
+          if (self.faqPicking) { self.faqPicking = false; self.render(); }
+          return;
+        }
+        self.watchFaqPicker();
+      }, 600);
+    },
+    async faqPickCancel() {
+      try {
+        if (window.Q4Faq && window.Q4Faq.cancelPicker) await window.Q4Faq.cancelPicker();
+      } catch (_) {}
+      try { clearTimeout(this._faqPickTimer); } catch (_) {}
+      this.faqPicking = false;
+      this.render();
+    },
+    faqDiscardDraft() { this.faqDraft = null; this.render(); },
+    faqGroupRemove(id) {
+      var draft = this.faqDraft;
+      if (!draft) return;
+      draft.groups = (draft.groups || []).filter(function (g) { return g.id !== id; });
+      this.render();
+    },
+    faqGroupName(id, value) {
+      var draft = this.faqDraft;
+      if (!draft) return;
+      (draft.groups || []).forEach(function (g) { if (g.id === id) g.name = value; });
+    },
+    async faqSaveCapture() {
+      var draft = this.faqDraft;
+      if (!draft) return;
+      try {
+        var snap = {
+          version: (window.Q4Faq && window.Q4Faq.VERSION) || '0.14.1',
+          mode: draft.mode || 'auto',
+          capturedAt: draft.capturedAt || new Date().toISOString(),
+          sourceUrl: draft.sourceUrl || location.href,
+          sourceTitle: draft.sourceTitle || document.title,
+          groups: draft.groups,
+          stats: {},
+          warnings: []
+        };
+        if (window.Q4Faq && window.Q4Faq.saveSnapshot) await window.Q4Faq.saveSnapshot(snap);
+        else await storageSet({ [KEYS.faqSnapshot]: snap });
+        this.faqDraft = null;
+        await this.refresh();
+        this.toast('Capture saved. Open the Faq List page to build.', 'success');
+      } catch (e) { this.toast('Save failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async faqClearCapture() {
+      try {
+        if (window.Q4Faq && window.Q4Faq.clearSnapshot) await window.Q4Faq.clearSnapshot();
+        else await storageSet({ [KEYS.faqSnapshot]: null, [KEYS.faqSelection]: null });
+        this.faqDraft = null;
+        await this.refresh();
+        this.toast('Capture cleared.', 'success');
+      } catch (e) { this.toast('Clear failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    // build actions
+    async faqGroupToggle(id) {
+      var sel = this.faqSelectionOrDefault();
+      if (!sel) return;
+      var at = sel.groupIds.indexOf(id);
+      if (at >= 0) sel.groupIds.splice(at, 1); else sel.groupIds.push(id);
+      await this.faqSaveSelection(sel);
+    },
+    async faqSelectAll(on) {
+      var snap = this.faqSnapshot;
+      var sel = this.faqSelectionOrDefault();
+      if (!snap || !sel) return;
+      sel.groupIds = on ? snap.groups.map(function (g) { return g.id; }) : [];
+      await this.faqSaveSelection(sel);
+    },
+    async faqGroupRename(id, value) {
+      var sel = this.faqSelectionOrDefault();
+      if (!sel) return;
+      sel.names[id] = value;
+      await this.faqSaveSelection(sel);
+    },
+    async faqSetMapping(id, value) {
+      var sel = this.faqSelectionOrDefault();
+      if (!sel) return;
+      if (!value) delete sel.mapping[id];
+      else sel.mapping[id] = value;
+      await this.faqSaveSelection(sel);
+    },
+    async faqBuildStart() {
+      if (!window.Q4Faq) return this.toast('FAQ module not loaded.', 'warn');
+      try {
+        var r = await window.Q4Faq.startBuild(null);
+        this.toast('Build started: ' + ((r && r.total) || 0) + ' list(s).', 'success');
+        await this.refresh();
+      } catch (e) { this.toast('Build failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async faqRunCancel() {
+      try { if (window.Q4Faq && window.Q4Faq.cancelRun) await window.Q4Faq.cancelRun(); this.toast('Run cancelled. Progress is kept.', 'success'); }
+      catch (e) { this.toast('Cancel failed: ' + ((e && e.message) || e), 'warn'); }
+      await this.refresh();
+    },
+    async faqRunResume() {
+      try {
+        if (window.Q4Faq && window.Q4Faq.resumeRun) {
+          var r = await window.Q4Faq.resumeRun();
+          if (r && r.reason === 'not owner tab') this.toast('Another tab owns this run — use Take over.', 'warn');
+          else this.toast('Resume requested.', 'success');
+        }
+      } catch (e) { this.toast('Resume failed: ' + ((e && e.message) || e), 'warn'); }
+      await this.refresh();
+    },
+    async faqRunClaim() {
+      try {
+        if (window.Q4Faq && window.Q4Faq.claimRun) {
+          await window.Q4Faq.claimRun(null);
+          var r = await window.Q4Faq.resumeRun();
+          this.toast((r && r.resumed) ? 'Run adopted by this tab.' : 'Adopted; resume when ready.', 'success');
+        }
+      } catch (e) { this.toast('Take over failed: ' + ((e && e.message) || e), 'warn'); }
+      await this.refresh();
+    },
+
     renderBulkTab() {
       var scan = this.bulkScan;
       var st = this.bulkState;
@@ -1959,6 +2398,7 @@
       if (t === 'modules') return this.renderModulesTab();
       if (t === 'page') return this.renderPageTab();
       if (t === 'people') return this.renderPeopleTab();
+      if (t === 'faq') return this.renderFaqTab();
       if (t === 'branding') return this.renderBrandingTab();
       if (t === 'bulk') return this.renderBulkTab();
       if (t === 'audit') return this.renderAuditTab();
@@ -1969,7 +2409,7 @@
     renderColC() {
       if (this.state.tab === 'audit') return this.renderAuditInspector();
       var run = this.run;
-      var supported = !!run && ['crawl', 'page-paste', 'bulk-scan', 'bulk-inact', 'dept-copy', 'dept-paste'].indexOf(run.engine) >= 0;
+      var supported = !!run && ['crawl', 'page-paste', 'bulk-scan', 'bulk-inact', 'dept-copy', 'dept-paste', 'faq'].indexOf(run.engine) >= 0;
       var runHtml = run
         ? '<div class="cola-run" role="progressbar" aria-valuemin="0" aria-valuemax="' + (run.total || 0) + '" aria-valuenow="' + (run.done || 0) + '" aria-label="' + esc(run.label) + '">' +
             '<div class="cola-run__top">' + ic('arrowClockwise', 'ic--sm') + '<span class="cola-run__title">' + esc(run.label) + '</span><span class="cola-run__phase">' + esc(run.phase) + '</span></div>' +
@@ -2026,7 +2466,22 @@
       // Toolbar icon opens/closes the dock: the SW forwards TOGGLE_DOCK.
       try {
         chrome.runtime.onMessage.addListener(function (msg) {
-          if (msg && msg.action === 'TOGGLE_DOCK') { try { Dock.setCollapsed(!Dock.state.collapsed); } catch (_) {} }
+          if (!msg) return;
+          if (msg.action === 'TOGGLE_DOCK') {
+            try {
+              var wasDetached = Dock.state.mode === 'detached';
+              if (wasDetached) Dock.setMode(Dock.state.prevMode || 'bottom');
+              Dock.setCollapsed(wasDetached ? false : !Dock.state.collapsed);
+            } catch (_) {}
+          } else if (msg.action === 'SHOW_DOCK') {
+            try {
+              if (Dock.state.mode === 'detached') Dock.setMode(Dock.state.prevMode || 'bottom');
+              if (msg.tab) Dock.setTab(msg.tab);
+              Dock.setCollapsed(false);
+              Dock.render();
+              Dock.refresh();
+            } catch (_) {}
+          }
         });
       } catch (_) {}
       await Dock.refresh();
@@ -2039,6 +2494,7 @@
             if (k === KEYS.crawl || k === KEYS.pagePaste || k === KEYS.bulkScan || k === KEYS.bulkState ||
                 k === KEYS.personBulk || k === KEYS.personPaste || k === KEYS.module || k === KEYS.page ||
                 k === KEYS.person || k === KEYS.branding || k === KEYS.history || k === KEYS.presets ||
+                k === KEYS.faqSnapshot || k === KEYS.faqSelection || k === KEYS.faqRun || k === KEYS.faqLast ||
                 k === KEYS.auditLog || k === KEYS.restorePoints || k === KEYS.state) {
               Dock.refresh();
             }

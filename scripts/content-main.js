@@ -224,6 +224,41 @@
         return { ok: false, reason: String((e && e.message) || e) };
       }
     },
+    // v0.14.0: generic element click in page context (anchors with
+    // javascript: hrefs, e.g. the FAQ list Save/Back buttons, are blocked
+    // from the isolated world). Also used as a fallback for submit inputs.
+    clickElement: function (payload) {
+      try {
+        const selector = payload && payload.selector;
+        if (!selector) return { ok: false, reason: 'no selector' };
+        const el = document.querySelector(selector);
+        if (!el) return { ok: false, reason: 'element not found: ' + selector };
+        el.click();
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, reason: String((e && e.message) || e) };
+      }
+    },
+    // v0.14.0: Telerik RadEditor bridge for the FAQ question form.
+    // `probe:true` only reports whether $find(id) is live (the engine polls
+    // this before pushing HTML, because content scripts cannot see $find).
+    faqEditor: function (payload) {
+      try {
+        const id = payload && payload.id;
+        const html = payload && payload.html;
+        let editor = null;
+        try { editor = (typeof window.$find === 'function') ? window.$find(id) : null; } catch (_) { editor = null; }
+        if (payload && payload.probe) {
+          return { ok: true, found: !!editor, hasSetHtml: !!(editor && typeof editor.set_html === 'function') };
+        }
+        if (!editor) return { ok: false, found: false, reason: 'editor not found' };
+        if (typeof editor.set_html !== 'function') return { ok: false, found: true, reason: 'set_html missing' };
+        editor.set_html(html || '');
+        return { ok: true, found: true, mode: 'api' };
+      } catch (e) {
+        return { ok: false, reason: String((e && e.message) || e) };
+      }
+    },
     // v0.8.0: run an ASP.NET postback in page context (isolated world is
     // CSP-blocked from javascript: URLs). Used for list-grid pagination.
     pagerPostBack: function (eventTarget) {
@@ -297,6 +332,15 @@
     } else if (e.data.type === 'q4cloner:pager:request') {
       const result = window.__Q4ClonerMain.pagerPostBack(e.data.target);
       window.postMessage({ type: 'q4cloner:pager:response', id: e.data.id, result }, '*');
+    } else if (e.data.type === 'q4cloner:click:request') {
+      const result = window.__Q4ClonerMain.clickElement(e.data.ce || {});
+      window.postMessage({ type: 'q4cloner:click:response', id: e.data.id, result }, '*');
+    } else if (e.data.type === 'q4cloner:postback:request') {
+      const result = window.__Q4ClonerMain.pagerPostBack((e.data.ce || {}).target);
+      window.postMessage({ type: 'q4cloner:postback:response', id: e.data.id, result }, '*');
+    } else if (e.data.type === 'q4cloner:faqeditor:request') {
+      const result = window.__Q4ClonerMain.faqEditor(e.data.ce || {});
+      window.postMessage({ type: 'q4cloner:faqeditor:response', id: e.data.id, result }, '*');
     } else if (e.data.type === 'q4cloner:inactivate:request') {
       const result = window.__Q4ClonerMain.inactivateClick();
       window.postMessage({ type: 'q4cloner:inactivate:response', id: e.data.id, result }, '*');

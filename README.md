@@ -1,13 +1,14 @@
-# Cola (v0.13.11)
+# Cola (v0.14.1)
 
 **Cola** is a lightweight Google Chrome Extension (Manifest V3) built to clone and duplicate full module configurations in the Q4 CMS (Evergreen and Legacy) across pages, sections, and client projects with a single click.
 
 > **The name:** *cola* is a double entendre — copying/pasting, and the school/college cheat sheet. Both are shortcuts: clone the full configuration instead of rebuilding it by hand.
 
-> **UI (v0.13.x):** the primary surface is the **bottom DevDock** injected into the CMS page
-> (six tabs: Modules, Page, People, Branding, Bulk, Audit), plus a **Library pop-out**
-> (toolbar icon). The old 380×520 popup and the floating FAB were retired. See
-> `docs/redesign/` for the plan and `docs/redesign/PROGRESS.md` for the phase-by-phase log.
+> **UI (v0.14.x):** the primary surface is the **bottom DevDock** injected into the CMS page
+> (eight tabs: Modules, Page, People, FAQ, Branding, Bulk, Audit, Library), plus a
+> **detached cockpit** window (toolbar icon or the dock's detach button). The old 380×520
+> popup and the floating FAB were retired. See `docs/redesign/` for the plan and
+> `docs/redesign/PROGRESS.md` for the phase-by-phase log.
 
 ---
 
@@ -56,10 +57,18 @@ Follow these steps to load the extension in Developer Mode:
 
 ### 6. Page Clone (Properties + Modules)
 - Copy a page's properties (incl. Select2, document pickers, Page Type) and all its active modules (sequential crawl reusing the module cloner).
-- Paste with Properties ✓ / Modules ✓ checkboxes: applies properties, inactivates existing destination modules, provisions each module 2-step (top-3 → Save → full → Save) returning via the Section tab, saving the mother page between creations. Closest-match selects, wrong-page abort, full trace. Manual page Save for props.
+- Paste with Properties ✓ / Modules ✓ checkboxes: applies properties, **saves the page** (so the pasted properties are persisted before the modules run reloads it), inactivates existing destination modules, provisions each module 2-step (top-3 → Save → full → Save) returning via the Section tab, saving the mother page between creations. Closest-match selects, wrong-page abort, full trace. Properties-only paste stays manual Save.
 
 ### 7. Bulk Inactivate List Items
 - Scan a CMS list grid on the current page or across all pages (page-scope selector, this-page default; all-pages keeps the directed pager walk with guaranteed termination), then inactivate every pending item: unchecks each item's Active box and clicks Save per item, verifying the checkbox on the reloaded item page. Cancel/Resume anytime, FAB controls, last-run report. Reversible — items can be re-activated.
+
+### 8. FAQ Cloner (v0.14.1)
+- **Capture** on any FAQ page (e.g. an investor site): **Detect** understands Q4 Evergreen `.evergreen-faq` widgets plus generic `<details>`, `<dl>` and `[aria-expanded]` patterns; **Pick manually** uses a DevTools-style element picker — hover outlines the element with its selector/size, page clicks are blocked while picking, and clicking the question title auto-expands a collapsed answer so the second click can select it. The pick derives the repeated item pattern, so any accordion/list works. Each pick adds or replaces one group in the capture.
+- **Open it anywhere:** the toolbar icon opens the dock in the active tab even on a non-Q4 origin site (the FAQ bundle is injected on demand); it only falls back to the detached window when the page cannot be injected (e.g. `chrome://` pages). On origin pages the dock opens directly on the **FAQ** tab.
+- Answers keep the **original source HTML**, cleaned of scripts/styles/iframes/forms, ids/classes/data-*/on*/style attributes; relative links, images and posters are absolutized against the source page. Empty answers are skipped and reported.
+- **Build** on the destination **Faq List** page: select the groups, rename each list, and optionally map a group to an existing list (default: normalized name match, with a full-grid pager walk). The run creates or opens each list, adds only the **missing** questions (multiset diff by normalized title), sets the answer through RadEditor, and finishes with a Save. Nothing is submitted or published: new lists stay **In Progress**.
+- The run survives every WebForms postback (state + phase live in `chrome.storage`, owned by one tab), can be cancelled/resumed/taken over from the dock, and reports the final summary in the FAQ tab. A blocking overlay mirrors progress with a Cancel button; the detached cockpit drives the same run through the message proxy.
+- v1 scope: images stay linked at their origin URL (no upload), no publishing, no multi-language, and the public `q4Faq` module is not created automatically.
 
 ---
 
@@ -79,8 +88,21 @@ Follow these steps to load the extension in Developer Mode:
 
 ---
 
-### 2. Testing on Live Q4 CMS (e.g. `novagold2026corp.s4.q4web.com`)
+### 2. FAQ Test Lab (`test-lab-faq.html`)
+1. Start a local server in the project folder (the lab loads `scripts/faq.js`): `python3 -m http.server 8765`.
+2. Open `http://127.0.0.1:8765/test-lab-faq.html`.
+3. Click **Run end-to-end test**. The lab plays the three CMS pages (list / new+edit / question) with real full-page reloads, so the run's postback/resume state machine is exercised for real. It creates one list with cleaned HTML, appends only the missing question to a mapped existing list on page 2, and prints PASS/FAIL plus the database state.
+4. **Reset lab** clears the mock data and the extension storage keys used by the lab.
 
+The capture half and the build state machine also have headless suites (Node + jsdom, installed with `npm i --no-save jsdom`):
+
+```bash
+node test/faq-capture.js   # cleanHtml, Evergreen/generic detection, empty-answer skip, DevTools picker, accordion reveal, selection merge
+node test/faq-lite.js      # FAQ_* lite bridge + toolbar-icon injection / popout fallback
+node test/faq-e2e.js       # create, append (pager walk), stay-on-question, silent-save retry, cancel, Save→grid
+```
+
+### 3. Testing on Live Q4 CMS (e.g. `novagold2026corp.s4.q4web.com`)
 #### A. Cloning to an existing module:
 1. Open the configuration editor of the module you want to clone.
 2. Click the blue **"📋 Copy Module"** button on the in-page toolbar at the top (or in the extension Popup).
@@ -107,15 +129,16 @@ Follow these steps to load the extension in Developer Mode:
 clone-module/
 ├── manifest.json            # Manifest V3 (service worker + content scripts)
 ├── scripts/
-│   ├── background.js        # Service worker: opens the Library pop-out
+│   ├── background.js        # Service worker: toggles/injects the dock, detached window
 │   ├── tab-binding.js       # Run-ownership guard (sessionStorage token)
 │   ├── branding.js          # Global Branding engine
 │   ├── page.js              # Page clone engine
 │   ├── person.js            # Person / department engine
 │   ├── bulk-inactivate.js   # Bulk inactivate engine
+│   ├── faq.js              # FAQ capture + CMS build state machine
 │   ├── content.js           # Content-script router (engine)
 │   ├── content-main.js      # MAIN-world bridge
-│   ├── dock.js              # DevDock controller (bottom dock shell + 6 tabs)
+│   ├── dock.js              # DevDock controller (bottom dock shell + 8 tabs)
 │   ├── dock.css             # DevDock styles (Obsidian Vibrant)
 │   ├── floating-toolbar.css # Toasts / overlay / field marks
 │   └── bulk-inactivate.css  # Bulk overlay styles
@@ -126,6 +149,9 @@ clone-module/
 ├── icons/                   # icon-16 / 48 / 128
 ├── fonts/                   # Inter / Hanken Grotesk / JetBrains Mono (self-hosted)
 ├── docs/redesign/           # redesign plan + PROGRESS (phase log)
-├── test-lab.html            # Local interactive test lab
+├── docs/faq-clone/          # approved FAQ cloner plan (selectors, risks)
+├── test/                    # headless harnesses (jsdom): faq-capture, faq-lite, faq-e2e
+├── test-lab.html            # Local interactive test lab (modules)
+├── test-lab-faq.html        # Local interactive test lab (FAQ cloner)
 └── README.md                # Installation and usage guide
 ```

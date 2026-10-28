@@ -25,6 +25,7 @@ const FILES = [
   "scripts/content.js",
   "scripts/content-main.js",
   "scripts/bulk-inactivate.js",
+  "scripts/faq.js",
   "scripts/dock.js",
   "scripts/floating-toolbar.css",
   "scripts/bulk-inactivate.css",
