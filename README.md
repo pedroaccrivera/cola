@@ -74,35 +74,7 @@ Follow these steps to load the extension in Developer Mode:
 
 ## 🧪 How to Test
 
-### 1. Local Test Lab (`test-lab.html`)
-1. Double-click or open `test-lab.html` in Google Chrome.
-2. You will see two side-by-side modules:
-   - **Source Module (Left)**: Configured with 130+ properties.
-   - **Destination Module (Right)**: Blank / reset properties.
-3. Click **"1. Copy from Source Module"**:
-   - The log will confirm the capture of title, definition, grid groups, and all table properties.
-4. Click **"2. Paste into Destination Module"**:
-   - All fields on the right will populate instantly and show a green visual highlight.
-5. Click **"3. Validate 100% Match"**:
-   - The equivalence report verifies all values match accurately.
-
----
-
-### 2. FAQ Test Lab (`test-lab-faq.html`)
-1. Start a local server in the project folder (the lab loads `scripts/faq.js`): `python3 -m http.server 8765`.
-2. Open `http://127.0.0.1:8765/test-lab-faq.html`.
-3. Click **Run end-to-end test**. The lab plays the three CMS pages (list / new+edit / question) with real full-page reloads, so the run's postback/resume state machine is exercised for real. It creates one list with cleaned HTML, appends only the missing question to a mapped existing list on page 2, and prints PASS/FAIL plus the database state.
-4. **Reset lab** clears the mock data and the extension storage keys used by the lab.
-
-The capture half and the build state machine also have headless suites (Node + jsdom, installed with `npm i --no-save jsdom`):
-
-```bash
-node test/faq-capture.js   # cleanHtml, Evergreen/generic detection, empty-answer skip, DevTools picker, accordion reveal, selection merge
-node test/faq-lite.js      # FAQ_* lite bridge + toolbar-icon injection / popout fallback
-node test/faq-e2e.js       # create, append (pager walk), stay-on-question, silent-save retry, cancel, Save→grid
-```
-
-### 3. Testing on Live Q4 CMS (e.g. `novagold2026corp.s4.q4web.com`)
+### Testing on Live Q4 CMS (e.g. `novagold2026corp.s4.q4web.com`)
 #### A. Cloning to an existing module:
 1. Open the configuration editor of the module you want to clone.
 2. Click the blue **"📋 Copy Module"** button on the in-page toolbar at the top (or in the extension Popup).
@@ -143,15 +115,11 @@ clone-module/
 │   ├── floating-toolbar.css # Toasts / overlay / field marks
 │   └── bulk-inactivate.css  # Bulk overlay styles
 ├── popout/                  # Library pop-out (full tab)
-│   ├── popout.html
-│   ├── popout.css
-│   └── popout.js
+│   ├── panel.html
+│   └── panel.js
 ├── icons/                   # icon-16 / 48 / 128
 ├── fonts/                   # Inter / Hanken Grotesk / JetBrains Mono (self-hosted)
 ├── docs/redesign/           # redesign plan + PROGRESS (phase log)
 ├── docs/faq-clone/          # approved FAQ cloner plan (selectors, risks)
-├── test/                    # headless harnesses (jsdom): faq-capture, faq-lite, faq-e2e
-├── test-lab.html            # Local interactive test lab (modules)
-├── test-lab-faq.html        # Local interactive test lab (FAQ cloner)
 └── README.md                # Installation and usage guide
 ```

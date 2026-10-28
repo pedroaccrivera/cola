@@ -5,4 +5,11 @@ node_modules/
 dist/
 *.zip
 
+# local-only test and example fixtures
+test/
+test-lab.html
+test-lab-faq.html
+module-example.html
+module-example.png
+
 .stitch/
