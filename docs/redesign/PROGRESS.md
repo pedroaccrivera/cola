@@ -780,3 +780,33 @@ field; verify after Save") instead of failing silently.
 - `node test/faq-capture.js`, `test/faq-lite.js`, `test/faq-dock-smoke.js`,
   `test/background-toggle-smoke.js` and `test/faq-e2e.js` (6 scenarios) pass.
 - `npm run release` builds `cola-0.15.4.zip`; manifest reports `0.15.4`.
+
+### 0.15.5 - Clone trace + bridge readiness gate
+
+**Problem.** 0.15.4 still pasted only properties on some runs. Two further
+defects found while adding traceability:
+
+1. **Lost first request.** On a fresh content script (the page clone resumes
+   on every postback), `_callMain` posted its request **before**
+   `content-main.js` had registered its message listener — the request was
+   lost, nothing re-posted it, and after the budget the action silently
+   degraded to the weak isolated fallback (properties without content). The
+   bridge has a `q4cloner:ping` handshake that was never used for readiness.
+2. No observability: there was no way to tell which hop dropped
+   `contentEditor` (copy → storage → filter → payload → MAIN inject).
+
+**Fix.** `_callMain` now pings the MAIN bridge first (`_pingMain`, 120ms
+interval, bounded by the action's budget) and only posts the real request
+once the bridge acks; the dead "direct MAIN var" warm-up was removed
+(isolated world can never see MAIN globals). `[cola:clone]` trace lines were
+added at every hop: `extract` (captured type/length), `copy-dock`,
+`paste-dock` (selected groups + whether the content group filter removed the
+editor), `paste-history` and `inject` (payload + MAIN result/mode).
+
+**Verified**
+- `node test/editor-wait-smoke.js`: new late-bridge scenario — the bridge
+  registers 500ms after the first request, and the ping gate still gets the
+  inject answered (previously lost); ping/budget scenarios unchanged.
+- All other harnesses (`faq-capture`, `faq-lite`, `faq-dock-smoke`,
+  `background-toggle-smoke`, `faq-e2e`) pass.
+- `npm run release` builds `cola-0.15.5.zip`; manifest reports `0.15.5`.

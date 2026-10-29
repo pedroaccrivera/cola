@@ -508,7 +508,37 @@ const Q4Cloner = {
     } catch (_) {}
   },
 
-  _callMain(action, payload) {
+  // v0.15.5: wait until the MAIN bridge acks a ping (bounded by the deadline).
+  // A fresh content script used to post its first request BEFORE
+  // content-main.js registered its listener — the request was lost and the
+  // action silently degraded to the weak isolated fallback (the page clone
+  // pasted properties without content).
+  _pingMain(deadline) {
+    return new Promise((resolve) => {
+      const id = Math.random().toString(36).slice(2);
+      let pt = null;
+      const handler = (e) => {
+        if (!e.data || e.data.type !== 'q4cloner:ping:response' || e.data.id !== id) return;
+        window.removeEventListener('message', handler);
+        if (pt) clearInterval(pt);
+        resolve(true);
+      };
+      window.addEventListener('message', handler);
+      const send = () => { try { window.postMessage({ type: 'q4cloner:ping:request', id: id }, '*'); } catch (_) {} };
+      send();
+      pt = setInterval(() => {
+        if (Date.now() >= deadline) {
+          window.removeEventListener('message', handler);
+          if (pt) clearInterval(pt);
+          resolve(false);
+          return;
+        }
+        send();
+      }, 120);
+    });
+  },
+
+  async _callMain(action, payload) {
     this._ensureMainBridge();
     const id = Math.random().toString(36).slice(2);
     const PAIRS = {
@@ -526,6 +556,10 @@ const Q4Cloner = {
     const pair = PAIRS[action] || PAIRS.inject;
     const reqType = pair[0];
     const resType = pair[1];
+    const deadline = Date.now() + (MAIN_TIMEOUTS[action] || 800);
+    const ready = await this._pingMain(deadline);
+    if (!ready) return null;
+    const remaining = Math.max(100, deadline - Date.now());
     return new Promise((resolve) => {
       let done = false;
       const handler = (e) => {
@@ -541,7 +575,7 @@ const Q4Cloner = {
           window.removeEventListener('message', handler);
           resolve(null);
         }
-      }, MAIN_TIMEOUTS[action] || 800);
+      }, remaining);
       try {
         window.postMessage({ type: reqType, id, ce: payload }, '*');
       } catch (_) {
@@ -549,20 +583,6 @@ const Q4Cloner = {
         window.removeEventListener('message', handler);
         resolve(null);
       }
-      // Fallback: also try direct MAIN var if injected synchronously (file://)
-      setTimeout(() => {
-        try {
-          if (!done && window.__Q4ClonerMain) {
-            let r = null;
-            if (action === 'extract') r = window.__Q4ClonerMain.extractContentEditor();
-            else if (action === 'inject') r = window.__Q4ClonerMain.injectContentEditor(payload);
-            // Side-effecting actions (click/postback/faqeditor) are NOT retried
-            // here: the message path is the only executor, to avoid double clicks.
-            // Don't resolve here directly; let message path win. This is just warm-up.
-            void r;
-          }
-        } catch (_) {}
-      }, 50);
     });
   },
 
@@ -742,6 +762,13 @@ const Q4Cloner = {
           }
         }
       }
+    } catch (_) {}
+
+    // v0.15.5 clone trace: prove whether the content editor was captured.
+    try {
+      console.log('[cola:clone][extract] contentEditor=' +
+        (data.contentEditor ? data.contentEditor.type + ':' + String(data.contentEditor.html || data.contentEditor.raw || '').length + ' chars' : 'none') +
+        ' @ ' + (typeof location !== 'undefined' ? location.href : ''));
     } catch (_) {}
 
     return data;
@@ -981,12 +1008,19 @@ const Q4Cloner = {
     }
 
     // 4. Content Editors — Embed HTML (CodeMirror) and WYSIWYG (TinyMCE) — v0.5.0 (MAIN bridge)
+    if (!data.contentEditor) {
+      try { console.log('[cola:clone][inject] contentEditor=none in payload'); } catch (_) {}
+    }
     if (data.contentEditor) {
       const ce = data.contentEditor;
       // v0.15.4: wait (bounded) for the destination editor to finish
       // initializing — the page clone pastes immediately after the postback
       // that renders the WYSIWYG/CodeMirror editor.
       const mainRes = await this._callMain('inject', Object.assign({}, ce, { waitMs: 10000 }));
+      try {
+        console.log('[cola:clone][inject] contentEditor=' + ce.type + ':' + String(ce.html || ce.raw || '').length + ' chars' +
+          ' mainRes=' + JSON.stringify(mainRes || null));
+      } catch (_) {}
       if (mainRes && mainRes.ok) {
         appliedCount++;
         // Highlight destination element (best effort in isolated)

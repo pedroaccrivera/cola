@@ -329,6 +329,10 @@
         var data = await window.Q4Cloner.extractData();
         await window.Q4Cloner.setStorage(KEYS.module, data);
         if (window.Q4Cloner.saveToHistory) await window.Q4Cloner.saveToHistory(data);
+        try {
+          console.log('[cola:clone][copy-dock] contentEditor=' +
+            (data.contentEditor ? data.contentEditor.type + ':' + String(data.contentEditor.html || data.contentEditor.raw || '').length + ' chars' : 'none'));
+        } catch (_) {}
         var t = (data.topLevel && (data.topLevel.title || (data.topLevel.definition && data.topLevel.definition.text))) || 'Module';
         this.toast('Copied: "' + t + '" (' + (data.propCount || 0) + ' props)', 'success');
         await this.refresh();
@@ -339,6 +343,10 @@
       var snap = this.lanes.module || (await storageGet([KEYS.module]))[KEYS.module];
       if (!snap) { this.toast('No module in clipboard. Copy a module first.', 'warn'); return; }
       var filtered = this.filterSnapshot(snap);
+      try {
+        console.log('[cola:clone][paste-dock] groups=' + JSON.stringify(this.selectedGroups()) +
+          ' contentEditor=' + (filtered.contentEditor ? 'kept:' + filtered.contentEditor.type : (snap.contentEditor ? 'FILTERED-OUT' : 'none-in-snapshot')));
+      } catch (_) {}
       var label = (snap.topLevel && (snap.topLevel.title || (snap.topLevel.definition && snap.topLevel.definition.text))) || 'Module';
       var rpId = null;
       try { rpId = await this.captureRestorePoint('module', label, await window.Q4Cloner.extractData()); } catch (_) {}
@@ -462,7 +470,12 @@
       var h = (await storageGet([KEYS.history]))[KEYS.history] || [];
       var item = h[index]; if (!item || !window.Q4Cloner) return;
       try {
-        var res = await window.Q4Cloner.injectData(this.filterSnapshot(item.data));
+        var filtered = this.filterSnapshot(item.data);
+        try {
+          console.log('[cola:clone][paste-history] groups=' + JSON.stringify(this.selectedGroups()) +
+            ' contentEditor=' + (filtered.contentEditor ? 'kept:' + filtered.contentEditor.type : (item.data && item.data.contentEditor ? 'FILTERED-OUT' : 'none-in-snapshot')));
+        } catch (_) {}
+        var res = await window.Q4Cloner.injectData(filtered);
         var missed = (res && res.missedProps && res.missedProps.length) || 0;
         if (res && res.appliedCount != null) this.toast(res.appliedCount + ' fields pasted' + (missed ? ' (' + missed + ' skipped)' : ''), missed ? 'warn' : 'success');
       } catch (e) { this.toast('Paste failed: ' + ((e && e.message) || e), 'warn'); }
