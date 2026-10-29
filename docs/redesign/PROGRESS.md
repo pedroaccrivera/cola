@@ -720,3 +720,28 @@ duplicating it. Legacy hints without a section index are unaffected.
 - `node test/faq-lite.js`, `node test/faq-e2e.js` (all 6 CMS scenarios) and
   `node test/faq-dock-smoke.js` still pass.
 - `npm run release` builds `cola-0.15.2.zip`; manifest reports `0.15.2`.
+
+### 0.15.3 - Toolbar opens only the dock outside Q4
+
+**Problem.** Clicking the toolbar icon on a non-Q4 page opened both the
+in-page dock and the detached floating window. The dock's `runtime.onMessage`
+listener never called `sendResponse`, so the service worker read every
+`TOGGLE_DOCK`/`SHOW_DOCK` as "no receiver", re-injected the lite bundle, and
+after 12 unanswered `SHOW_DOCK` retries fell back to the detached window —
+even though the dock was already on screen.
+
+**Fix.** The dock listener now acknowledges `TOGGLE_DOCK` and `SHOW_DOCK` with
+`{ ok: true }`. The service worker's early-return path works as intended:
+second clicks toggle via message without re-injection, and the detached
+window opens only when the tab cannot be injected (`chrome://`) or no dock
+boots at all (dock disabled). CMS pages also stop re-injecting the lite
+bundle on every toggle.
+
+**Verified**
+- `node test/background-toggle-smoke.js` (local-only stubbed-chrome harness):
+  non-Q4 click injects the lite bundle and never opens the window; the second
+  click toggles without re-injection; `chrome://` and no-dock-boot tabs keep
+  the detached-window fallback.
+- `node test/faq-capture.js`, `test/faq-lite.js`, `test/faq-dock-smoke.js` and
+  `test/faq-e2e.js` (all 6 CMS scenarios) still pass.
+- `npm run release` builds `cola-0.15.3.zip`; manifest reports `0.15.3`.

@@ -2720,7 +2720,7 @@
       Dock.mount();
       // Toolbar icon opens/closes the dock: the SW forwards TOGGLE_DOCK.
       try {
-        chrome.runtime.onMessage.addListener(function (msg) {
+        chrome.runtime.onMessage.addListener(function (msg, _sender, sendResponse) {
           if (!msg) return;
           if (msg.action === 'TOGGLE_DOCK') {
             try {
@@ -2728,7 +2728,13 @@
               if (wasDetached) Dock.setMode(Dock.state.prevMode || 'bottom');
               Dock.setCollapsed(wasDetached ? false : !Dock.state.collapsed);
             } catch (_) {}
-          } else if (msg.action === 'SHOW_DOCK') {
+            // Acknowledge the message. The service worker treats an unanswered
+            // sendMessage as "no dock on this tab" and would fall back to the
+            // detached window even though the dock is right here.
+            try { sendResponse({ ok: true }); } catch (_) {}
+            return;
+          }
+          if (msg.action === 'SHOW_DOCK') {
             try {
               if (Dock.state.mode === 'detached') Dock.setMode(Dock.state.prevMode || 'bottom');
               if (msg.tab) Dock.setTab(msg.tab);
@@ -2736,6 +2742,7 @@
               Dock.render();
               Dock.refresh();
             } catch (_) {}
+            try { sendResponse({ ok: true }); } catch (_) {}
           }
         });
       } catch (_) {}
