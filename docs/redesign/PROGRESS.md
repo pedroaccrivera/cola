@@ -689,3 +689,34 @@ duplicate groups. Nested accordions inside an answer stay inside that answer.
 - `node test/faq-lite.js`, `node test/faq-e2e.js` (all 6 CMS scenarios) and
   `node test/faq-dock-smoke.js` still pass.
 - `npm run release` builds `cola-0.15.1.zip`; manifest reports `0.15.1`.
+
+### 0.15.2 - One pick captures every section
+
+**Problem.** 0.15.1 scoped the picker to the clicked section, but the remaining
+sections still had to be picked one by one, even though the page repeats the
+same structure.
+
+**Picker.** `derivePickGroup()` now returns `groups`: the picked section plus
+its sibling sections from the same container, built with the same
+user-validated title/answer selectors and the marker text of each section. A
+section whose questions are all empty is skipped (counted in `skipped`).
+`finishPick()` saves every group in one capture; the toast reports
+`Captured N question(s) in M sections.`
+
+**Dedupe.** `sectionHintKey()` extracts the section identity
+(`<container>~s<n>`) from both `picker:` and `sectioned:` hints.
+`mergeCaptureIntoSource()` replaces any existing group with the same key, so
+Detect after a pick (or a pick after Detect) refreshes the section instead of
+duplicating it. Legacy hints without a section index are unaffected.
+
+**Verified**
+- `node test/faq-capture.js`: one pick on the Petrobras-like fixture captures
+  3 groups (2/2/1) with per-section hints; re-picking another section stays at
+  3 groups with no duplicate hints; a picker group and a `sectioned:` group of
+  the same section replace each other in both directions, and a different
+  section appends.
+- Real Petrobras page (offline jsdom snapshot): a single pick now returns all
+  4 sections (13/4/4/4) with distinct hints.
+- `node test/faq-lite.js`, `node test/faq-e2e.js` (all 6 CMS scenarios) and
+  `node test/faq-dock-smoke.js` still pass.
+- `npm run release` builds `cola-0.15.2.zip`; manifest reports `0.15.2`.

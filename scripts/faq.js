@@ -1,5 +1,5 @@
 /**
- * Cola - FAQ cloner (v0.15.1)
+ * Cola - FAQ cloner (v0.15.2)
  *
  * Two halves:
  *
@@ -46,7 +46,7 @@
   'use strict';
   if (typeof window !== 'undefined' && window.Q4Faq) return;
 
-  var VERSION = '0.15.1';
+  var VERSION = '0.15.2';
   var SNAPSHOT_VERSION = 3;
   var MIXED_WARNING = 'This legacy capture mixes origins. Clear it and capture the page again.';
   var KEY_SNAPSHOT = 'q4_faq_snapshot';
@@ -392,6 +392,16 @@
     if (m) return m[1];
     m = /((?:https?|file):\/\/[^\s@]+)/i.exec(h);
     return m ? m[1] : '';
+  }
+
+  /**
+   * Section identity shared by picker and auto hints (`picker:<sel>~s<n>@…` /
+   * `sectioned:<sel>~s<n>`). Captures for the same section replace each other
+   * instead of duplicating groups in the preview.
+   */
+  function sectionHintKey(hint) {
+    var m = /^(?:picker|sectioned):(.+?)~s(\d+)(?:@|$)/.exec(String(hint || ''));
+    return m ? m[1] + '~s' + m[2] : '';
   }
 
   function findSourceById(archive, id) {
@@ -1372,37 +1382,71 @@
       best = { item: item, items: [item], titleSel: t0, answerSel: a0, single: true };
     }
     var container = best.item.parentElement || best.item;
-    // When the repeated items are split by section headings, capture only the
-    // section the user picked. Without markers this is a no-op.
+    var absSel = absSelector(container);
+    var pageUrl = (function () { try { return location.href.split('#')[0].slice(0, 120); } catch (_) { return ''; } })();
+    // When the repeated items are split by section headings, capture the
+    // section the user picked plus its sibling sections of the same container,
+    // so one pick completes the whole page. Without markers this reduces to
+    // the old whole-block behavior.
     var runs = sectionRuns(container, best.items);
     var pickedRun = runs ? sectionRunFor(runs, best.item) : null;
-    var items = pickedRun ? pickedRun.items : best.items;
-    var questions = items.map(function (it, i) {
-      var t = it.querySelector(best.titleSel);
-      var a = it.querySelector(best.answerSel);
-      return makeQuestion(t ? t.textContent : '', answerHtml(a), i);
-    });
-    var skippedEmpty = questions.length - questions.filter(isUsableQuestion).length;
-    questions = questions.filter(isUsableQuestion);
-    if (!questions.length) return { error: 'empty', message: 'No usable question found (empty title or answer).' };
-    var name = '';
-    if (pickedRun) name = pickedRun.marker;
-    if (!name && pickedRun) name = headingText(container.parentElement, container);
-    if (!name) name = blockName(items, container) || norm(document.title) || 'FAQ';
-    var sectionTag = pickedRun ? '~s' + pickedRun.index : '';
-    var single = !!best.single || items.length === 1;
-    var pageUrl = (function () { try { return location.href.split('#')[0].slice(0, 120); } catch (_) { return ''; } })();
+    var sectionItems = pickedRun ? pickedRun.items : best.items;
+
+    function runQuestions(runItems) {
+      var qs = runItems.map(function (it, i) {
+        var t = it.querySelector(best.titleSel);
+        var a = it.querySelector(best.answerSel);
+        return makeQuestion(t ? t.textContent : '', answerHtml(a), i);
+      });
+      var skippedN = qs.length - qs.filter(isUsableQuestion).length;
+      qs = qs.filter(isUsableQuestion);
+      qs.forEach(function (qq, i) { qq.sortOrder = i + 1; });
+      return { questions: qs, skipped: skippedN };
+    }
+    function sectionName(run, runItems) {
+      var n = run && run.marker ? run.marker : '';
+      if (!n && run) n = headingText(container.parentElement, container);
+      if (!n) n = blockName(runItems, container) || norm(document.title) || 'FAQ';
+      return n;
+    }
+
+    var main = runQuestions(sectionItems);
+    if (!main.questions.length) return { error: 'empty', message: 'No usable question found (empty title or answer).' };
+    var name = sectionName(pickedRun, sectionItems);
+    var groups = [{
+      id: uid('g'),
+      name: name,
+      sourceHint: 'picker:' + absSel + (pickedRun ? '~s' + pickedRun.index : '') + '@' + name + '@' + pageUrl,
+      questions: main.questions,
+      skippedEmpty: main.skipped,
+      picked: { title: best.titleSel, answer: best.answerSel, single: !!best.single || sectionItems.length === 1 }
+    }];
+    var count = main.questions.length;
+    var skipped = main.skipped;
+    if (pickedRun && runs.length > 1) {
+      runs.forEach(function (run) {
+        if (run === pickedRun) return;
+        var rj = runQuestions(run.items);
+        if (!rj.questions.length) { skipped += rj.skipped; return; }
+        var n = sectionName(run, run.items);
+        groups.push({
+          id: uid('g'),
+          name: n,
+          sourceHint: 'picker:' + absSel + '~s' + run.index + '@' + n + '@' + pageUrl,
+          questions: rj.questions,
+          skippedEmpty: rj.skipped,
+          picked: { title: best.titleSel, answer: best.answerSel, single: false }
+        });
+        count += rj.questions.length;
+        skipped += rj.skipped;
+      });
+    }
+    var single = groups.length === 1 && (!!best.single || sectionItems.length === 1);
     return {
-      group: {
-        id: uid('g'),
-        name: name,
-        sourceHint: 'picker:' + absSelector(container) + sectionTag + '@' + name + '@' + pageUrl,
-        questions: questions,
-        skippedEmpty: skippedEmpty,
-        picked: { title: best.titleSel, answer: best.answerSel, single: single }
-      },
-      count: questions.length,
-      skipped: skippedEmpty,
+      group: groups[0],
+      groups: groups,
+      count: count,
+      skipped: skipped,
       single: single
     };
   }
@@ -1468,6 +1512,7 @@
 
   function finishPick(res) {
     var group = res.group;
+    var groups = (res.groups && res.groups.length) ? res.groups : [group];
     var replaceSource = !!pick.replaceSource;
     stopPicker();
     var cap = {
@@ -1475,17 +1520,18 @@
       sourceUrl: pageUrlNow(),
       sourceTitle: pageTitleNow(),
       capturedAt: nowIso(),
-      groups: [group]
+      groups: groups
     };
     applyCapture(cap, { replaceSource: replaceSource }).then(function (r) {
       if (!r) return;
       if (r.requiresConfirmation) {
         pendingPick = { capture: cap, active: r.active, incoming: r.incoming, count: res.count };
-        toast('Captured ' + res.count + ' question(s) from ' + (r.incoming.host || 'this page') +
-          '. Confirm in the Cola dock to switch sources.', 'warn');
+        toast('Captured ' + res.count + ' question(s) in ' + groups.length + ' section(s) from ' +
+          (r.incoming.host || 'this page') + '. Confirm in the Cola dock to switch sources.', 'warn');
         return;
       }
-      var msg = 'Captured ' + res.count + ' question(s) in "' + group.name + '".';
+      var msg = 'Captured ' + res.count + ' question(s)';
+      msg += groups.length > 1 ? ' in ' + groups.length + ' sections.' : ' in "' + group.name + '".';
       if (res.skipped) msg += ' ' + res.skipped + ' empty answer(s) skipped.';
       if (res.single) msg += ' Only one item was found — check the page or pick again to merge more items.';
       if (r.switched) msg += ' Previous capture kept in the source list.';
@@ -1805,8 +1851,10 @@
       g.sourceKey = src.key;
       if (!g.pageUrl) g.pageUrl = pageUrl;
       var at = -1;
+      var gKey = sectionHintKey(g.sourceHint);
       groups.forEach(function (x, i) {
         if ((g.id && x.id === g.id) || (x.sourceHint && x.sourceHint === g.sourceHint)) at = i;
+        else if (gKey && x.sourceHint && sectionHintKey(x.sourceHint) === gKey) at = i;
       });
       if (at >= 0) groups[at] = g; else groups.push(g);
     });
