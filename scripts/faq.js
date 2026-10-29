@@ -1,5 +1,5 @@
 /**
- * Cola - FAQ cloner (v0.15.0)
+ * Cola - FAQ cloner (v0.15.1)
  *
  * Two halves:
  *
@@ -46,7 +46,7 @@
   'use strict';
   if (typeof window !== 'undefined' && window.Q4Faq) return;
 
-  var VERSION = '0.15.0';
+  var VERSION = '0.15.1';
   var SNAPSHOT_VERSION = 3;
   var MIXED_WARNING = 'This legacy capture mixes origins. Clear it and capture the page again.';
   var KEY_SNAPSHOT = 'q4_faq_snapshot';
@@ -736,7 +736,17 @@
       }
     }
 
-    // 4. aria-expanded toggles with a panel
+    // 4. repeated accordion/list items split by heading markers (e.g. a page
+    // with several FAQ sections that share the same item structure).
+    if (!groups.length) {
+      var sectioned = detectSectionedGroups(pageTitle);
+      if (sectioned) {
+        skippedEmpty += sectioned.skippedEmpty;
+        return { mode: 'auto', groups: sectioned.groups, skippedEmpty: skippedEmpty };
+      }
+    }
+
+    // 5. aria-expanded toggles with a panel
     var toggles = qa('[aria-expanded]');
     if (toggles.length >= 2) {
       var raw4 = [];
@@ -1072,6 +1082,184 @@
     var h = q('h1,h2,h3,h4,h5,h6,.ModuleTitle,[class*="module-title"],[class*="section-title"]', el);
     return h ? norm(h.textContent) : '';
   }
+
+  var SECTION_HEAD_SEL = 'h1,h2,h3,h4,h5,h6,[role="heading"],.ModuleTitle,[class*="module-title"],[class*="section-title"],[class*="containerTitle"]';
+  var SECTION_ITEM_TITLE_SEL = 'h1,h2,h3,h4,h5,h6,[role="heading"],.title,[class*="question"],[class*="Question"],button,summary';
+  var SECTION_ITEM_ANSWER_SEL = '.info,[class*="answer"],[class*="Answer"],[class*="content"],[class*="Content"],[class*="panel"],[class*="Panel"],[class*="body"],[class*="Body"]';
+
+  /** Text of a section marker, or '' when the element is (or holds) an item. */
+  function sectionMarkerText(el, items) {
+    if (!el || !el.tagName) return '';
+    if (isPickerUI(el)) return '';
+    for (var i = 0; i < (items || []).length; i++) {
+      var it = items[i];
+      if (it === el || it.contains(el) || el.contains(it)) return '';
+    }
+    var text = '';
+    if (el.matches && el.matches(SECTION_HEAD_SEL)) text = norm(el.textContent);
+    if (!text) {
+      var h = q(SECTION_HEAD_SEL, el);
+      if (h) text = norm(h.textContent);
+    }
+    return text;
+  }
+
+  /**
+   * Split the direct children of `container` into sections. Each marker child
+   * opens a section; the repeated items that follow belong to it. Returns null
+   * when there is no marker at all, so callers can keep the old whole-block
+   * behavior.
+   */
+  function sectionRuns(container, items) {
+    if (!container || !items || !items.length) return null;
+    var runs = [];
+    var current = { marker: '', markerEl: null, items: [] };
+    var sawMarker = false;
+    function flush() {
+      if (!current.items.length) return;
+      current.index = runs.length;
+      runs.push(current);
+    }
+    childrenOf(container).forEach(function (kid) {
+      if (items.indexOf(kid) >= 0) {
+        current.items.push(kid);
+        return;
+      }
+      var marker = sectionMarkerText(kid, items);
+      if (!marker) return;
+      sawMarker = true;
+      if (current.items.length) {
+        flush();
+        current = { marker: marker, markerEl: kid, items: [] };
+      } else {
+        // Consecutive markers: the closest one wins.
+        current.marker = marker;
+        current.markerEl = kid;
+      }
+    });
+    flush();
+    return sawMarker ? runs : null;
+  }
+
+  function sectionRunFor(runs, item) {
+    for (var i = 0; i < (runs || []).length; i++) {
+      if (runs[i].items.indexOf(item) >= 0) return runs[i];
+    }
+    return null;
+  }
+
+  /** Whether an element/ancestor names itself as a FAQ or accordion block. */
+  function isFaqish(el) {
+    var cur = el;
+    for (var i = 0; cur && i < 4; i++, cur = cur.parentElement) {
+      var name = '';
+      try { name = String(cur.id || '') + ' ' + String(cur.className || ''); } catch (_) {}
+      if (/faq|accordion|question|collapse|perguntas|d[uú]vidas/i.test(name)) return true;
+    }
+    return false;
+  }
+
+  /** Title and answer of a generic FAQ item, used by auto-detection. */
+  function autoItemParts(item) {
+    if (!item) return null;
+    var titleEl = q(SECTION_ITEM_TITLE_SEL, item);
+    if (!titleEl) return null;
+    var title = norm(titleEl.textContent);
+    if (!title) return null;
+    var answerEl = null;
+    var candidates = qa(SECTION_ITEM_ANSWER_SEL, item);
+    for (var i = 0; i < candidates.length; i++) {
+      var c = candidates[i];
+      if (c === titleEl || titleEl.contains(c) || c.contains(titleEl)) continue;
+      if (answerHasContent(answerHtml(c))) { answerEl = c; break; }
+    }
+    if (!answerEl) {
+      var sib = titleEl.nextElementSibling;
+      while (sib) {
+        if (answerHasContent(answerHtml(sib))) { answerEl = sib; break; }
+        sib = sib.nextElementSibling;
+      }
+    }
+    if (!answerEl) return null;
+    return { titleEl: titleEl, answerEl: answerEl, title: title };
+  }
+
+  /**
+   * Find repeated direct siblings that are split by heading markers (e.g. the
+   * Petrobras FAQ: .containerTitle + .container--accordion repeated). Returns
+   * one group per section, or null when the page is not shaped like that.
+   */
+  function detectSectionedGroups(pageTitle) {
+    var candidates = [];
+    qa('h1,h2,h3,h4,h5,h6,[role="heading"]').forEach(function (h) {
+      var cur = h;
+      for (var depth = 0; depth < 4 && cur && cur !== document.body; depth++) {
+        var parent = cur.parentElement;
+        if (parent && parent !== document.body && parent !== document.documentElement && candidates.indexOf(parent) < 0) {
+          candidates.push(parent);
+        }
+        cur = parent;
+      }
+    });
+    var best = null;
+    candidates.forEach(function (container) {
+      var kids = childrenOf(container);
+      if (kids.length < 3) return;
+      var bySig = {};
+      kids.forEach(function (kid) {
+        var sig = sigOf(kid);
+        if (!sig) return;
+        if (!bySig[sig]) bySig[sig] = [];
+        bySig[sig].push(kid);
+      });
+      Object.keys(bySig).forEach(function (sig) {
+        var list = bySig[sig];
+        if (list.length < 2) return;
+        var good = [];
+        list.forEach(function (it) {
+          if (autoItemParts(it)) good.push(it);
+        });
+        if (good.length < 2) return;
+        var runs = sectionRuns(container, good);
+        if (!runs || !runs.length) return;
+        var total = 0;
+        var marked = 0;
+        runs.forEach(function (run) {
+          total += run.items.length;
+          if (run.marker) marked++;
+        });
+        if (total < 2) return;
+        // One marked run is only trusted when the markup calls itself a FAQ or
+        // accordion; this avoids treating generic heading + card grids as FAQs.
+        if (marked < 2 && !isFaqish(container) && !good.some(isFaqish)) return;
+        var score = total * 100 + runs.length;
+        if (!best || score > best.score) best = { container: container, runs: runs, score: score };
+      });
+    });
+    if (!best) return null;
+    var groups = [];
+    var skipped = 0;
+    best.runs.forEach(function (run) {
+      var questions = [];
+      run.items.forEach(function (it, j) {
+        var parts = autoItemParts(it);
+        if (!parts) return;
+        var qq = makeQuestion(parts.title, answerHtml(parts.answerEl), j);
+        if (isUsableQuestion(qq)) questions.push(qq);
+        else skipped++;
+      });
+      if (!questions.length) return;
+      questions.forEach(function (qq, i) { qq.sortOrder = i + 1; });
+      groups.push({
+        id: uid('g'),
+        name: run.marker || headingText(best.container.parentElement, best.container) || pageTitle,
+        sourceHint: 'sectioned:' + absSelector(best.container) + '~s' + run.index,
+        questions: questions
+      });
+    });
+    return groups.length ? { groups: groups, skippedEmpty: skipped } : null;
+  }
+
   /** Heading for the FAQ block, ignoring headings inside the repeated items. */
   function blockName(items, start) {
     var cur = start;
@@ -1183,7 +1371,13 @@
       if (!t0 || !a0) return { error: 'no-pattern', message: 'Could not build a selector for those picks. Try a different title/answer element.' };
       best = { item: item, items: [item], titleSel: t0, answerSel: a0, single: true };
     }
-    var questions = best.items.map(function (it, i) {
+    var container = best.item.parentElement || best.item;
+    // When the repeated items are split by section headings, capture only the
+    // section the user picked. Without markers this is a no-op.
+    var runs = sectionRuns(container, best.items);
+    var pickedRun = runs ? sectionRunFor(runs, best.item) : null;
+    var items = pickedRun ? pickedRun.items : best.items;
+    var questions = items.map(function (it, i) {
       var t = it.querySelector(best.titleSel);
       var a = it.querySelector(best.answerSel);
       return makeQuestion(t ? t.textContent : '', answerHtml(a), i);
@@ -1191,21 +1385,25 @@
     var skippedEmpty = questions.length - questions.filter(isUsableQuestion).length;
     questions = questions.filter(isUsableQuestion);
     if (!questions.length) return { error: 'empty', message: 'No usable question found (empty title or answer).' };
-    var container = best.item.parentElement || best.item;
-    var name = blockName(best.items, container) || norm(document.title) || 'FAQ';
+    var name = '';
+    if (pickedRun) name = pickedRun.marker;
+    if (!name && pickedRun) name = headingText(container.parentElement, container);
+    if (!name) name = blockName(items, container) || norm(document.title) || 'FAQ';
+    var sectionTag = pickedRun ? '~s' + pickedRun.index : '';
+    var single = !!best.single || items.length === 1;
     var pageUrl = (function () { try { return location.href.split('#')[0].slice(0, 120); } catch (_) { return ''; } })();
     return {
       group: {
         id: uid('g'),
         name: name,
-        sourceHint: 'picker:' + absSelector(container) + '@' + name + '@' + pageUrl,
+        sourceHint: 'picker:' + absSelector(container) + sectionTag + '@' + name + '@' + pageUrl,
         questions: questions,
         skippedEmpty: skippedEmpty,
-        picked: { title: best.titleSel, answer: best.answerSel, single: !!best.single }
+        picked: { title: best.titleSel, answer: best.answerSel, single: single }
       },
       count: questions.length,
       skipped: skippedEmpty,
-      single: !!best.single
+      single: single
     };
   }
 

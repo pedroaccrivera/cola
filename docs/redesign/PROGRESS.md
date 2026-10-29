@@ -652,3 +652,40 @@ card styles live under `.cola-source` in `scripts/dock.css`.
   not leak.
 - `node --check` on `faq.js`, `dock.js`, `dock.css` consumers; manifest valid.
 - `npm run release` builds `cola-0.15.0.zip`; manifest reports `0.15.0`.
+
+### 0.15.1 - Section-aware FAQ capture
+
+**Problem.** On pages with several FAQ sections that share one repeated item
+shape (e.g. Petrobras: one `.accordion` containing `.containerTitle` headings
+and `.container--accordion` items), the picker treated the whole accordion as
+one block. Every section's questions landed in the group named after the first
+heading ("Ações"), and auto-detect did not recognize the pattern at all.
+
+**Picker.** `derivePickGroup()` now calls `sectionRuns()` on the direct
+children of the repeated-item container. A non-item child with a heading opens
+a section; the chosen item limits `best.items` to its own section, the nearest
+preceding marker names the group, and the section index is embedded in the
+picker hint before the name/URL (`picker:<sel>~s<n>@<name>@<url>`). Re-picking
+the same section still replaces its group; another section appends a new one.
+Without markers the old whole-block behavior is unchanged.
+
+**Auto-detect.** A new detector (`detectSectionedGroups()`) finds containers
+from their headings, groups repeated direct children by stable signature, and
+requires title + answer on each item plus at least one heading marker. It
+creates one group per section with `sectioned:<sel>~s<n>` hints. A single
+marked run is only accepted when the container/item names itself as a FAQ or
+accordion, so generic heading + card grids are not misdetected. The detector
+runs before the generic `[aria-expanded]` fallback and returns early to avoid
+duplicate groups. Nested accordions inside an answer stay inside that answer.
+
+**Verified**
+- `node test/faq-capture.js`: new Petrobras-like fixture covers picker scoping,
+  re-pick replacement, per-section hints, auto-detect names/counts, preserved
+  nested-accordion HTML and the card-grid false-positive guard.
+- Real Petrobras page (offline jsdom snapshot): auto-detect returns exactly
+  `Ações` 13, `Remuneração aos Acionistas` 4, `American Depositary Receipt` 4,
+  `Outros Temas` 4; picker returns the same names/counts with one hint per
+  section.
+- `node test/faq-lite.js`, `node test/faq-e2e.js` (all 6 CMS scenarios) and
+  `node test/faq-dock-smoke.js` still pass.
+- `npm run release` builds `cola-0.15.1.zip`; manifest reports `0.15.1`.
