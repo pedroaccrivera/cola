@@ -745,3 +745,38 @@ bundle on every toggle.
 - `node test/faq-capture.js`, `test/faq-lite.js`, `test/faq-dock-smoke.js` and
   `test/faq-e2e.js` (all 6 CMS scenarios) still pass.
 - `npm run release` builds `cola-0.15.3.zip`; manifest reports `0.15.3`.
+
+### 0.15.4 - Page clone waits for the content editor
+
+**Problem.** Copying Embed/HTML/WYSIWYG modules pasted only the properties.
+Diagnosed live (Avianca console probe): extraction was fine — the MAIN bridge
+answered with the full WYSIWYG HTML — but the **page clone** pasted each
+module immediately after the postback, while TinyMCE was still initializing.
+The old `injectWysiwyg` wrote the pre-init editor iframe body in that window,
+and TinyMCE's init then reset it from the (empty) textarea: content silently
+lost.
+
+**Fix (MAIN bridge, `content-main.js`).** `injectWysiwyg`/`injectEmbed` now
+wait (bounded, default 10s, polled every 150ms) for the live editor instance
+— `tinymce.get(id)` with `setContent`, or the CodeMirror instance — before
+writing. Manual pastes resolve on the first tick (no delay). If the editor
+never registers, the fallback writes the textarea only (TinyMCE reads it at
+init) and **never** the pre-init iframe. Results now carry a `mode`
+(`tinymce` / `codemirror` / `textarea`).
+
+**Fix (isolated, `content.js`).** `_callMain` gained per-action budgets —
+`inject` 20s to cover the editor wait, others unchanged (extract 800ms) —
+plus a precedence fix in the response resolution. `injectData` passes
+`waitMs: 10000` and, when the editor never initialized, adds a visible
+skipped-note ("editor did not initialize in time — content written to the
+field; verify after Save") instead of failing silently.
+
+**Verified**
+- `node test/editor-wait-smoke.js` (local-only jsdom harness): late-registering
+  TinyMCE/CodeMirror are awaited and filled; manual paste has no delay; the
+  pre-init iframe race leaves the iframe untouched (textarea holds the
+  payload); `inject` waits past the old 800ms budget while `extract` still
+  times out at ~800ms.
+- `node test/faq-capture.js`, `test/faq-lite.js`, `test/faq-dock-smoke.js`,
+  `test/background-toggle-smoke.js` and `test/faq-e2e.js` (6 scenarios) pass.
+- `npm run release` builds `cola-0.15.4.zip`; manifest reports `0.15.4`.

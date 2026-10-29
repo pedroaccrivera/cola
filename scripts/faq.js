@@ -1,5 +1,5 @@
 /**
- * Cola - FAQ cloner (v0.15.3)
+ * Cola - FAQ cloner (v0.15.4)
  *
  * Two halves:
  *
@@ -46,7 +46,7 @@
   'use strict';
   if (typeof window !== 'undefined' && window.Q4Faq) return;
 
-  var VERSION = '0.15.3';
+  var VERSION = '0.15.4';
   var SNAPSHOT_VERSION = 3;
   var MIXED_WARNING = 'This legacy capture mixes origins. Clear it and capture the page again.';
   var KEY_SNAPSHOT = 'q4_faq_snapshot';

@@ -519,6 +519,10 @@ const Q4Cloner = {
       postback: ['q4cloner:postback:request', 'q4cloner:postback:response'],
       faqeditor: ['q4cloner:faqeditor:request', 'q4cloner:faqeditor:response']
     };
+    // v0.15.4: per-action budgets. `inject` may wait (bounded) for the page
+    // editor to finish initializing — the page clone pastes right after the
+    // postback that renders the WYSIWYG/CodeMirror editor.
+    const MAIN_TIMEOUTS = { extract: 800, save: 8000, inject: 20000, click: 8000, postback: 15000, faqeditor: 8000 };
     const pair = PAIRS[action] || PAIRS.inject;
     const reqType = pair[0];
     const resType = pair[1];
@@ -529,7 +533,7 @@ const Q4Cloner = {
         done = true;
         window.removeEventListener('message', handler);
         clearTimeout(timer);
-        resolve(e.data.result || e.data.ce ? e.data.result : null);
+        resolve(('result' in e.data) ? e.data.result : null);
       };
       window.addEventListener('message', handler);
       const timer = setTimeout(() => {
@@ -537,7 +541,7 @@ const Q4Cloner = {
           window.removeEventListener('message', handler);
           resolve(null);
         }
-      }, 800);
+      }, MAIN_TIMEOUTS[action] || 800);
       try {
         window.postMessage({ type: reqType, id, ce: payload }, '*');
       } catch (_) {
@@ -979,8 +983,10 @@ const Q4Cloner = {
     // 4. Content Editors — Embed HTML (CodeMirror) and WYSIWYG (TinyMCE) — v0.5.0 (MAIN bridge)
     if (data.contentEditor) {
       const ce = data.contentEditor;
-      // Try MAIN first
-      const mainRes = await this._callMain('inject', ce);
+      // v0.15.4: wait (bounded) for the destination editor to finish
+      // initializing — the page clone pastes immediately after the postback
+      // that renders the WYSIWYG/CodeMirror editor.
+      const mainRes = await this._callMain('inject', Object.assign({}, ce, { waitMs: 10000 }));
       if (mainRes && mainRes.ok) {
         appliedCount++;
         // Highlight destination element (best effort in isolated)
@@ -994,6 +1000,14 @@ const Q4Cloner = {
             this.triggerChange(ta);
           }
         } catch (_) {}
+        // The editor never registered within the wait: the content was
+        // written to the field, which the editor may not pick up. Say so
+        // instead of failing silently.
+        if (mainRes.mode === 'textarea') {
+          missedProps.push(ce.type === 'embed'
+            ? '[HTML] editor did not initialize in time — content written to the field; verify after Save'
+            : '[WYSIWYG] editor did not initialize in time — content written to the field; verify after Save');
+        }
       } else {
         // Fallback isolated (tests, file://, or bridge timeout but MAIN not available)
         // Check if MAIN was expected but failed — if mainRes null and MAIN should exist, try fallback but also warn

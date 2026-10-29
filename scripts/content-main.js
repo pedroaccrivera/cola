@@ -1,6 +1,6 @@
 /**
  * Cola
- * Content MAIN bridge (v0.5.0)
+ * Content MAIN bridge (v0.15.4)
  * Runs in page's MAIN world (injected via <script>). Provides faithful
  * access to CodeMirror and TinyMCE instances that are invisible from
  * the content script's isolated world.
@@ -103,87 +103,129 @@
     return null;
   }
 
-  function injectEmbed(payload) {
-    try {
-      const ta = findEmbedTextarea();
-      if (!ta) return { ok: false, reason: 'no textarea' };
-      let injected = false;
-      const cmEls = document.querySelectorAll('.CodeMirror');
-      let cm = null;
-      for (const el of cmEls) {
-        if (el.CodeMirror) {
-          try {
-            const tid = el.CodeMirror.getTextArea ? el.CodeMirror.getTextArea().id : null;
-            if (tid && tid.includes('txtBlankText')) { cm = el.CodeMirror; break; }
-          } catch (_) {}
-          if (!cm) cm = el.CodeMirror;
+  function injectEmbed(payload, waitMs) {
+    return new Promise(function (resolve) {
+      try {
+        const ta = findEmbedTextarea();
+        if (!ta) { resolve({ ok: false, reason: 'no textarea' }); return; }
+        // v0.15.4: page clone pastes right after the postback, while
+        // CodeMirror may still be attaching its instance. Wait (bounded) for
+        // the live instance instead of racing it.
+        const deadline = Date.now() + Math.max(0, Number(waitMs) || 0);
+        let timer = null;
+        let done = false;
+        function finish(r) { if (timer) clearInterval(timer); done = true; resolve(r); }
+        function textareaFallback() {
+          ta.value = payload;
+          fireFieldEvents(ta);
+          return { ok: true, mode: 'textarea', waited: waitMs > 0 };
         }
+        function attempt() {
+          let cm = null;
+          try { cm = findCodeMirrorFor(ta); } catch (_) {}
+          if (cm && typeof cm.setValue === 'function') {
+            try {
+              cm.setValue(payload);
+              if (typeof cm.save === 'function') cm.save();
+              fireFieldEvents(ta);
+              finish({ ok: true, mode: 'codemirror' });
+            } catch (e) {
+              finish(textareaFallback());
+            }
+            return;
+          }
+          if (Date.now() >= deadline) finish(textareaFallback());
+        }
+        attempt();
+        if (!done) timer = setInterval(attempt, 150);
+      } catch (e) {
+        resolve({ ok: false, reason: String((e && e.message) || e) });
       }
-      if (!cm && ta.CodeMirror) cm = ta.CodeMirror;
-      if (cm && typeof cm.setValue === 'function') {
-        cm.setValue(payload);
-        if (typeof cm.save === 'function') cm.save();
-        injected = true;
+    });
+  }
+
+  function findCodeMirrorFor(ta) {
+    const cmEls = document.querySelectorAll('.CodeMirror');
+    for (const el of cmEls) {
+      if (el.CodeMirror) {
+        try {
+          const tid = el.CodeMirror.getTextArea ? el.CodeMirror.getTextArea().id : null;
+          if (tid === ta.id) return el.CodeMirror;
+        } catch (_) {}
       }
-      if (!injected) {
-        ta.value = payload;
-      }
-      // Trigger events for CMS
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-      ta.dispatchEvent(new Event('change', { bubbles: true }));
-      if (window.jQuery) {
-        try { window.jQuery(ta).trigger('change'); } catch (_) {}
-      }
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, reason: e.message };
+    }
+    return ta.CodeMirror || null;
+  }
+
+  function fireFieldEvents(ta) {
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    ta.dispatchEvent(new Event('change', { bubbles: true }));
+    if (window.jQuery) {
+      try { window.jQuery(ta).trigger('change'); } catch (_) {}
     }
   }
 
-  function injectWysiwyg(payload) {
-    try {
-      const ta = findWysiwygTextarea();
-      if (!ta) return { ok: false, reason: 'no textarea' };
-      const tmce = window.tinymce || window.tinyMCE || null;
-      let injected = false;
-      if (tmce) {
-        let editor = null;
-        try { editor = tmce.get ? tmce.get(ta.id) : null; } catch (_) {}
-        if (editor && typeof editor.setContent === 'function') {
-          editor.setContent(payload);
-          if (typeof editor.save === 'function') editor.save();
-          injected = true;
-        } else if (tmce.activeEditor && typeof tmce.activeEditor.setContent === 'function') {
-          // editorsCount 0 case: activeEditor is the wysiwyg
-          if (tmce.activeEditor.id === ta.id || !tmce.get(ta.id)) {
-            tmce.activeEditor.setContent(payload);
-            if (typeof tmce.activeEditor.save === 'function') tmce.activeEditor.save();
-            injected = true;
-          }
-        }
-        if (tmce.triggerSave) try { tmce.triggerSave(); } catch (_) {}
-        if (injected && tmce.activeEditor && typeof tmce.activeEditor.fire === 'function') {
-          try { tmce.activeEditor.fire('change'); } catch (_) {}
-        }
-      }
-      if (!injected) {
-        const ifr = document.getElementById(ta.id + '_ifr');
-        if (ifr && ifr.contentDocument && ifr.contentDocument.body) {
-          ifr.contentDocument.body.innerHTML = payload;
-          ta.value = payload;
-          injected = true;
-        } else {
-          ta.value = payload;
-          injected = true;
-        }
-      }
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-      ta.dispatchEvent(new Event('change', { bubbles: true }));
-      if (window.jQuery) try { window.jQuery(ta).trigger('change'); } catch (_) {}
-      return { ok: true };
-    } catch (e) {
-      return { ok: false, reason: e.message };
+  /** Live TinyMCE instance for the textarea, or null while init is in flight. */
+  function findWysiwygEditor(ta) {
+    const tmce = window.tinymce || window.tinyMCE || null;
+    if (!tmce) return null;
+    let editor = null;
+    try { editor = tmce.get ? tmce.get(ta.id) : null; } catch (_) {}
+    if (!editor && tmce.activeEditor) {
+      try {
+        const exact = tmce.get ? tmce.get(ta.id) : null;
+        if (tmce.activeEditor.id === ta.id || !exact) editor = tmce.activeEditor;
+      } catch (_) {}
     }
+    return (editor && typeof editor.setContent === 'function') ? editor : null;
+  }
+
+  function injectWysiwyg(payload, waitMs) {
+    return new Promise(function (resolve) {
+      try {
+        const ta = findWysiwygTextarea();
+        if (!ta) { resolve({ ok: false, reason: 'no textarea' }); return; }
+        // v0.15.4: page clone pastes right after the postback, while TinyMCE
+        // is still initializing. The old code wrote the pre-init iframe body
+        // in that window, and TinyMCE's init then reset it from the (empty)
+        // textarea — content silently lost. Wait (bounded) for the live
+        // editor instance instead.
+        const deadline = Date.now() + Math.max(0, Number(waitMs) || 0);
+        let timer = null;
+        let done = false;
+        function finish(r) { if (timer) clearInterval(timer); done = true; resolve(r); }
+        function textareaFallback() {
+          // Editor never registered: TinyMCE reads the textarea value at
+          // init, so writing the field is the safe last resort.
+          ta.value = payload;
+          fireFieldEvents(ta);
+          return { ok: true, mode: 'textarea', waited: waitMs > 0 };
+        }
+        function attempt() {
+          const editor = findWysiwygEditor(ta);
+          if (editor) {
+            try {
+              editor.setContent(payload);
+              if (typeof editor.save === 'function') editor.save();
+              try {
+                const tmce = window.tinymce || window.tinyMCE;
+                if (tmce && typeof tmce.triggerSave === 'function') tmce.triggerSave();
+              } catch (_) {}
+              fireFieldEvents(ta);
+              finish({ ok: true, mode: 'tinymce' });
+            } catch (e) {
+              finish(textareaFallback());
+            }
+            return;
+          }
+          if (Date.now() >= deadline) finish(textareaFallback());
+        }
+        attempt();
+        if (!done) timer = setInterval(attempt, 150);
+      } catch (e) {
+        resolve({ ok: false, reason: String((e && e.message) || e) });
+      }
+    });
   }
 
   window.__Q4ClonerMain = {
@@ -193,11 +235,15 @@
     injectEmbed,
     injectWysiwyg,
     injectContentEditor: function (ce) {
-      if (!ce || !ce.type) return { ok: false, reason: 'no ce' };
+      if (!ce || !ce.type) return Promise.resolve({ ok: false, reason: 'no ce' });
       const payload = ce.html ?? ce.raw ?? '';
-      if (ce.type === 'embed') return injectEmbed(payload);
-      if (ce.type === 'wysiwyg') return injectWysiwyg(payload);
-      return { ok: false, reason: 'unknown type' };
+      // v0.15.4: bounded wait for the destination editor to finish
+      // initializing (page clone pastes right after the postback). Manual
+      // pastes resolve on the first tick — the editor is already live.
+      const waitMs = Math.max(0, Math.min(20000, Number(ce.waitMs) || 0));
+      if (ce.type === 'embed') return injectEmbed(payload, waitMs);
+      if (ce.type === 'wysiwyg') return injectWysiwyg(payload, waitMs);
+      return Promise.resolve({ ok: false, reason: 'unknown type' });
     },
     // v0.7.8: click the primary Save anchor in the PAGE's own context.
     // Isolated-world .click() on href="javascript:..." is CSP-blocked;
@@ -323,9 +369,11 @@
       const result = extractContentEditor();
       window.postMessage({ type: 'q4cloner:extract:response', id: e.data.id, result }, '*');
     } else if (e.data.type === 'q4cloner:inject:request') {
-      const ce = e.data.ce;
-      const result = window.__Q4ClonerMain.injectContentEditor(ce);
-      window.postMessage({ type: 'q4cloner:inject:response', id: e.data.id, result }, '*');
+      // v0.15.4: the inject may wait for the page editor to initialize, so
+      // the reply is asynchronous now.
+      Promise.resolve(window.__Q4ClonerMain.injectContentEditor(e.data.ce)).then(function (result) {
+        window.postMessage({ type: 'q4cloner:inject:response', id: e.data.id, result }, '*');
+      });
     } else if (e.data.type === 'q4cloner:save:request') {
       const result = window.__Q4ClonerMain.clickSaveButton();
       window.postMessage({ type: 'q4cloner:save:response', id: e.data.id, result }, '*');
