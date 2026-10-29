@@ -2353,6 +2353,109 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
       } catch (e) {
         sendResponse({ success: false, error: String((e && e.message) || e) });
       }
+    } else if (request.action === 'FAQ_PAGE_INFO') {
+      try {
+        if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+        sendResponse({ success: true, result: window.Q4Faq.getPageInfo() });
+      } catch (e) {
+        sendResponse({ success: false, error: String((e && e.message) || e) });
+      }
+    } else if (request.action === 'FAQ_SNAPSHOT') {
+      (async () => {
+        try {
+          if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+          sendResponse({ success: true, result: await window.Q4Faq.getSnapshot() });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'FAQ_SELECTION_GET') {
+      (async () => {
+        try {
+          if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+          sendResponse({ success: true, result: await window.Q4Faq.getSelection() });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'FAQ_SELECTION_SET') {
+      (async () => {
+        try {
+          if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+          sendResponse({ success: true, result: await window.Q4Faq.setSelection(request.selection || null) });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'FAQ_CAPTURE_APPLY') {
+      (async () => {
+        try {
+          if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+          sendResponse({ success: true, result: await window.Q4Faq.applyCapture(request.capture || {}, request.opts || {}) });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'FAQ_SOURCE_SWITCH') {
+      (async () => {
+        try {
+          if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+          sendResponse({ success: true, result: await window.Q4Faq.switchSource(request.id) });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'FAQ_SOURCE_REMOVE') {
+      (async () => {
+        try {
+          if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+          sendResponse({ success: true, result: await window.Q4Faq.removeSource(request.id || null) });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'FAQ_CLEAR') {
+      (async () => {
+        try {
+          if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+          sendResponse({ success: true, result: await window.Q4Faq.clearSnapshot(request.opts || {}) });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'FAQ_PENDING_GET') {
+      try {
+        sendResponse({ success: true, result: window.Q4Faq ? window.Q4Faq.getPendingPick() : null });
+      } catch (e) {
+        sendResponse({ success: false, error: String((e && e.message) || e) });
+      }
+    } else if (request.action === 'FAQ_PENDING_APPLY') {
+      (async () => {
+        try {
+          if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+          sendResponse({ success: true, result: await window.Q4Faq.applyPendingPick() });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'FAQ_PENDING_DISCARD') {
+      (async () => {
+        try {
+          if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
+          sendResponse({ success: true, result: await window.Q4Faq.discardPendingPick() });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
     } else if (request.action === 'FAQ_EXPAND_ALL') {
       (async () => {
         try {
@@ -2374,7 +2477,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
     } else if (request.action === 'FAQ_PICK_START') {
       try {
         if (!window.Q4Faq) throw new Error('FAQ module not loaded.');
-        sendResponse({ success: true, result: window.Q4Faq.startPicker() });
+        sendResponse({ success: true, result: window.Q4Faq.startPicker(request.opts || null) });
       } catch (e) {
         sendResponse({ success: false, error: String((e && e.message) || e) });
       }

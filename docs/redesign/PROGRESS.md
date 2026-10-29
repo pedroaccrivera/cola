@@ -598,3 +598,57 @@ plan lives in `docs/faq-clone/PLAN.md`.
 - `node --check scripts/dock.js`; `npm test` (FAQ capture, lite bridge and
   six CMS E2E scenarios) still passes.
 - `npm run release` builds `cola-0.14.2.zip`; manifest reports `0.14.2`.
+
+### 0.15.0 - Origin-scoped FAQ captures
+
+**Problem.** The FAQ capture was a single flat `q4_faq_snapshot`. Detecting or
+picking a second project appended its groups to the first, so the build mixed
+lists from different origins in one run.
+
+**Model.** `q4_faq_snapshot` is now a v3 archive:
+`{ version:3, activeSourceId, previousSourceId, sources[] }`. Each source has
+its own identity (`id`, normalized hostname `key`, `host`, `sourceUrl`,
+`sourceTitle`, `mode`, timestamps), groups, stats, warnings, `mixed` flag and
+`selection`. `q4_faq_selection` is still written as a mirror of the active
+source for compatibility; reads always come from the archive.
+
+- **Origin key.** Lowercased hostname (`URL.hostname`); `file://` pages use the
+  decoded path as the key because their host is empty.
+- **Same origin = merge.** Auto-detect refreshes only the auto groups of the
+  same page (`pageUrl`); picks upsert by `sourceHint`. Groups from other pages
+  of the same origin and other picks are preserved.
+- **New origin = confirmation.** `applyCapture()` returns
+  `{ requiresConfirmation, active, incoming }` and writes nothing until the
+  dock confirms; the active capture is archived and the new source activated.
+  Re-capturing an already archived origin switches without asking.
+- **Picker.** `startPicker({ replaceSource })`; a cross-origin pick made
+  without confirmation stays as an in-memory pending pick and the dock offers
+  **Switch & save** / **Discard**.
+- **Legacy migration.** v1/v2 snapshots with picker hints are split by the
+  origin in the hint. Auto groups that cannot be attributed leave the source
+  flagged `mixed`; `buildPlan()` and `startBuild()` refuse it and the dock
+  offers **Clear & recapture**.
+- **Per-source selection.** `groupIds`/`names`/`mapping`/`clean` live inside
+  each source. Switching restores that origin's selection; new groups are
+  selected by default, removed ids are dropped.
+- **Build.** `buildPlan()` and `startBuild()` read only the active source (and
+  keep using normalized-title append); the build tab shows the active source
+  and blocks the selector while a run is active.
+
+**Dock.** The FAQ tab and build tab render a source card (host + truncated
+URL), a source `<select>` when more than one origin is archived, **Restore
+previous** / **Remove source** (with confirmation), cross-source draft notice,
+pending-pick banner, mixed-capture banner, and per-source empty state. Source
+card styles live under `.cola-source` in `scripts/dock.css`.
+
+**Verified**
+- `node test/faq-capture.js`: existing coverage plus new-origin confirmation,
+  archive/switch, per-source selection and build plan, archived re-capture
+  merge, source removal, mixed migration blocked, and split-by-hint migration.
+- `node test/faq-lite.js` and `node test/faq-e2e.js` (all 6 CMS scenarios)
+  still pass.
+- `node test/faq-dock-smoke.js` (local-only jsdom harness): seeds two sources,
+  asserts the active card/selector, switches A -> B, and asserts A's groups do
+  not leak.
+- `node --check` on `faq.js`, `dock.js`, `dock.css` consumers; manifest valid.
+- `npm run release` builds `cola-0.15.0.zip`; manifest reports `0.15.0`.

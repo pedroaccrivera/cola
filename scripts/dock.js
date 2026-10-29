@@ -149,6 +149,9 @@
     faqLists: null,
     faqGroupsOpen: {},
     faqPicking: false,
+    faqPickConfirm: null,
+    faqPendingPick: null,
+    faqRemoveConfirm: null,
     run: null,
     scrollRoot: null,
     ready: false,
@@ -258,8 +261,17 @@
       this.restorePoints = r[KEYS.restorePoints] || [];
       this.faqSnapshot = r[KEYS.faqSnapshot] || null;
       this.faqSelection = r[KEYS.faqSelection] || null;
+      if (window.Q4Faq && window.Q4Faq.getSnapshot) {
+        try {
+          this.faqSnapshot = await window.Q4Faq.getSnapshot();
+          this.faqSelection = await window.Q4Faq.getSelection();
+        } catch (_) {}
+      }
       this.faqRun = r[KEYS.faqRun] || null;
       this.faqLast = r[KEYS.faqLast] || null;
+      try {
+        this.faqPendingPick = (window.Q4Faq && window.Q4Faq.getPendingPick && window.Q4Faq.getPendingPick()) || null;
+      } catch (_) { this.faqPendingPick = null; }
       var st = r[KEYS.state] || {};
       if (st.mode && st.mode !== this.state.mode) {
         this.state.mode = st.mode;
@@ -1381,6 +1393,15 @@
         else if (a === 'faq-detect') this.faqDetect();
         else if (a === 'faq-pick') this.faqPick();
         else if (a === 'faq-pick-cancel') this.faqPickCancel();
+        else if (a === 'faq-pick-confirm') this.faqStartPick(true);
+        else if (a === 'faq-pick-confirm-cancel') { this.faqPickConfirm = null; this.render(); }
+        else if (a === 'faq-pending-apply') this.faqPendingApply();
+        else if (a === 'faq-pending-discard') this.faqPendingDiscard();
+        else if (a === 'faq-source-restore') this.faqRestorePrevious();
+        else if (a === 'faq-source-remove') { this.faqRemoveConfirm = true; this.render(); }
+        else if (a === 'faq-source-remove-confirm') this.faqRemoveSource();
+        else if (a === 'faq-source-remove-cancel') { this.faqRemoveConfirm = null; this.render(); }
+        else if (a === 'faq-clear-mixed') this.faqClearMixed();
         else if (a === 'faq-save-capture') this.faqSaveCapture();
         else if (a === 'faq-discard-draft') this.faqDiscardDraft();
         else if (a === 'faq-clear-capture') this.faqClearCapture();
@@ -1424,6 +1445,7 @@
         else if (e.target.matches('[data-cola-faq-name]')) this.faqGroupName(e.target.getAttribute('data-cola-faq-name'), e.target.value);
         else if (e.target.matches('[data-cola-faq-bname]')) this.faqGroupRename(e.target.getAttribute('data-cola-faq-bname'), e.target.value);
         else if (e.target.matches('[data-cola-faq-map]')) this.faqSetMapping(e.target.getAttribute('data-cola-faq-map'), e.target.value);
+        else if (e.target.matches('[data-cola-faq-source]')) this.faqSwitchSource(e.target.value);
       });
       // resize grip (delegated: render() rebuilds the innerHTML on every refresh,
       // so a listener bound to the grip element itself would be lost)
@@ -1863,23 +1885,43 @@
       return head + '<div class="cola-muted" style="margin:4px 0">' + note + '</div>' + tools + '<div>' + rows + '</div>';
     },
 
-    // ---------- FAQ tab (v0.14.0) ----------
+    // ---------- FAQ tab (v0.15.0) ----------
     faqSelectionOrDefault() {
       var snap = this.faqSnapshot;
       if (!snap || !snap.groups || !snap.groups.length) return null;
       var sel = this.faqSelection;
-      if (!sel || sel.snapshotAt !== snap.capturedAt) {
-        sel = { snapshotAt: snap.capturedAt, groupIds: [], names: {}, mapping: {}, clean: true };
+      if (!sel || (sel.sourceId && snap.activeSourceId && sel.sourceId !== snap.activeSourceId)) {
+        sel = {
+          sourceId: snap.activeSourceId || snap.sourceId || null,
+          snapshotAt: snap.capturedAt,
+          groupIds: [],
+          names: {},
+          mapping: {},
+          clean: true
+        };
         snap.groups.forEach(function (g) { sel.groupIds.push(g.id); sel.names[g.id] = g.name; });
       }
+      sel.sourceId = snap.activeSourceId || snap.sourceId || sel.sourceId || null;
       sel.names = sel.names || {};
       sel.mapping = sel.mapping || {};
       if (sel.clean == null) sel.clean = true;
+      // The API reconciles the selection on read; this is a defensive pass for
+      // transports that only mirror chrome.storage.
+      snap.groups.forEach(function (g) {
+        var known = !!sel.names[g.id] || sel.groupIds.indexOf(g.id) >= 0;
+        if (!sel.names[g.id]) sel.names[g.id] = g.name;
+        if (!known) sel.groupIds.push(g.id);
+      });
       return sel;
     },
     async faqSaveSelection(sel) {
       this.faqSelection = sel;
-      await storageSet({ [KEYS.faqSelection]: sel });
+      try {
+        if (window.Q4Faq && window.Q4Faq.setSelection) await window.Q4Faq.setSelection(sel);
+        else await storageSet({ [KEYS.faqSelection]: sel });
+      } catch (_) {
+        await storageSet({ [KEYS.faqSelection]: sel });
+      }
       await this.refresh();
     },
     faqStats(groups) {
@@ -1909,6 +1951,61 @@
       if (kind === 'faqedit' || kind === 'faqnew' || kind === 'faqquestion') return this.renderFaqRun();
       return this.renderFaqCapture();
     },
+    faqSourceLabel(src) {
+      var host = String((src && (src.host || src.sourceHost || src.key || src.sourceKey)) || '').trim();
+      if (!host) return 'Unknown source';
+      if (host.indexOf('file://') === 0) {
+        var parts = host.split('/');
+        return 'file: ' + (parts[parts.length - 1] || host);
+      }
+      return host;
+    },
+    renderFaqSourceCard() {
+      var draft = this.faqDraft;
+      var snap = this.faqSnapshot;
+      var sources = (snap && snap.sources) || [];
+      var runActive = !!(this.faqRun && !this.faqRun.finished && !this.faqRun.cancelled);
+      if (!snap && !draft) return '';
+      var display = draft
+        ? {
+            host: draft.sourceHost || (window.Q4Faq && window.Q4Faq.sourceHost ? window.Q4Faq.sourceHost(draft.sourceKey) : ''),
+            sourceUrl: draft.sourceUrl || '',
+            sourceTitle: draft.sourceTitle || '',
+            groups: (draft.groups || []).length
+          }
+        : snap;
+      if (!display) return '';
+
+      var card = '<div class="cola-source">' +
+        '<div class="cola-source__top">' + ic('question', 'ic--sm') +
+          '<span class="cola-source__host">' + esc(this.faqSourceLabel(display)) + '</span>' +
+          '<span class="cola-pill">' + (draft ? 'draft' : 'active') + '</span>' +
+        '</div>' +
+        '<div class="cola-source__url">' + esc(String(display.sourceUrl || '').slice(0, 150)) + '</div>';
+
+      if (sources.length) {
+        var options = sources.map(function (s) {
+          var n = s.groups || 0;
+          return '<option value="' + esc(s.id) + '"' + (s.active ? ' selected' : '') + '>' +
+            esc(this.faqSourceLabel(s) + ' · ' + n + ' list' + (n === 1 ? '' : 's')) + '</option>';
+        }, this).join('');
+        card += '<select class="cola-select" data-cola-faq-source aria-label="Active FAQ source"' + ((draft || runActive) ? ' disabled' : '') + '>' + options + '</select>';
+      }
+
+      var actions = [];
+      if (!draft && !runActive && snap && snap.previousSourceId) {
+        var canRestore = sources.some(function (s) { return s.id === snap.previousSourceId; });
+        if (canRestore) {
+          actions.push('<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="faq-source-restore">' + ic('arrowClockwise', 'ic--sm') + 'Restore previous</button>');
+        }
+      }
+      if (!draft && !runActive && snap) {
+        actions.push('<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="faq-source-remove">' + ic('x', 'ic--sm') + 'Remove source</button>');
+      }
+      if (actions.length) card += '<div class="cola-source__acts">' + actions.join('') + '</div>';
+      card += '</div>';
+      return '<div class="cola-card cola-card--source">' + card + '</div>';
+    },
     renderFaqCapture() {
       var draft = this.faqDraft;
       var snap = this.faqSnapshot;
@@ -1916,15 +2013,57 @@
       var stats = this.faqStats(groups);
       var isDraft = !!draft;
       var picking = !!this.faqPicking;
-      var src = (draft && draft.sourceUrl) || (snap && snap.sourceUrl) || '';
       var head = '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('question', 'ic--sm') + 'FAQ capture</span><span class="cola-muted">' +
         (groups.length ? (stats.groups + ' list(s) · ' + stats.questions + ' q' + (stats.images ? ' · ' + stats.images + ' img' : '')) : 'empty') + '</span></div>';
 
-      var intro = groups.length
-        ? '<div class="cola-muted" style="margin:4px 0">Source: ' + esc(String(src).slice(0, 130)) + '</div>'
-        : '<div class="cola-banner cola-banner--info">' + ic('question', 'ic--sm') + '<span>Open the FAQ page you want to clone, then <b>Detect</b> (Q4 Evergreen widgets) — or <b>Pick manually</b> and click the title then the answer of one item.</span></div>';
+      var banners = '';
+      if (this.faqPickConfirm) {
+        banners += '<div class="cola-banner cola-banner--warn">' + ic('warning', 'ic--sm') +
+          '<span>This page is <b>' + esc(this.faqPickConfirm.host) + '</b>. The active capture is from <b>' + esc(this.faqPickConfirm.activeHost) + '</b>. Pick and switch sources? The current capture stays archived.' +
+          '<div class="cola-inputrow" style="margin-top:6px">' +
+            '<button class="cola-btn cola-btn--primary cola-btn--sm" data-cola-action="faq-pick-confirm">Pick &amp; switch</button>' +
+            '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="faq-pick-confirm-cancel">Cancel</button>' +
+          '</div></span></div>';
+      }
+      if (this.faqPendingPick) {
+        banners += '<div class="cola-banner cola-banner--warn">' + ic('warning', 'ic--sm') +
+          '<span>Captured <b>' + (this.faqPendingPick.count || 0) + ' question(s)</b> from <b>' + esc((this.faqPendingPick.incoming && this.faqPendingPick.incoming.host) || 'this page') + '</b>. The active capture is from <b>' + esc((this.faqPendingPick.active && this.faqPendingPick.active.host) || 'another source') + '</b>.' +
+          '<div class="cola-inputrow" style="margin-top:6px">' +
+            '<button class="cola-btn cola-btn--primary cola-btn--sm" data-cola-action="faq-pending-apply">Switch &amp; save</button>' +
+            '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="faq-pending-discard">Discard</button>' +
+          '</div></span></div>';
+      }
+      if (this.faqRemoveConfirm) {
+        var removeLabel = snap ? this.faqSourceLabel(snap) : 'this source';
+        banners += '<div class="cola-banner cola-banner--warn">' + ic('warning', 'ic--sm') +
+          '<span>Remove the capture from <b>' + esc(removeLabel) + '</b>? Its lists and selection will be deleted. Other sources stay available.' +
+          '<div class="cola-inputrow" style="margin-top:6px">' +
+            '<button class="cola-btn cola-btn--danger cola-btn--sm" data-cola-action="faq-source-remove-confirm">Remove</button>' +
+            '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="faq-source-remove-cancel">Cancel</button>' +
+          '</div></span></div>';
+      }
+      if (!isDraft && snap && snap.mixed) {
+        banners += '<div class="cola-banner cola-banner--warn">' + ic('warning', 'ic--sm') +
+          '<span>This legacy capture mixes origins, so it cannot be built safely. Clear it and capture this page again.' +
+          '<div class="cola-inputrow" style="margin-top:6px">' +
+            '<button class="cola-btn cola-btn--danger cola-btn--sm" data-cola-action="faq-clear-mixed">Clear &amp; recapture</button>' +
+          '</div></span></div>';
+      }
+      if (isDraft && draft.crossSource) {
+        banners += '<div class="cola-banner cola-banner--info">' + ic('warning', 'ic--sm') +
+          '<span>Saving this draft will activate <b>' + esc(this.faqSourceLabel(draft)) + '</b> and keep the current capture archived. Nothing is deleted.</span></div>';
+      }
+      if (picking) {
+        banners += '<div class="cola-banner cola-banner--warn">' + ic('warning', 'ic--sm') + '<span>Picker active on the page: click the title, then the answer. Esc cancels.</span></div>';
+      }
 
-      var skipped = (draft && draft.skippedEmpty) || (snap && snap.stats && snap.stats.empty) || 0;
+      var intro = groups.length
+        ? ''
+        : (snap
+            ? '<div class="cola-banner cola-banner--info">' + ic('question', 'ic--sm') + '<span>This source has no lists yet. Use <b>Detect</b> or <b>Pick manually</b> on its FAQ page.</span></div>'
+            : '<div class="cola-banner cola-banner--info">' + ic('question', 'ic--sm') + '<span>Open the FAQ page you want to clone, then <b>Detect</b> (Q4 Evergreen widgets) — or <b>Pick manually</b> and click the title then the answer of one item.</span></div>');
+
+      var skipped = isDraft ? (draft.skippedEmpty || 0) : ((snap && snap.stats && snap.stats.empty) || 0);
       var emptyNote = skipped
         ? '<div class="cola-banner cola-banner--warn">' + ic('warning', 'ic--sm') +
           '<span>' + skipped + ' question(s) without a title or answer were skipped and will not be created in the CMS.</span></div>'
@@ -1943,10 +2082,10 @@
 
       var actions;
       if (isDraft) {
-        actions = '<button class="cola-btn cola-btn--primary cola-btn--block" data-cola-action="faq-save-capture">' + ic('check', 'ic--sm') + 'Save capture</button>' +
+        var saveLabel = draft.crossSource ? 'Save &amp; switch source' : 'Save capture';
+        actions = '<button class="cola-btn cola-btn--primary cola-btn--block" data-cola-action="faq-save-capture">' + ic('check', 'ic--sm') + saveLabel + '</button>' +
           '<div class="cola-inputrow" style="margin-top:6px">' +
             '<button class="cola-btn" style="flex:1;justify-content:center" data-cola-action="faq-detect">Re-detect</button>' +
-            '<button class="cola-btn" data-cola-action="faq-pick">Pick manually</button>' +
             '<button class="cola-btn cola-btn--ghost" data-cola-action="faq-discard-draft">Discard</button>' +
           '</div>';
       } else {
@@ -1955,15 +2094,13 @@
           (picking
             ? '<button class="cola-btn cola-btn--danger" data-cola-action="faq-pick-cancel">Cancel pick</button>'
             : '<button class="cola-btn" data-cola-action="faq-pick">Pick manually</button>') +
-          '</div>' +
-          (snap ? '<div class="cola-inputrow" style="margin-top:6px"><button class="cola-btn cola-btn--ghost" style="flex:1;justify-content:center" data-cola-action="faq-clear-capture">Clear saved capture</button></div>' : '');
+          '</div>';
       }
 
       return '<section class="cola-col" aria-label="FAQ">' + head +
-        '<div class="cola-col__scroll">' + intro + emptyNote +
-          (picking ? '<div class="cola-banner cola-banner--warn">' + ic('warning', 'ic--sm') + '<span>Picker active on the page: click the title, then the answer. Esc cancels.</span></div>' : '') +
+        '<div class="cola-col__scroll">' + this.renderFaqSourceCard() + banners + intro + emptyNote +
           rows + actions + this.renderFaqLast() +
-          '<div class="cola-banner cola-banner--warn" style="margin-top:8px">' + ic('warning', 'ic--sm') + '<span>Build runs on the destination <b>Faq List</b> page (same project). Open it and start from the FAQ tab.</span></div>' +
+          '<div class="cola-banner cola-banner--warn" style="margin-top:8px">' + ic('warning', 'ic--sm') + '<span>Build runs on the destination <b>Faq List</b> page. The active source is the only one built; switch sources above to build another project.</span></div>' +
         '</div></section>';
     },
     renderFaqRunCard() {
@@ -2002,11 +2139,26 @@
       var runActive = !!(run && !run.finished && !run.cancelled);
       var head = '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('question', 'ic--sm') + 'FAQ build</span><span class="cola-muted">' +
         (runActive ? ('running · ' + ((run.done || []).length) + '/' + ((run.queue || []).length)) : 'ready') + '</span></div>';
+      var sourceCard = this.renderFaqSourceCard();
 
       if (!snap || !snap.groups || !snap.groups.length) {
         return '<section class="cola-col" aria-label="FAQ build">' + head +
           '<div class="cola-col__scroll">' +
+            sourceCard +
             '<div class="cola-banner cola-banner--info">' + ic('warning', 'ic--sm') + '<span>No FAQ capture saved. Open the source page, capture it in the FAQ tab, then come back to this list page.</span></div>' +
+            this.renderFaqLast() +
+          '</div></section>';
+      }
+
+      if (snap.mixed) {
+        return '<section class="cola-col" aria-label="FAQ build">' + head +
+          '<div class="cola-col__scroll">' +
+            sourceCard +
+            '<div class="cola-banner cola-banner--warn">' + ic('warning', 'ic--sm') +
+              '<span>This legacy capture mixes origins, so it is blocked. Clear it and capture this page again.' +
+              '<div class="cola-inputrow" style="margin-top:6px">' +
+                '<button class="cola-btn cola-btn--danger cola-btn--sm" data-cola-action="faq-clear-mixed">Clear &amp; recapture</button>' +
+              '</div></span></div>' +
             this.renderFaqLast() +
           '</div></section>';
       }
@@ -2014,6 +2166,9 @@
       var sel = this.faqSelectionOrDefault();
       var lists = this.faqLists || [];
       var groups = snap.groups || [];
+      if (!sel) {
+        sel = { groupIds: [], names: {}, mapping: {}, clean: true };
+      }
       var selected = groups.filter(function (g) { return sel.groupIds.indexOf(g.id) >= 0; });
       var totalQ = 0;
       selected.forEach(function (g) { totalQ += (g.questions || []).length; });
@@ -2049,7 +2204,9 @@
 
       return '<section class="cola-col" aria-label="FAQ build">' + head +
         '<div class="cola-col__scroll">' +
-          '<div class="cola-muted" style="margin:2px 0 6px">Capture: ' + esc(String(snap.sourceUrl || '').slice(0, 110)) + '</div>' +
+          sourceCard +
+          '<div class="cola-banner cola-banner--info" style="margin-bottom:6px">' + ic('checkCircle', 'ic--sm') +
+            '<span>Building from <b>' + esc(this.faqSourceLabel(snap)) + '</b> only. Switch the active source above to build another project.</span></div>' +
           (runActive ? this.renderFaqRunCard() : '') +
           '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">Lists</span>' +
             '<span class="cola-col__toggles"><button class="cola-minibtn" data-cola-action="faq-select-all">All</button><button class="cola-minibtn" data-cola-action="faq-select-none">None</button></span></div>' +
@@ -2068,15 +2225,45 @@
           this.toast('No FAQ pattern detected. Use Pick manually.', 'warn');
           return;
         }
-        this.faqDraft = { mode: 'auto', groups: res.groups, sourceUrl: location.href, sourceTitle: document.title, capturedAt: new Date().toISOString(), skippedEmpty: res.skippedEmpty || 0 };
+        var info = (window.Q4Faq.getPageInfo ? await window.Q4Faq.getPageInfo() : null) ||
+          (window.Q4Faq.sourceInfo ? window.Q4Faq.sourceInfo(location.href) : { key: '', host: '' });
+        var active = this.faqSnapshot;
+        var cross = !!(active && active.sourceKey && info.key && active.sourceKey !== info.key);
+        this.faqDraft = {
+          mode: 'auto',
+          groups: res.groups,
+          sourceUrl: info.url || location.href,
+          sourceTitle: info.title || document.title,
+          sourceKey: info.key,
+          sourceHost: info.host,
+          capturedAt: new Date().toISOString(),
+          skippedEmpty: res.skippedEmpty || 0,
+          crossSource: cross
+        };
         this.render();
         this.toast(res.groups.length + ' list(s) detected.' + (res.skippedEmpty ? ' ' + res.skippedEmpty + ' empty answer(s) skipped.' : ''), 'success');
       } catch (e) { this.toast('Detect failed: ' + ((e && e.message) || e), 'warn'); }
     },
     async faqPick() {
       if (!window.Q4Faq) return this.toast('FAQ module not loaded.', 'warn');
+      var active = this.faqSnapshot;
+      var info = (window.Q4Faq.getPageInfo ? await window.Q4Faq.getPageInfo() : null) ||
+        (window.Q4Faq.sourceInfo ? window.Q4Faq.sourceInfo(location.href) : { key: '', host: '' });
+      if (active && active.sourceKey && info.key && active.sourceKey !== info.key) {
+        this.faqPickConfirm = {
+          host: info.host || info.key,
+          activeHost: this.faqSourceLabel(active)
+        };
+        this.render();
+        return;
+      }
+      await this.faqStartPick(false);
+    },
+    async faqStartPick(replaceSource) {
+      if (!window.Q4Faq) return this.toast('FAQ module not loaded.', 'warn');
       try {
-        await window.Q4Faq.startPicker();
+        await window.Q4Faq.startPicker({ replaceSource: !!replaceSource });
+        this.faqPickConfirm = null;
         this.faqPicking = true;
         this.render();
         this.watchFaqPicker();
@@ -2089,7 +2276,11 @@
         var picking = false;
         try { picking = !!(window.Q4Faq && window.Q4Faq.isPicking && await window.Q4Faq.isPicking()); } catch (_) {}
         if (!picking) {
-          if (self.faqPicking) { self.faqPicking = false; self.render(); }
+          self.faqPicking = false;
+          try {
+            self.faqPendingPick = (window.Q4Faq && window.Q4Faq.getPendingPick && window.Q4Faq.getPendingPick()) || null;
+          } catch (_) { self.faqPendingPick = null; }
+          await self.refresh();
           return;
         }
         self.watchFaqPicker();
@@ -2101,9 +2292,23 @@
       } catch (_) {}
       try { clearTimeout(this._faqPickTimer); } catch (_) {}
       this.faqPicking = false;
+      this.faqPickConfirm = null;
       this.render();
     },
-    faqDiscardDraft() { this.faqDraft = null; this.render(); },
+    async faqPendingApply() {
+      try {
+        if (window.Q4Faq && window.Q4Faq.applyPendingPick) await window.Q4Faq.applyPendingPick();
+        this.faqPendingPick = null;
+        await this.refresh();
+        this.toast('Capture saved. The previous source stays archived.', 'success');
+      } catch (e) { this.toast('Save failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async faqPendingDiscard() {
+      try { if (window.Q4Faq && window.Q4Faq.discardPendingPick) await window.Q4Faq.discardPendingPick(); } catch (_) {}
+      this.faqPendingPick = null;
+      this.render();
+    },
+    faqDiscardDraft() { this.faqDraft = null; this.faqRemoveConfirm = null; this.render(); },
     faqGroupRemove(id) {
       var draft = this.faqDraft;
       if (!draft) return;
@@ -2118,22 +2323,34 @@
     async faqSaveCapture() {
       var draft = this.faqDraft;
       if (!draft) return;
+      var cap = {
+        mode: draft.mode || 'auto',
+        sourceUrl: draft.sourceUrl || location.href,
+        sourceTitle: draft.sourceTitle || document.title,
+        sourceKey: draft.sourceKey || undefined,
+        capturedAt: draft.capturedAt || new Date().toISOString(),
+        groups: draft.groups
+      };
       try {
-        var snap = {
-          version: (window.Q4Faq && window.Q4Faq.VERSION) || '0.14.1',
-          mode: draft.mode || 'auto',
-          capturedAt: draft.capturedAt || new Date().toISOString(),
-          sourceUrl: draft.sourceUrl || location.href,
-          sourceTitle: draft.sourceTitle || document.title,
-          groups: draft.groups,
-          stats: {},
-          warnings: []
-        };
-        if (window.Q4Faq && window.Q4Faq.saveSnapshot) await window.Q4Faq.saveSnapshot(snap);
-        else await storageSet({ [KEYS.faqSnapshot]: snap });
+        if (!window.Q4Faq || !window.Q4Faq.applyCapture) {
+          await storageSet({ [KEYS.faqSnapshot]: cap });
+          this.faqDraft = null;
+          await this.refresh();
+          this.toast('Capture saved.', 'success');
+          return;
+        }
+        var r = await window.Q4Faq.applyCapture(cap, { replaceSource: !!draft.crossSource });
+        if (r && r.requiresConfirmation) {
+          draft.crossSource = true;
+          this.render();
+          this.toast('This page belongs to another source. Click Save & switch source to confirm.', 'warn');
+          return;
+        }
         this.faqDraft = null;
+        this.faqRemoveConfirm = null;
         await this.refresh();
-        this.toast('Capture saved. Open the Faq List page to build.', 'success');
+        var host = (r && r.source && r.source.host) || cap.sourceKey || 'this page';
+        this.toast('Capture saved for ' + host + (r && r.switched ? '. The previous source stays archived.' : '. Open the Faq List page to build.'), 'success');
       } catch (e) { this.toast('Save failed: ' + ((e && e.message) || e), 'warn'); }
     },
     async faqClearCapture() {
@@ -2141,9 +2358,47 @@
         if (window.Q4Faq && window.Q4Faq.clearSnapshot) await window.Q4Faq.clearSnapshot();
         else await storageSet({ [KEYS.faqSnapshot]: null, [KEYS.faqSelection]: null });
         this.faqDraft = null;
+        this.faqRemoveConfirm = null;
         await this.refresh();
-        this.toast('Capture cleared.', 'success');
+        this.toast('Source removed.', 'success');
       } catch (e) { this.toast('Clear failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async faqClearMixed() {
+      try {
+        if (window.Q4Faq && window.Q4Faq.clearSnapshot) await window.Q4Faq.clearSnapshot();
+        else await storageSet({ [KEYS.faqSnapshot]: null, [KEYS.faqSelection]: null });
+        this.faqDraft = null;
+        this.faqRemoveConfirm = null;
+        await this.refresh();
+        this.toast('Mixed capture cleared. Capture this page again.', 'success');
+      } catch (e) { this.toast('Clear failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async faqSwitchSource(id) {
+      if (!id || !window.Q4Faq || !window.Q4Faq.switchSource) return;
+      var hadDraft = !!this.faqDraft;
+      this.faqDraft = null;
+      this.faqRemoveConfirm = null;
+      try {
+        var view = await window.Q4Faq.switchSource(id);
+        await this.refresh();
+        if (hadDraft) this.toast('Draft discarded.', 'warn');
+        else this.toast('Active source: ' + this.faqSourceLabel(view), 'success');
+      } catch (e) { this.toast('Switch failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async faqRestorePrevious() {
+      var id = this.faqSnapshot && this.faqSnapshot.previousSourceId;
+      if (id) await this.faqSwitchSource(id);
+    },
+    async faqRemoveSource() {
+      var snap = this.faqSnapshot;
+      if (!snap) return;
+      var label = this.faqSourceLabel(snap);
+      try {
+        if (window.Q4Faq && window.Q4Faq.removeSource) await window.Q4Faq.removeSource(snap.activeSourceId || snap.sourceId || null);
+        this.faqRemoveConfirm = null;
+        await this.refresh();
+        this.toast('Removed the capture from ' + label + '.', 'success');
+      } catch (e) { this.toast('Remove failed: ' + ((e && e.message) || e), 'warn'); }
     },
     // build actions
     async faqGroupToggle(id) {

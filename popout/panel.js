@@ -192,9 +192,31 @@
     isFaqNewPage: async function () { var r = await send('FAQ_PING'); return !!(r && r.isFaqNewPage); },
     isFaqQuestionPage: async function () { var r = await send('FAQ_PING'); return !!(r && r.isFaqQuestionPage); },
     isCmsFaqPage: async function () { var r = await send('FAQ_PING'); return !!(r && r.isCmsFaqPage); },
+    getPageInfo: async function () { var r = await send('FAQ_PAGE_INFO'); return (r && r.result) || null; },
+    sourceInfo: async function () { return await window.Q4Faq.getPageInfo(); },
+    sourceHost: function (key) { return String(key || ''); },
+    getSnapshot: async function () { var r = await send('FAQ_SNAPSHOT'); return (r && r.result) || null; },
+    getSources: async function () { var v = await window.Q4Faq.getSnapshot(); return (v && v.sources) || []; },
+    activeSource: async function () {
+      var v = await window.Q4Faq.getSnapshot();
+      if (!v) return null;
+      var list = v.sources || [];
+      for (var i = 0; i < list.length; i++) if (list[i].active) return list[i];
+      return list[0] || null;
+    },
+    getSelection: async function () { var r = await send('FAQ_SELECTION_GET'); return (r && r.result) || null; },
+    setSelection: async function (sel) { var r = await send('FAQ_SELECTION_SET', { selection: sel }); return (r && r.result) || null; },
+    applyCapture: async function (cap, opts) { var r = await send('FAQ_CAPTURE_APPLY', { capture: cap || {}, opts: opts || {} }); return (r && r.result) || null; },
+    switchSource: async function (id) { var r = await send('FAQ_SOURCE_SWITCH', { id: id }); return (r && r.result) || null; },
+    removeSource: async function (id) { var r = await send('FAQ_SOURCE_REMOVE', { id: id }); return (r && r.result) || null; },
+    clearSnapshot: async function (opts) { var r = await send('FAQ_CLEAR', { opts: opts || {} }); return (r && r.result) || null; },
+    clearAllSnapshots: async function () { var r = await send('FAQ_CLEAR', { opts: { all: true } }); return (r && r.result) || null; },
+    getPendingPick: async function () { var r = await send('FAQ_PENDING_GET'); return (r && r.result) || null; },
+    applyPendingPick: async function () { var r = await send('FAQ_PENDING_APPLY'); return (r && r.result) || null; },
+    discardPendingPick: async function () { var r = await send('FAQ_PENDING_DISCARD'); return (r && r.result) || null; },
     expandAll: async function () { var r = await send('FAQ_EXPAND_ALL'); return !!(r && r.success); },
     detectOriginGroups: async function () { var r = await send('FAQ_DETECT'); return (r && r.result) || null; },
-    startPicker: async function () { var r = await send('FAQ_PICK_START'); return (r && r.result) || null; },
+    startPicker: async function (opts) { var r = await send('FAQ_PICK_START', { opts: opts || {} }); return (r && r.result) || null; },
     cancelPicker: async function () { var r = await send('FAQ_PICK_CANCEL'); return (r && r.result) || null; },
     isPicking: async function () { var r = await send('FAQ_PICK_STATE'); return !!(r && r.picking); },
     findExistingLists: async function () { var r = await send('FAQ_FIND_LISTS'); return (r && r.lists) || []; },

@@ -439,6 +439,17 @@ html[data-cola-host] .cola-dock__status-bound { display: none !important; }
 }
 .cola-dock .cola-select:focus { outline: none; border-color: var(--cola-accent); box-shadow: 0 0 0 2px var(--cola-glow); }
 
+/* FAQ source archive (v0.15.0) */
+.cola-dock .cola-card--source { background: linear-gradient(180deg, color-mix(in srgb, var(--cola-primary) 10%, var(--cola-panel)), var(--cola-panel)); }
+.cola-source { display: flex; flex-direction: column; gap: 5px; }
+.cola-source__top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cola-source__host { font-weight: 650; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cola-source__url {
+  font-family: var(--cola-mono); font-size: 9.5px; color: var(--cola-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cola-source__acts { display: flex; flex-wrap: wrap; gap: 5px; }
+
 /* FAQ picker (origin page): DevTools-style hover overlay + instruction bar.
    Kept outside .cola-dock because it renders on arbitrary sites; colors are
    hardcoded on purpose. */

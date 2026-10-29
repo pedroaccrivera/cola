@@ -1,10 +1,10 @@
-# Cola (v0.14.2)
+# Cola (v0.15.0)
 
 **Cola** is a lightweight Google Chrome Extension (Manifest V3) built to clone and duplicate full module configurations in the Q4 CMS (Evergreen and Legacy) across pages, sections, and client projects with a single click.
 
 > **The name:** *cola* is a double entendre — copying/pasting, and the school/college cheat sheet. Both are shortcuts: clone the full configuration instead of rebuilding it by hand.
 
-> **UI (v0.14.x):** the primary surface is the **bottom DevDock** injected into the CMS page
+> **UI (v0.15.x):** the primary surface is the **bottom DevDock** injected into the CMS page
 > (eight tabs: Modules, Page, People, FAQ, Branding, Bulk, Audit, Library), plus a
 > **detached cockpit** window (toolbar icon or the dock's detach button). The old 380×520
 > popup and the floating FAB were retired. See `docs/redesign/` for the plan and
@@ -62,8 +62,11 @@ Follow these steps to load the extension in Developer Mode:
 ### 7. Bulk Inactivate List Items
 - Scan a CMS list grid on the current page or across all pages (page-scope selector, this-page default; all-pages keeps the directed pager walk with guaranteed termination), then inactivate every pending item: unchecks each item's Active box and clicks Save per item, verifying the checkbox on the reloaded item page. Cancel/Resume anytime, FAB controls, last-run report. Reversible — items can be re-activated.
 
-### 8. FAQ Cloner (v0.14.2)
+### 8. FAQ Cloner (v0.15.0)
 - **Capture** on any FAQ page (e.g. an investor site): **Detect** understands Q4 Evergreen `.evergreen-faq` widgets plus generic `<details>`, `<dl>` and `[aria-expanded]` patterns; **Pick manually** uses a DevTools-style element picker — hover outlines the element with its selector/size, page clicks are blocked while picking, and clicking the question title auto-expands a collapsed answer so the second click can select it. The pick derives the repeated item pattern, so any accordion/list works. Each pick adds or replaces one group in the capture.
+- **Captures are scoped by origin.** The source is the normalized hostname (`file://` pages use their decoded path), so an FAQ captured on one project never mixes with lists from another. Re-capturing the same origin merges into that origin (several pages, lists and picks are fine); capturing a *new* origin archives the active source and asks for confirmation before switching. Archived sources keep their own groups and selection, and a saved origin switches back instantly.
+- **Source selector.** The FAQ tab and the build tab show the active source (host + URL) with a dropdown of every archived origin. Only the active source is displayed and built; switching restores that origin's groups and per-group selection. Sources can be removed individually, and previous/next switching is one click.
+- **Migration is safe.** Captures saved by 0.14.x are split by the origin embedded in picker hints. If a legacy capture mixes an auto-detected group with a picker group from another origin, it is flagged **mixed**, the build refuses it, and the dock offers **Clear & recapture** instead of silently building the wrong project.
 - **Open it anywhere:** the toolbar icon opens the dock in the active tab even on a non-Q4 origin site (the FAQ bundle is injected on demand); it only falls back to the detached window when the page cannot be injected (e.g. `chrome://` pages). On origin pages the dock opens directly on the **FAQ** tab.
 - Answers keep the **original source HTML**, cleaned of scripts/styles/iframes/forms, ids/classes/data-*/on*/style attributes; relative links, images and posters are absolutized against the source page. Empty answers are skipped and reported.
 - **Build** on the destination **Faq List** page: select the groups, rename each list, and optionally map a group to an existing list (default: normalized name match, with a full-grid pager walk). The run creates or opens each list, adds only the **missing** questions (multiset diff by normalized title), sets the answer through RadEditor, and finishes with a Save. Nothing is submitted or published: new lists stay **In Progress**.

@@ -1,5 +1,5 @@
 /**
- * Cola - FAQ cloner (v0.14.1)
+ * Cola - FAQ cloner (v0.15.0)
  *
  * Two halves:
  *
@@ -8,6 +8,8 @@
  *    the user 2-click pick the title + answer of any repeated item. Answers
  *    keep the original HTML, cleaned (script/style/iframe/ids/classes/on*
  *    dropped) with URLs absolutized; <img src> keeps pointing at the origin.
+ *    Captures are scoped by origin (normalized hostname): captures from a
+ *    different origin are archived, never merged into the active one.
  *
  * 2. BUILD (CMS Faq List page): drives the manual flow end-to-end —
  *    Add New -> name + Save -> Add question -> title + RadEditor HTML -> Save
@@ -19,9 +21,13 @@
  *    nothing is submitted or published.
  *
  * Storage keys (own namespace):
- *   q4_faq_snapshot  - { sourceUrl, sourceTitle, mode, groups:[{id,name,sourceHint,
- *                      questions:[{title,htmlRaw,htmlClean,sortOrder}]}], stats, warnings }
- *   q4_faq_selection - { groupIds:[], names:{groupId:name}, mapping:{groupId:'new'|listName}, clean:true }
+ *   q4_faq_snapshot  - v3 archive:
+ *                      { version:3, activeSourceId, previousSourceId,
+ *                        sources:[{ id, key, host, sourceUrl, sourceTitle,
+ *                        mode, capturedAt, groups:[{id,name,sourceHint,
+ *                        questions:[...]}], stats, warnings, mixed,
+ *                        selection:{groupIds,names,mapping,clean} }] }
+ *   q4_faq_selection - mirror of the active source selection (compatibility)
  *   q4_faq_run       - build run state machine (phase, queue, done, errors, trace)
  *   q4_faq_last      - last run summary
  *
@@ -40,7 +46,9 @@
   'use strict';
   if (typeof window !== 'undefined' && window.Q4Faq) return;
 
-  var VERSION = '0.14.1';
+  var VERSION = '0.15.0';
+  var SNAPSHOT_VERSION = 3;
+  var MIXED_WARNING = 'This legacy capture mixes origins. Clear it and capture the page again.';
   var KEY_SNAPSHOT = 'q4_faq_snapshot';
   var KEY_SELECTION = 'q4_faq_selection';
   var KEY_RUN = 'q4_faq_run';
@@ -317,22 +325,306 @@
     return !!(qq && qq.title && answerHasContent(qq.htmlClean));
   }
 
-  function emptySnapshot(mode) {
+  // ---------------------------------------------------------------- source identity
+  function pageUrlNow() {
+    try { return location.href; } catch (_) { return ''; }
+  }
+  function pageTitleNow() {
+    try { return document.title; } catch (_) { return ''; }
+  }
+  function stripHash(url) {
+    return String(url == null ? '' : url).split('#')[0];
+  }
+  /**
+   * Origin key: normalized hostname (lowercase, no port). file:// pages use the
+   * decoded path as a fallback, since every local file shares an empty host.
+   */
+  function sourceKeyFromUrl(url) {
+    var raw = String(url == null ? '' : url).trim();
+    if (!raw) return '';
+    try {
+      var u = new URL(raw, pageUrlNow() || undefined);
+      if (u.protocol === 'file:') {
+        var p = u.pathname || '';
+        try { p = decodeURIComponent(p); } catch (_) {}
+        return 'file:' + p;
+      }
+      return String(u.hostname || '').toLowerCase();
+    } catch (_) {
+      var s = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[\/?#]/)[0];
+      return s.toLowerCase();
+    }
+  }
+  function sourceOriginFromUrl(url) {
+    try {
+      var u = new URL(url, pageUrlNow() || undefined);
+      if (u.protocol === 'file:') return 'file://';
+      return u.protocol + '//' + u.host;
+    } catch (_) { return ''; }
+  }
+  function sourceHostFromKey(key) {
+    var k = String(key || '');
+    return k.indexOf('file:') === 0 ? 'file://' + k.slice(5) : k;
+  }
+  function sourceInfo(url) {
+    var key = sourceKeyFromUrl(url || pageUrlNow());
+    return { key: key, host: sourceHostFromKey(key), origin: sourceOriginFromUrl(url || pageUrlNow()), url: stripHash(url || pageUrlNow()) };
+  }
+  /** Identity of the page the engine runs on (used by the detached cockpit). */
+  function getPageInfo() {
+    var info = sourceInfo(pageUrlNow());
+    info.title = pageTitleNow();
+    return info;
+  }
+  function sourceHash(key) {
+    var s = String(key || ''), h = 0;
+    for (var i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+    return (h >>> 0).toString(36);
+  }
+  function sourceIdForKey(key) { return 'src_' + (sourceHash(key) || '0'); }
+
+  /** URL embedded in a legacy picker hint (`picker:<sel>@<name>@<url>`). */
+  function hintUrlOf(group) {
+    if (!group) return '';
+    if (group.sourceUrl && /^(https?|file):/i.test(String(group.sourceUrl))) return String(group.sourceUrl);
+    var h = String(group.sourceHint || '');
+    var m = /@((?:https?|file):\/\/[^@]+)$/i.exec(h);
+    if (m) return m[1];
+    m = /((?:https?|file):\/\/[^\s@]+)/i.exec(h);
+    return m ? m[1] : '';
+  }
+
+  function findSourceById(archive, id) {
+    if (!archive || !id) return null;
+    for (var i = 0; i < (archive.sources || []).length; i++) {
+      if (archive.sources[i].id === id) return archive.sources[i];
+    }
+    return null;
+  }
+  function findSourceByKey(archive, key) {
+    if (!archive) return null;
+    for (var i = 0; i < (archive.sources || []).length; i++) {
+      if (archive.sources[i].key === key) return archive.sources[i];
+    }
+    return null;
+  }
+  function activeSource(archive) {
+    if (!archive) return null;
+    return findSourceById(archive, archive.activeSourceId) || (archive.sources && archive.sources[0]) || null;
+  }
+  function newSource(cap) {
+    cap = cap || {};
+    var url = stripHash(cap.sourceUrl || cap.url || '');
+    var key = cap.sourceKey || cap.key || sourceKeyFromUrl(url);
+    var src = {
+      id: cap.id || sourceIdForKey(key),
+      key: key,
+      host: sourceHostFromKey(key),
+      origin: sourceOriginFromUrl(url),
+      sourceUrl: url,
+      sourceTitle: cap.sourceTitle || cap.title || '',
+      mode: cap.mode || 'auto',
+      capturedAt: cap.capturedAt || nowIso(),
+      updatedAt: cap.updatedAt || nowIso(),
+      groups: Array.isArray(cap.groups) ? cap.groups : [],
+      stats: cap.stats || null,
+      warnings: Array.isArray(cap.warnings) ? cap.warnings.slice() : [],
+      mixed: !!cap.mixed,
+      legacy: !!cap.legacy,
+      selection: null
+    };
+    (src.groups || []).forEach(function (g) {
+      if (!g) return;
+      if (!g.sourceKey) g.sourceKey = src.key;
+      if (!g.pageUrl) g.pageUrl = url;
+    });
+    src.selection = reconcileSelection(src, cap.selection || null);
+    return src;
+  }
+  function sourceSummary(src) {
     return {
-      version: VERSION,
-      mode: mode || 'auto',
-      capturedAt: nowIso(),
-      sourceUrl: (function () { try { return location.href; } catch (_) { return ''; } })(),
-      sourceTitle: (function () { try { return document.title; } catch (_) { return ''; } })(),
-      groups: [],
-      stats: { groups: 0, questions: 0, images: 0, links: 0, empty: 0 },
-      warnings: []
+      id: src.id,
+      key: src.key,
+      host: src.host,
+      origin: src.origin,
+      sourceUrl: src.sourceUrl,
+      sourceTitle: src.sourceTitle,
+      mode: src.mode,
+      capturedAt: src.capturedAt,
+      updatedAt: src.updatedAt,
+      stats: src.stats || null,
+      warnings: (src.warnings || []).slice(),
+      mixed: !!src.mixed,
+      legacy: !!src.legacy,
+      groups: (src.groups || []).length,
+      active: false
     };
   }
+  function emptyArchive() {
+    return { version: SNAPSHOT_VERSION, activeSourceId: null, previousSourceId: null, sources: [] };
+  }
+  /** Active-source view with source summaries; keeps the pre-0.15 API shape. */
+  function snapshotView(archive) {
+    if (!archive) return null;
+    var src = activeSource(archive);
+    if (!src) return null;
+    var view = {};
+    Object.keys(src).forEach(function (k) { view[k] = src[k]; });
+    view.version = SNAPSHOT_VERSION;
+    view.activeSourceId = archive.activeSourceId || src.id;
+    view.previousSourceId = archive.previousSourceId || null;
+    view.sourceId = src.id;
+    view.sourceKey = src.key;
+    view.sourceHost = src.host;
+    view.selection = src.selection || null;
+    view.sources = archive.sources.map(function (s) {
+      var sum = sourceSummary(s);
+      sum.active = s.id === view.activeSourceId;
+      return sum;
+    });
+    view.isMultiSource = archive.sources.length > 1;
+    return view;
+  }
+
+  /**
+   * Normalize any stored shape into the v3 archive. Legacy (v1/v2) captures
+   * are split by the origin embedded in picker hints when possible. When an
+   * auto-detected group cannot be attributed to an origin, the source is
+   * flagged `mixed` and the build refuses it until the user recaptures.
+   */
+  function normalizeSnapshot(raw, legacySelection) {
+    if (!raw || typeof raw !== 'object') return null;
+    var archive, src, i;
+
+    if (Array.isArray(raw.sources) && !Array.isArray(raw.groups)) {
+      archive = emptyArchive();
+      var seen = {};
+      raw.sources.forEach(function (s) {
+        if (!s || !Array.isArray(s.groups)) return;
+        src = newSource(s);
+        if (!src.key) src.key = sourceKeyFromUrl(src.sourceUrl);
+        src.id = s.id || sourceIdForKey(src.key);
+        var dup = seen[src.key];
+        if (dup) {
+          (src.groups || []).forEach(function (g) {
+            var at = -1;
+            (dup.groups || []).forEach(function (x, j) { if (x.sourceHint && x.sourceHint === g.sourceHint) at = j; });
+            if (at >= 0) dup.groups[at] = g; else dup.groups.push(g);
+          });
+          if (!dup.selection && src.selection) dup.selection = src.selection;
+          return;
+        }
+        seen[src.key] = src;
+        archive.sources.push(src);
+      });
+      if (!archive.sources.length) return null;
+      archive.activeSourceId = raw.activeSourceId || archive.sources[0].id;
+      if (!findSourceById(archive, archive.activeSourceId)) archive.activeSourceId = archive.sources[0].id;
+      archive.previousSourceId = (raw.previousSourceId && findSourceById(archive, raw.previousSourceId)) ? raw.previousSourceId : null;
+      archive.sources.forEach(function (s) {
+        if (!s.stats) recount(s);
+        s.selection = reconcileSelection(s, s.selection || (s.id === archive.activeSourceId ? legacySelection : null));
+        if (!s.stats) recount(s);
+      });
+      return archive;
+    }
+
+    // v1/v2: top-level snapshot -> one or more sources.
+    var groups = Array.isArray(raw.groups) ? raw.groups : [];
+    var topUrl = stripHash(raw.sourceUrl || '');
+    var topKey = raw.sourceKey || sourceKeyFromUrl(topUrl);
+    var hintKeys = [];
+    var hinted = groups.map(function (g) {
+      var url = hintUrlOf(g);
+      var k = url ? sourceKeyFromUrl(url) : '';
+      if (k && hintKeys.indexOf(k) < 0) hintKeys.push(k);
+      return { g: g, url: url, key: k };
+    });
+    var allHinted = hinted.length > 0 && hinted.every(function (x) { return !!x.key; });
+    var mixed = !!raw.mixed;
+    if (!mixed) {
+      if (hintKeys.length > 1 && !allHinted) mixed = true;
+      else if (hintKeys.length === 1 && !allHinted && topKey && hintKeys[0] !== topKey) mixed = true;
+      // The old picker appended groups to whatever was already saved while
+      // switching `mode` to picker. A picker snapshot with non-picker groups
+      // is the historical mixed-origin state.
+      else if (raw.mode === 'picker' && hinted.some(function (x) {
+        return String(x.g.sourceHint || '').indexOf('picker:') !== 0;
+      })) mixed = true;
+    }
+
+    archive = emptyArchive();
+    if (!groups.length) {
+      src = newSource({
+        id: raw.id,
+        sourceKey: topKey || hintKeys[0] || '',
+        sourceUrl: topUrl,
+        sourceTitle: raw.sourceTitle,
+        mode: raw.mode,
+        capturedAt: raw.capturedAt,
+        groups: [],
+        warnings: raw.warnings,
+        stats: raw.stats,
+        mixed: mixed,
+        selection: legacySelection,
+        legacy: true
+      });
+      archive.sources.push(src);
+      archive.activeSourceId = src.id;
+      return archive;
+    }
+
+    // Clean split: every group carries its own origin in the picker hint.
+    if (!mixed && allHinted && hintKeys.length > 0) {
+      var buckets = {};
+      hinted.forEach(function (x) {
+        if (!buckets[x.key]) buckets[x.key] = { key: x.key, url: x.url || '', groups: [] };
+        buckets[x.key].groups.push(x.g);
+      });
+      var activeKey = buckets[topKey] ? topKey : hintKeys[0];
+      Object.keys(buckets).forEach(function (k) {
+        var b = buckets[k];
+        archive.sources.push(newSource({
+          sourceKey: k,
+          sourceUrl: b.url || (k === topKey ? topUrl : ''),
+          sourceTitle: k === activeKey ? raw.sourceTitle : '',
+          mode: raw.mode,
+          capturedAt: raw.capturedAt,
+          groups: b.groups,
+          warnings: raw.warnings,
+          stats: k === activeKey ? raw.stats : null,
+          selection: k === activeKey ? legacySelection : null,
+          legacy: true
+        }));
+      });
+      src = findSourceByKey(archive, activeKey) || archive.sources[0];
+      archive.activeSourceId = src.id;
+      return archive;
+    }
+
+    src = newSource({
+      id: raw.id,
+      sourceKey: topKey || hintKeys[0] || '',
+      sourceUrl: topUrl,
+      sourceTitle: raw.sourceTitle,
+      mode: raw.mode,
+      capturedAt: raw.capturedAt,
+      groups: groups,
+      warnings: raw.warnings,
+      stats: raw.stats,
+      mixed: mixed,
+      selection: legacySelection,
+      legacy: true
+    });
+    archive.sources.push(src);
+    archive.activeSourceId = src.id;
+    return archive;
+  }
+
   function recount(snap) {
     snap.stats = { groups: 0, questions: 0, images: 0, links: 0, empty: 0 };
-    snap.warnings = snap.warnings || [];
-    var base = snap.sourceUrl || (function () { try { return location.href; } catch (_) { return ''; } })();
+    snap.warnings = [];
+    var base = snap.sourceUrl || pageUrlNow();
     (snap.groups || []).forEach(function (g) {
       snap.stats.groups++;
       var kept = [];
@@ -356,6 +648,7 @@
       });
       g.questions = kept;
     });
+    if (snap.mixed) snap.warnings.push(MIXED_WARNING);
     return snap;
   }
 
@@ -508,8 +801,12 @@
     onClick: null,
     onKey: null,
     onGuard: null,
-    onScroll: null
+    onScroll: null,
+    replaceSource: false
   };
+  // Cross-origin pick awaiting confirmation in the dock. The capture is kept
+  // in memory (never silently written) so Cancel loses nothing.
+  var pendingPick = null;
   var PICK_STATE_CLASS = /^(active|open|opened|show|shown|visible|expanded|collapsed|selected|current|focus|focused|hover|hovered|disabled|hidden|in|out)$/i;
 
   function classListOf(el) {
@@ -973,27 +1270,34 @@
 
   function finishPick(res) {
     var group = res.group;
+    var replaceSource = !!pick.replaceSource;
     stopPicker();
-    getStore(KEY_SNAPSHOT).then(function (snap) {
-      snap = snap || emptySnapshot('picker');
-      var at = -1;
-      (snap.groups || []).forEach(function (x, i) { if (x.sourceHint === group.sourceHint) at = i; });
-      if (at >= 0) snap.groups[at] = group; else (snap.groups = snap.groups || []).push(group);
-      snap.mode = 'picker';
-      snap.capturedAt = nowIso();
-      snap.sourceUrl = (function () { try { return location.href; } catch (_) { return ''; } })();
-      snap.sourceTitle = (function () { try { return document.title; } catch (_) { return ''; } })();
-      return saveSnapshot(snap).then(function () {
-        var msg = 'Captured ' + res.count + ' question(s) in "' + group.name + '".';
-        if (res.skipped) msg += ' ' + res.skipped + ' empty answer(s) skipped.';
-        if (res.single) msg += ' Only one item was found — check the page or pick again to merge more items.';
-        toast(msg, res.single ? 'warn' : 'success');
-      });
+    var cap = {
+      mode: 'picker',
+      sourceUrl: pageUrlNow(),
+      sourceTitle: pageTitleNow(),
+      capturedAt: nowIso(),
+      groups: [group]
+    };
+    applyCapture(cap, { replaceSource: replaceSource }).then(function (r) {
+      if (!r) return;
+      if (r.requiresConfirmation) {
+        pendingPick = { capture: cap, active: r.active, incoming: r.incoming, count: res.count };
+        toast('Captured ' + res.count + ' question(s) from ' + (r.incoming.host || 'this page') +
+          '. Confirm in the Cola dock to switch sources.', 'warn');
+        return;
+      }
+      var msg = 'Captured ' + res.count + ' question(s) in "' + group.name + '".';
+      if (res.skipped) msg += ' ' + res.skipped + ' empty answer(s) skipped.';
+      if (res.single) msg += ' Only one item was found — check the page or pick again to merge more items.';
+      if (r.switched) msg += ' Previous capture kept in the source list.';
+      toast(msg, res.single ? 'warn' : 'success');
     });
   }
 
-  function startPicker() {
+  function startPicker(opts) {
     if (pick.active) return { active: true };
+    pick.replaceSource = !!(opts && opts.replaceSource);
     pick.active = true;
     pick.step = 'title';
     pick.qEl = null;
@@ -1096,17 +1400,18 @@
   }
 
   // ---------------------------------------------------------------- snapshot / selection
-  function getSnapshot() { return getStore(KEY_SNAPSHOT); }
   function reconcileSelection(snap, sel) {
     var groups = (snap && snap.groups) || [];
     var ids = groups.map(function (g) { return g.id; });
     var next = sel
       ? {
+          sourceId: (snap && snap.id) || sel.sourceId || null,
           groupIds: (sel.groupIds || []).slice(),
           names: Object.assign({}, sel.names || {}),
           mapping: Object.assign({}, sel.mapping || {}),
           clean: sel.clean !== false,
-          snapshotAt: (snap && snap.capturedAt) || sel.snapshotAt || null
+          snapshotAt: (snap && snap.capturedAt) || sel.snapshotAt || null,
+          updatedAt: sel.updatedAt || nowIso()
         }
       : defaultSelection(snap);
     // A group is "known" when the selection already has a name entry or the id
@@ -1126,38 +1431,264 @@
       if (!next.names[g.id]) next.names[g.id] = g.name;
       if (!known[g.id]) next.groupIds.push(g.id);
     });
+    next.sourceId = (snap && snap.id) || next.sourceId || null;
     return next;
   }
-  function syncSelectionToSnapshot(snap) {
-    return getStore(KEY_SELECTION).then(function (sel) {
-      return setStore(KEY_SELECTION, reconcileSelection(snap, sel));
+  function persistArchive(archive) {
+    if (!archive || !archive.sources || !archive.sources.length) {
+      return Promise.all([delStore(KEY_SNAPSHOT), delStore(KEY_SELECTION)]).then(function () { return null; });
+    }
+    archive.version = SNAPSHOT_VERSION;
+    var src = activeSource(archive);
+    if (!src) {
+      return Promise.all([delStore(KEY_SNAPSHOT), delStore(KEY_SELECTION)]).then(function () { return null; });
+    }
+    archive.activeSourceId = src.id;
+    src.selection = reconcileSelection(src, src.selection || null);
+    return setStore(KEY_SNAPSHOT, archive)
+      .then(function () { return setStore(KEY_SELECTION, src.selection); })
+      .then(function () { return archive; });
+  }
+  function loadArchive() {
+    return Promise.all([getStore(KEY_SNAPSHOT), getStore(KEY_SELECTION)]).then(function (r) {
+      var raw = r[0], legacySelection = r[1];
+      if (!raw || typeof raw !== 'object') return null;
+      var archive = normalizeSnapshot(raw, legacySelection);
+      if (!archive) return null;
+      if (raw.version === SNAPSHOT_VERSION && Array.isArray(raw.sources)) return archive;
+      // Persist the migration once, so source ids and selections stay stable.
+      return persistArchive(archive).then(function () { return archive; });
     });
   }
-  function saveSnapshot(snap) {
+  function getSnapshot() {
+    return loadArchive().then(function (archive) { return snapshotView(archive); });
+  }
+  function saveSnapshot(snap, opts) {
+    opts = opts || {};
     if (!snap) return Promise.resolve(null);
-    snap.version = snap.version || VERSION;
-    snap.capturedAt = snap.capturedAt || nowIso();
-    recount(snap);
-    return setStore(KEY_SNAPSHOT, snap)
-      .then(function () { return syncSelectionToSnapshot(snap); })
-      .then(function () { return snap; });
+    // Full v3 archive (e.g. import): every source must keep its groups.
+    if (Array.isArray(snap.sources) && !Array.isArray(snap.groups)) {
+      var full = normalizeSnapshot(snap, null);
+      if (!full) return persistArchive(null);
+      full.sources.forEach(function (s) { recount(s); });
+      return persistArchive(full).then(function () { return snapshotView(full); });
+    }
+    return loadArchive().then(function (archive) {
+      archive = archive || emptyArchive();
+      var url = stripHash(snap.sourceUrl || pageUrlNow());
+      var key = snap.sourceKey || sourceKeyFromUrl(url);
+      var previous = activeSource(archive);
+      var src = findSourceByKey(archive, key);
+      var isNew = !src;
+      if (isNew) {
+        src = newSource({
+          id: snap.id,
+          sourceKey: key,
+          sourceUrl: url,
+          sourceTitle: snap.sourceTitle,
+          mode: snap.mode,
+          capturedAt: snap.capturedAt,
+          groups: snap.groups || [],
+          warnings: snap.warnings,
+          mixed: snap.mixed,
+          selection: snap.selection || null
+        });
+        archive.sources.push(src);
+      } else {
+        if (Array.isArray(snap.groups)) src.groups = snap.groups;
+        if (snap.sourceTitle) src.sourceTitle = snap.sourceTitle;
+        if (snap.mode) src.mode = snap.mode;
+        if (snap.mixed != null) src.mixed = !!snap.mixed;
+        src.sourceUrl = url || src.sourceUrl;
+        src.origin = sourceOriginFromUrl(src.sourceUrl);
+        src.capturedAt = snap.capturedAt || nowIso();
+        src.updatedAt = nowIso();
+      }
+      (src.groups || []).forEach(function (g) {
+        if (!g) return;
+        if (!g.sourceKey) g.sourceKey = src.key;
+        if (!g.pageUrl) g.pageUrl = url || src.sourceUrl;
+      });
+      src.selection = reconcileSelection(src, snap.selection || src.selection || null);
+      if (opts.activate !== false) {
+        if (previous && previous.id !== src.id) archive.previousSourceId = previous.id;
+        archive.activeSourceId = src.id;
+      }
+      recount(src);
+      return persistArchive(archive).then(function () { return snapshotView(archive); });
+    });
   }
-  function clearSnapshot() {
-    return Promise.all([delStore(KEY_SNAPSHOT), delStore(KEY_SELECTION)]);
+  function clearSnapshot(opts) {
+    opts = opts || {};
+    if (opts.all) return persistArchive(null);
+    return removeSource(opts.sourceId || null);
   }
+  function clearAllSnapshots() { return persistArchive(null); }
   function defaultSelection(snap) {
-    var sel = { updatedAt: nowIso(), groupIds: [], names: {}, mapping: {}, clean: true };
+    var sel = {
+      sourceId: (snap && snap.id) || null,
+      snapshotAt: (snap && snap.capturedAt) || null,
+      updatedAt: nowIso(),
+      groupIds: [],
+      names: {},
+      mapping: {},
+      clean: true
+    };
     (snap && snap.groups || []).forEach(function (g) {
       sel.groupIds.push(g.id);
       sel.names[g.id] = g.name;
     });
     return sel;
   }
-  function getSelection() { return getStore(KEY_SELECTION); }
+  function getSelection() {
+    return loadArchive().then(function (archive) {
+      if (!archive) return getStore(KEY_SELECTION);
+      var src = activeSource(archive);
+      return src ? reconcileSelection(src, src.selection || null) : null;
+    });
+  }
   function setSelection(sel) {
     if (!sel) return Promise.resolve(null);
-    sel.updatedAt = nowIso();
-    return setStore(KEY_SELECTION, sel).then(function () { return sel; });
+    return loadArchive().then(function (archive) {
+      if (!archive || !activeSource(archive)) {
+        sel.updatedAt = nowIso();
+        return setStore(KEY_SELECTION, sel).then(function () { return sel; });
+      }
+      var src = activeSource(archive);
+      var next = reconcileSelection(src, sel);
+      src.selection = next;
+      return persistArchive(archive).then(function () { return next; });
+    });
+  }
+  function switchSource(id) {
+    return loadArchive().then(function (archive) {
+      if (!archive) return null;
+      var src = findSourceById(archive, id);
+      if (!src) throw new Error('FAQ source not found.');
+      var current = activeSource(archive);
+      if (current && current.id !== src.id) archive.previousSourceId = current.id;
+      archive.activeSourceId = src.id;
+      src.selection = reconcileSelection(src, src.selection || null);
+      return persistArchive(archive).then(function () { return snapshotView(archive); });
+    });
+  }
+  function removeSource(id) {
+    return loadArchive().then(function (archive) {
+      if (!archive) return null;
+      var target = id ? findSourceById(archive, id) : activeSource(archive);
+      if (!target) return snapshotView(archive);
+      archive.sources = archive.sources.filter(function (s) { return s.id !== target.id; });
+      if (archive.previousSourceId === target.id) archive.previousSourceId = null;
+      if (archive.activeSourceId === target.id) {
+        var next = archive.previousSourceId ? findSourceById(archive, archive.previousSourceId) : null;
+        if (!next) next = archive.sources[archive.sources.length - 1] || null;
+        archive.activeSourceId = next ? next.id : null;
+        archive.previousSourceId = null;
+      }
+      if (!archive.sources.length) return persistArchive(null);
+      return persistArchive(archive).then(function () { return snapshotView(archive); });
+    });
+  }
+  function mergeCaptureIntoSource(src, cap) {
+    var pageUrl = stripHash(cap.sourceUrl || '');
+    var incoming = cap.groups || [];
+    var groups = src.groups || [];
+    if ((cap.mode || 'auto') === 'auto') {
+      // Re-detect refreshes the auto groups of the same page. Auto groups from
+      // other pages of the origin and manual picks are preserved.
+      groups = groups.filter(function (g) {
+        if (String(g.sourceHint || '').indexOf('picker:') === 0) return true;
+        var gp = stripHash(g.pageUrl || '');
+        return !!gp && gp !== pageUrl;
+      });
+    }
+    incoming.forEach(function (g) {
+      if (!g) return;
+      g.sourceKey = src.key;
+      if (!g.pageUrl) g.pageUrl = pageUrl;
+      var at = -1;
+      groups.forEach(function (x, i) {
+        if ((g.id && x.id === g.id) || (x.sourceHint && x.sourceHint === g.sourceHint)) at = i;
+      });
+      if (at >= 0) groups[at] = g; else groups.push(g);
+    });
+    src.groups = groups;
+  }
+  function applyCapture(cap, opts) {
+    opts = opts || {};
+    return loadArchive().then(function (archive) {
+      var url = stripHash(cap.sourceUrl || pageUrlNow());
+      var key = cap.sourceKey || sourceKeyFromUrl(url);
+      var host = sourceHostFromKey(key);
+      var active = archive && activeSource(archive);
+      var existing = archive && findSourceByKey(archive, key);
+      // A brand-new origin never replaces the current capture without an
+      // explicit confirmation. Re-capturing an archived origin is safe: it
+      // only activates that source again (nothing is lost).
+      if (active && active.key !== key && !existing && !opts.replaceSource) {
+        return {
+          requiresConfirmation: true,
+          active: sourceSummary(active),
+          incoming: { key: key, host: host, url: url },
+          archive: archive
+        };
+      }
+      if (!archive) archive = emptyArchive();
+      var src = existing;
+      var switched = false;
+      if (!src) {
+        src = newSource({
+          sourceKey: key,
+          sourceUrl: url,
+          sourceTitle: cap.sourceTitle,
+          mode: cap.mode,
+          capturedAt: cap.capturedAt,
+          groups: []
+        });
+        archive.sources.push(src);
+      }
+      if (active && active.id !== src.id) {
+        archive.previousSourceId = active.id;
+        switched = true;
+      }
+      // A mixed legacy capture cannot be attributed group by group. A fresh
+      // capture of its origin replaces it instead of inheriting stale groups.
+      if (src.mixed) src.groups = [];
+      mergeCaptureIntoSource(src, cap);
+      src.sourceUrl = url || src.sourceUrl;
+      src.origin = sourceOriginFromUrl(src.sourceUrl);
+      if (cap.sourceTitle) src.sourceTitle = cap.sourceTitle;
+      src.mode = cap.mode || src.mode || 'auto';
+      src.capturedAt = cap.capturedAt || nowIso();
+      src.updatedAt = nowIso();
+      src.mixed = false;
+      src.selection = reconcileSelection(src, src.selection || null);
+      archive.activeSourceId = src.id;
+      recount(src);
+      return persistArchive(archive).then(function () {
+        return {
+          archive: archive,
+          view: snapshotView(archive),
+          source: sourceSummary(src),
+          switched: switched,
+          previousSourceId: archive.previousSourceId || null
+        };
+      });
+    });
+  }
+  function getPendingPick() {
+    if (!pendingPick) return null;
+    return { active: pendingPick.active, incoming: pendingPick.incoming, count: pendingPick.count };
+  }
+  function applyPendingPick() {
+    if (!pendingPick) return Promise.resolve(null);
+    var cap = pendingPick.capture;
+    pendingPick = null;
+    return applyCapture(cap, { replaceSource: true });
+  }
+  function discardPendingPick() {
+    pendingPick = null;
+    return Promise.resolve(null);
   }
   function groupSelected(sel, gid) {
     if (!sel || !Array.isArray(sel.groupIds)) return true;
@@ -1176,11 +1707,17 @@
     return null;
   }
   function buildPlan() {
-    return Promise.all([getSnapshot(), getSelection()]).then(function (r) {
-      var snap = r[0], sel = r[1];
+    return loadArchive().then(function (archive) {
+      var snap = archive && activeSource(archive);
+      var sel = snap ? reconcileSelection(snap, snap.selection || null) : null;
       var plan = { lists: [], totals: { lists: 0, questions: 0, skipped: 0 } };
       if (!snap || !snap.groups || !snap.groups.length) {
         plan.error = 'No FAQ capture saved yet.';
+        return plan;
+      }
+      plan.source = sourceSummary(snap);
+      if (snap.mixed) {
+        plan.error = 'This capture mixes origins. Clear it in the FAQ tab and capture the page again.';
         return plan;
       }
       var existing = findExistingLists();
@@ -1227,13 +1764,16 @@
   }
 
   async function startBuild(owner) {
-    var snap = await getSnapshot();
-    var sel = await getSelection();
+    var archive = await loadArchive();
+    var snap = archive && activeSource(archive);
     if (!snap || !snap.groups || !snap.groups.length) throw new Error('No FAQ capture saved. Capture a page first.');
+    if (snap.mixed) throw new Error('This capture mixes origins. Clear it in the FAQ tab and capture the page again.');
     // Defensive re-count: fills htmlClean for snapshots that only carry
     // htmlRaw (imported/older captures) before anything is pushed to the CMS.
     recount(snap);
-    sel = reconcileSelection(snap, sel);
+    var sel = reconcileSelection(snap, snap.selection || null);
+    snap.selection = sel;
+    await persistArchive(archive);
     if (!isFaqListPage()) throw new Error('Open the destination Faq List page first.');
     var active = await getRun();
     if (active && !active.finished && !active.cancelled) throw new Error('A FAQ run is already active. Cancel or finish it first.');
@@ -1288,7 +1828,7 @@
       trace: []
     };
     tabBindRun(KEY_RUN, st, owner);
-    trace(st, 'start: ' + queue.length + ' list(s) from ' + (snap.sourceUrl || '?'));
+    trace(st, 'start: ' + queue.length + ' list(s) from ' + (snap.host || snap.sourceUrl || '?'));
     await saveRun(st);
     // Fire and forget: the first click navigates, so the response goes first.
     setTimeout(function () {
@@ -2132,13 +2672,28 @@
       startPicker: startPicker,
       cancelPicker: cancelPicker,
       isPicking: isPicking,
+      // source identity / archive
+      sourceKey: sourceKeyFromUrl,
+      sourceInfo: sourceInfo,
+      sourceHost: sourceHostFromKey,
+      getPageInfo: getPageInfo,
+      activeSource: function () { return getSnapshot().then(function (view) { return view ? sourceSummary(view) : null; }); },
+      getSources: function () { return getSnapshot().then(function (view) { return (view && view.sources) || []; }); },
+      switchSource: switchSource,
+      removeSource: removeSource,
+      applyCapture: applyCapture,
+      getPendingPick: getPendingPick,
+      applyPendingPick: applyPendingPick,
+      discardPendingPick: discardPendingPick,
       // snapshot / selection
       getSnapshot: getSnapshot,
       saveSnapshot: saveSnapshot,
       clearSnapshot: clearSnapshot,
+      clearAllSnapshots: clearAllSnapshots,
       getSelection: getSelection,
       setSelection: setSelection,
       defaultSelection: defaultSelection,
+      normalizeSnapshot: normalizeSnapshot,
       // build
       findExistingLists: findExistingLists,
       findRowByName: findRowByName,
@@ -2186,6 +2741,39 @@
               isCmsFaqPage: !!isCmsFaqPage()
             });
             return;
+          case 'FAQ_PAGE_INFO':
+            sendResponse({ success: true, result: getPageInfo() });
+            return;
+          case 'FAQ_SNAPSHOT':
+            respond(getSnapshot());
+            return true;
+          case 'FAQ_SELECTION_GET':
+            respond(getSelection());
+            return true;
+          case 'FAQ_SELECTION_SET':
+            respond(setSelection(req.selection || null));
+            return true;
+          case 'FAQ_CAPTURE_APPLY':
+            respond(applyCapture(req.capture || {}, req.opts || {}));
+            return true;
+          case 'FAQ_SOURCE_SWITCH':
+            respond(switchSource(req.id));
+            return true;
+          case 'FAQ_SOURCE_REMOVE':
+            respond(removeSource(req.id || null));
+            return true;
+          case 'FAQ_CLEAR':
+            respond(clearSnapshot(req.opts || {}));
+            return true;
+          case 'FAQ_PENDING_GET':
+            sendResponse({ success: true, result: getPendingPick() });
+            return;
+          case 'FAQ_PENDING_APPLY':
+            respond(applyPendingPick());
+            return true;
+          case 'FAQ_PENDING_DISCARD':
+            respond(discardPendingPick());
+            return true;
           case 'FAQ_DETECT':
             sendResponse({ success: true, result: detectOriginGroups() });
             return;
