@@ -118,7 +118,7 @@
         function textareaFallback() {
           ta.value = payload;
           fireFieldEvents(ta);
-          return { ok: true, mode: 'textarea', waited: waitMs > 0 };
+          return { ok: true, mode: 'textarea', waited: waitMs > 0, echoLen: (ta.value || '').length };
         }
         function attempt() {
           let cm = null;
@@ -127,8 +127,12 @@
             try {
               cm.setValue(payload);
               if (typeof cm.save === 'function') cm.save();
+              // v0.15.6: same guarantee as the WYSIWYG path — the form posts
+              // the live textarea, so it must carry the payload even if the
+              // CodeMirror instance is bound to a detached field copy.
+              ta.value = payload;
               fireFieldEvents(ta);
-              finish({ ok: true, mode: 'codemirror' });
+              finish({ ok: true, mode: 'codemirror', echoLen: (ta.value || '').length });
             } catch (e) {
               finish(textareaFallback());
             }
@@ -199,7 +203,7 @@
           // init, so writing the field is the safe last resort.
           ta.value = payload;
           fireFieldEvents(ta);
-          return { ok: true, mode: 'textarea', waited: waitMs > 0 };
+          return { ok: true, mode: 'textarea', waited: waitMs > 0, echoLen: (ta.value || '').length };
         }
         function attempt() {
           const editor = findWysiwygEditor(ta);
@@ -211,8 +215,15 @@
                 const tmce = window.tinymce || window.tinyMCE;
                 if (tmce && typeof tmce.triggerSave === 'function') tmce.triggerSave();
               } catch (_) {}
+              // v0.15.6: the CMS form posts the textarea field. Live evidence
+              // (Avianca): setContent on a registered editor did not persist,
+              // while a plain textarea write did — some editor setups keep
+              // the instance bound to a detached copy of the field (ASP.NET
+              // updatepanels re-create the node). The live textarea must
+              // carry the payload no matter which path ran.
+              ta.value = payload;
               fireFieldEvents(ta);
-              finish({ ok: true, mode: 'tinymce' });
+              finish({ ok: true, mode: 'tinymce', echoLen: (ta.value || '').length });
             } catch (e) {
               finish(textareaFallback());
             }

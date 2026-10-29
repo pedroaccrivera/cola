@@ -810,3 +810,28 @@ editor), `paste-history` and `inject` (payload + MAIN result/mode).
 - All other harnesses (`faq-capture`, `faq-lite`, `faq-dock-smoke`,
   `background-toggle-smoke`, `faq-e2e`) pass.
 - `npm run release` builds `cola-0.15.5.zip`; manifest reports `0.15.5`.
+
+### 0.15.6 - Always write the live textarea
+
+**Problem.** With 0.15.5 the clone trace settled it live (Avianca, one page,
+three WYSIWYG modules): the API path reported `{"ok":true,"mode":"tinymce"}`
+for two modules and those pasted **nothing**, while one module whose editor
+never registered reported `mode:"textarea"` and pasted **correctly**. The
+registered editor instance is evidently not bound to the textarea the CMS
+form submits — consistent with ASP.NET updatepanels re-creating the field
+node so the editor stays attached to a detached copy.
+
+**Fix.** Every injection path now ends by writing the payload to the live
+textarea found in the DOM (the field the form posts), after the editor API
+work: `setContent` → `editor.save()` → `triggerSave()` → `ta.value = payload`
+→ input/change events (CodeMirror path mirrored). Results carry `echoLen`
+(the textarea length right after the write) so the `[cola:clone][inject]`
+trace proves the field holds the payload.
+
+**Verified**
+- `node test/editor-wait-smoke.js`: new "detached editor" scenario — a
+  registered TinyMCE writing to a detached field clone, with the live
+  textarea still receiving the payload; `echoLen` asserted on all modes.
+- All other harnesses (`faq-capture`, `faq-lite`, `faq-dock-smoke`,
+  `background-toggle-smoke`, `faq-e2e`) pass.
+- `npm run release` builds `cola-0.15.6.zip`; manifest reports `0.15.6`.
