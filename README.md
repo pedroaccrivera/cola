@@ -1,4 +1,4 @@
-# Cola (v0.15.6)
+# Cola (v0.15.9)
 
 **Cola** is a lightweight Google Chrome Extension (Manifest V3) built to clone and duplicate full module configurations in the Q4 CMS (Evergreen and Legacy) across pages, sections, and client projects with a single click.
 
@@ -61,6 +61,8 @@ Follow these steps to load the extension in Developer Mode:
 
 ### 7. Bulk Inactivate List Items
 - Scan a CMS list grid on the current page or across all pages (page-scope selector, this-page default; all-pages keeps the directed pager walk with guaranteed termination), then inactivate every pending item: unchecks each item's Active box and clicks Save per item, verifying the checkbox on the reloaded item page. Cancel/Resume anytime, FAB controls, last-run report. Reversible — items can be re-activated.
+- **Date-range filter** (v0.15.9): restrict a run to items **Before X**, **Between X and Y**, or **After Z** (bounds inclusive; All is the default). The date column is auto-detected from the list header (`Report Date`, `Data`…) and can be overridden. The filter is snapshotted on the scan, so the pending count and the run only touch in-range items; rows without a parseable date are excluded and reported.
+- **"Test" junk filter** (v0.15.9, **on by default**): skips colleagues' throwaway test items — a row whose **name contains a "Test" word** and whose **author is neither the current CMS user nor a system account** (`system`/`magneto`, the company crawler). Your own, system and magneto test items are kept. Name/author columns are auto-detected from the header; uncheck the box in the Bulk tab to include everything.
 
 ### 8. FAQ Cloner (v0.15.2)
 - **Capture** on any FAQ page (e.g. an investor site): **Detect** understands Q4 Evergreen `.evergreen-faq` widgets plus generic `<details>`, `<dl>`, `[aria-expanded]` and sectioned accordions/lists (one page with several FAQ sections sharing the same item shape) — for sectioned blocks, Detect creates one group per heading. **Pick manually** uses a DevTools-style element picker — hover outlines the element with its selector/size, page clicks are blocked while picking, and clicking the question title auto-expands a collapsed answer so the second click can select it. On a sectioned page, **one pick captures every section** of the same block (picked section + siblings), so you don't have to point at each one. Picker and auto-detect groups for the same section replace each other instead of duplicating. Each pick adds or replaces groups in the capture.

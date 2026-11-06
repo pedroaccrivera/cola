@@ -39,6 +39,9 @@
     bulkState: 'q4_bulk_inact_state',
     bulkLast: 'q4_bulk_inact_last',
     bulkScope: 'q4_bulk_scope',
+    bulkDateFilter: 'q4_bulk_date_filter',
+    bulkDateCol: 'q4_bulk_date_col',
+    bulkJunkFilter: 'q4_bulk_junk_filter',
     auditLog: 'q4_audit_log',
     restorePoints: 'q4_restore_points',
     personBulk: 'q4_person_bulk',
@@ -136,6 +139,9 @@
     bulkState: null,
     bulkLast: null,
     bulkScope: 'single',
+    bulkDateFilter: null,
+    bulkDateCol: null,
+    bulkJunkFilter: null,
     auditLog: [],
     restorePoints: [],
     auditSelected: null,
@@ -240,7 +246,7 @@
     },
 
     async refresh() {
-      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste, KEYS.brandingSel, KEYS.bulkScan, KEYS.bulkState, KEYS.bulkLast, KEYS.bulkScope, KEYS.auditLog, KEYS.restorePoints, KEYS.state,
+      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste, KEYS.brandingSel, KEYS.bulkScan, KEYS.bulkState, KEYS.bulkLast, KEYS.bulkScope, KEYS.bulkDateFilter, KEYS.bulkDateCol, KEYS.bulkJunkFilter, KEYS.auditLog, KEYS.restorePoints, KEYS.state,
         KEYS.faqSnapshot, KEYS.faqSelection, KEYS.faqRun, KEYS.faqLast];
       var r = await storageGet(keys);
       this.lanes.module = r[KEYS.module] || null;
@@ -257,6 +263,9 @@
       this.bulkState = r[KEYS.bulkState] || null;
       this.bulkLast = r[KEYS.bulkLast] || null;
       this.bulkScope = (r[KEYS.bulkScope] === 'all') ? 'all' : 'single';
+      this.bulkDateFilter = r[KEYS.bulkDateFilter] || null;
+      this.bulkDateCol = r[KEYS.bulkDateCol] || null;
+      this.bulkJunkFilter = (r[KEYS.bulkJunkFilter] === false) ? false : true;
       this.auditLog = r[KEYS.auditLog] || [];
       this.restorePoints = r[KEYS.restorePoints] || [];
       this.faqSnapshot = r[KEYS.faqSnapshot] || null;
@@ -999,6 +1008,37 @@
       await storageSet({ [KEYS.bulkScope]: this.bulkScope });
       this.render();
     },
+    // ---------- date filter (v0.11.2) ----------
+    async bulkSetDateMode(mode) {
+      var f = Object.assign({ mode: 'all', from: '', to: '' }, this.bulkDateFilter || {});
+      f.mode = (mode === 'before' || mode === 'between' || mode === 'after') ? mode : 'all';
+      this.bulkDateFilter = f;
+      await storageSet({ [KEYS.bulkDateFilter]: f });
+      this.render();
+    },
+    async bulkSetDatePart(part, value) {
+      var f = Object.assign({ mode: 'all', from: '', to: '' }, this.bulkDateFilter || {});
+      if (part === 'from') f.from = value || '';
+      else if (part === 'to') f.to = value || '';
+      this.bulkDateFilter = f;
+      await storageSet({ [KEYS.bulkDateFilter]: f });
+      // No re-render: keep the native date input focused/picking.
+    },
+    async bulkSetDateCol(label) {
+      var headers = (this.bulkScan && this.bulkScan.headers) || [];
+      var match = null;
+      for (var i = 0; i < headers.length; i++) {
+        if (headers[i].label === label) { match = { index: headers[i].index, label: headers[i].label }; break; }
+      }
+      this.bulkDateCol = match;
+      await storageSet({ [KEYS.bulkDateCol]: match });
+      this.render();
+    },
+    async bulkSetJunkFilter(on) {
+      this.bulkJunkFilter = !!on;
+      await storageSet({ [KEYS.bulkJunkFilter]: this.bulkJunkFilter });
+      this.render();
+    },
     async bulkScanStart() {
       try {
         if (!window.Q4BulkInact) throw new Error('Bulk module not loaded. Reload the page.');
@@ -1427,6 +1467,8 @@
         else if (a === 'faq-run-resume') this.faqRunResume();
         else if (a === 'faq-run-claim') this.faqRunClaim();
         else if (a === 'bulk-scope') this.bulkSetScope(t.getAttribute('data-cola-scope'));
+        else if (a === 'bulk-date-mode') this.bulkSetDateMode(t.getAttribute('data-cola-date-mode'));
+        else if (a === 'bulk-junk-toggle') this.bulkSetJunkFilter(!(this.bulkJunkFilter !== false));
         else if (a === 'bulk-scan') this.bulkScanStart();
         else if (a === 'bulk-scan-cancel') this.bulkCancelScan();
         else if (a === 'bulk-resume') this.bulkResume();
@@ -1459,6 +1501,8 @@
         else if (e.target.matches('[data-cola-faq-bname]')) this.faqGroupRename(e.target.getAttribute('data-cola-faq-bname'), e.target.value);
         else if (e.target.matches('[data-cola-faq-map]')) this.faqSetMapping(e.target.getAttribute('data-cola-faq-map'), e.target.value);
         else if (e.target.matches('[data-cola-faq-source]')) this.faqSwitchSource(e.target.value);
+        else if (e.target.matches('[data-cola-date]')) this.bulkSetDatePart(e.target.getAttribute('data-cola-date'), e.target.value);
+        else if (e.target.matches('[data-cola-date-col]')) this.bulkSetDateCol(e.target.value);
       });
       // resize grip (delegated: render() rebuilds the innerHTML on every refresh,
       // so a listener bound to the grip element itself would be lost)
@@ -2488,6 +2532,80 @@
       var pending = scanDone ? (totals.pending || 0) : 0;
       var errCount = st ? Object.keys(st.errors || {}).length : 0;
 
+      // v0.11.2: date filter. Pref state + the scan's detected column/headers.
+      var dateF = Object.assign({ mode: 'all', from: '', to: '' }, this.bulkDateFilter || {});
+      var dateMode = dateF.mode;
+      var dateActive = dateMode !== 'all';
+      var dateHeaders = (scan && scan.headers) || [];
+      var dateColLabel = (scan && scan.dateCol && scan.dateCol.label) || null;
+      var overrideLabel = (this.bulkDateCol && this.bulkDateCol.label) || '';
+      var noDateInfo = (scan && scan.done && (totals.noDate || 0)) ? (', ' + totals.noDate + ' without a date') : '';
+      function fmtInput(v) {
+        var m2 = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        return m2 ? (m2[2] + '/' + m2[3] + '/' + m2[1]) : (v || '?');
+      }
+      var dateRangeText = !dateActive ? ''
+        : dateMode === 'before' ? ('before ' + fmtInput(dateF.from))
+          : dateMode === 'after' ? ('after ' + fmtInput(dateF.to))
+            : (fmtInput(dateF.from) + ' – ' + fmtInput(dateF.to));
+      // The scan snapshots its filter; counts only reflect it until it is re-run.
+      var scanFilter = Object.assign({ mode: 'all', from: '', to: '' }, (scan && scan.dateFilter) || {});
+      var dateStale = dateActive && scanDone &&
+        (scanFilter.mode !== dateF.mode || scanFilter.from !== dateF.from || scanFilter.to !== dateF.to);
+      var dateSection =
+        '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">' + ic('listChecks', 'ic--sm') + 'Date filter</span><span class="cola-muted">optional · needs a new scan</span></div>' +
+        '<div class="cola-split" style="max-width:340px">' +
+          '<button class="cola-split__half' + (dateMode === 'all' ? ' cola-split__half--primary' : '') + '" data-cola-action="bulk-date-mode" data-cola-date-mode="all">All</button>' +
+          '<button class="cola-split__half' + (dateMode === 'before' ? ' cola-split__half--primary' : '') + '" data-cola-action="bulk-date-mode" data-cola-date-mode="before">Before</button>' +
+          '<button class="cola-split__half' + (dateMode === 'between' ? ' cola-split__half--primary' : '') + '" data-cola-action="bulk-date-mode" data-cola-date-mode="between">Between</button>' +
+          '<button class="cola-split__half' + (dateMode === 'after' ? ' cola-split__half--primary' : '') + '" data-cola-action="bulk-date-mode" data-cola-date-mode="after">After</button>' +
+        '</div>' +
+        (dateActive
+          ? '<div class="cola-inputrow" style="align-items:center;gap:8px">' +
+              ((dateMode === 'before' || dateMode === 'between')
+                ? '<label class="cola-muted" style="font-size:11px">From <input class="cola-input" type="date" data-cola-date="from" value="' + esc(dateF.from || '') + '"></label>'
+                : '') +
+              ((dateMode === 'between' || dateMode === 'after')
+                ? '<label class="cola-muted" style="font-size:11px">' + (dateMode === 'after' ? 'After' : 'To') + ' <input class="cola-input" type="date" data-cola-date="to" value="' + esc(dateF.to || '') + '"></label>'
+                : '') +
+            '</div>'
+          : '') +
+        (dateHeaders.length
+          ? '<label class="cola-muted" style="font-size:11px;display:flex;gap:6px;align-items:center">Date column ' +
+              '<select class="cola-input" data-cola-date-col>' +
+                '<option value=""' + (overrideLabel ? '' : ' selected') + '>Auto' + (dateColLabel ? ' (' + esc(dateColLabel) + ')' : '') + '</option>' +
+                dateHeaders.map(function (h) {
+                  return '<option value="' + esc(h.label) + '"' + (overrideLabel && h.label === overrideLabel ? ' selected' : '') + '>' + esc(h.label) + '</option>';
+                }).join('') +
+              '</select></label>'
+          : '') +
+        (dateActive && scanDone && dateStale
+          ? '<div class="cola-banner cola-banner--warn">' + ic('warning', 'ic--sm') + '<span>Date filter changed — run Scan again to apply it (counts below still reflect the last scan).</span></div>'
+          : '') +
+        (dateActive && scanDone && dateColLabel && !dateStale
+          ? '<div class="cola-banner cola-banner--info">' + ic('magnifier', 'ic--sm') + '<span>Only items ' + esc(dateRangeText) + ' (' + esc(dateColLabel) + ') count as pending' + esc(noDateInfo) + '.</span></div>'
+          : '');
+
+      // v0.11.3: "Test" junk filter (default ON).
+      var junkOn = this.bulkJunkFilter !== false;
+      var scanJunkOn = !(scan && scan.junkFilter === false);
+      var junkStale = scanDone && (junkOn !== scanJunkOn);
+      var junkCols = scan ? [scan.nameCol && scan.nameCol.label, scan.authorCol && scan.authorCol.label].filter(Boolean).join(' / ') : '';
+      var junkUser = (scan && scan.currentUser) || '';
+      var junkSection =
+        '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">' + ic('listChecks', 'ic--sm') + 'Test items</span><span class="cola-muted">needs a new scan</span></div>' +
+        '<button class="cola-check ' + (junkOn ? 'on' : '') + '" data-cola-action="bulk-junk-toggle" role="checkbox" aria-checked="' + junkOn + '">' +
+          '<span class="cola-check__box">' + ic('check', 'ic--sm') + '</span>' +
+          '<span class="cola-check__t"><span class="cola-check__n">Skip other people\u2019s \u201CTest\u201D items</span>' +
+          '<span class="cola-check__s">' + (junkCols ? esc(junkCols) + (junkUser ? ' \u00b7 you are ' + esc(junkUser) : '') : 'keeps yours, system &amp; magneto') + '</span></span>' +
+        '</button>' +
+        (junkStale
+          ? '<div class="cola-banner cola-banner--warn">' + ic('warning', 'ic--sm') + '<span>Test filter changed \u2014 run Scan again to apply it.</span></div>'
+          : '') +
+        (junkOn && scanDone && !junkStale && (totals.junk || 0) > 0
+          ? '<div class="cola-banner cola-banner--info">' + ic('magnifier', 'ic--sm') + '<span>' + totals.junk + ' \u201CTest\u201D item(s) from other authors are skipped.</span></div>'
+          : '');
+
       var scopeSel =
         '<div class="cola-split" style="max-width:260px">' +
           '<button class="cola-split__half' + (scope === 'single' ? ' cola-split__half--primary' : '') + '" data-cola-action="bulk-scope" data-cola-scope="single">This page</button>' +
@@ -2497,7 +2615,7 @@
       var scanStatus = !scan
         ? '<div class="cola-muted">Open a CMS list page and click Scan.</div>'
         : (scanDone
-            ? '<div class="cola-banner cola-banner--ok">' + ic('checkCircle', 'ic--sm') + '<span>Scan complete' + (scan.scope === 'single' && scan.scopePage != null ? ' (page ' + scan.scopePage + ')' : '') + ': ' + (totals.pending || 0) + ' pending, ' + (totals.inactivated || 0) + ' already inactive' + (scan.scope === 'single' ? '' : ', across ' + pages + ' page(s)') + '.</span></div>'
+            ? '<div class="cola-banner cola-banner--ok">' + ic('checkCircle', 'ic--sm') + '<span>Scan complete' + (scan.scope === 'single' && scan.scopePage != null ? ' (page ' + scan.scopePage + ')' : '') + ': ' + (totals.pending || 0) + ' pending' + (dateActive && !dateStale ? ' (' + esc(dateRangeText) + ')' : '') + ', ' + (totals.inactivated || 0) + ' already inactive' + esc(noDateInfo) + (scan.scope === 'single' ? '' : ', across ' + pages + ' page(s)') + '.</span></div>'
             : '<div class="cola-banner cola-banner--info">' + ic('arrowClockwise', 'ic--sm') + '<span>Scanning… ' + ((totals.pending || 0) + (totals.inactivated || 0)) + ' rows seen on ' + pages + ' page(s). The tab paginates automatically.</span></div>');
 
       var runStatus = runActive
@@ -2511,17 +2629,19 @@
 
       var proceed = !runActive
         ? (pending > 0
-            ? '<button class="cola-btn cola-btn--primary cola-btn--block" data-cola-action="bulk-inactivate">' + ic('listChecks', 'ic--sm') + 'Inactivate ' + pending + ' item' + (pending === 1 ? '' : 's') + (scan.scope === 'single' && scan.scopePage != null ? ' (page ' + scan.scopePage + ')' : '') + '</button>'
+            ? '<button class="cola-btn cola-btn--primary cola-btn--block" data-cola-action="bulk-inactivate">' + ic('listChecks', 'ic--sm') + 'Inactivate ' + pending + ' item' + (pending === 1 ? '' : 's') + (scan.scope === 'single' && scan.scopePage != null ? ' (page ' + scan.scopePage + ')' : '') + (dateActive && !dateStale ? ' (' + esc(dateRangeText) + ')' : '') + '</button>'
             : (last
-                ? '<div class="cola-banner cola-banner--ok">' + ic('checkCircle', 'ic--sm') + '<span>Last run: ' + (last.inactivated || 0) + ' of ' + (last.total || 0) + ' inactivated' + (last.scope === 'single' && last.scopePage != null ? ' (page ' + last.scopePage + ')' : '') + (Object.keys(last.errors || {}).length ? ' · ' + Object.keys(last.errors).length + ' failed' : '') + '.</span></div>'
+                ? '<div class="cola-banner cola-banner--ok">' + ic('checkCircle', 'ic--sm') + '<span>Last run: ' + (last.inactivated || 0) + ' of ' + (last.total || 0) + ' inactivated' + (last.scope === 'single' && last.scopePage != null ? ' (page ' + last.scopePage + ')' : '') + (last.dateRange ? ' · ' + esc(last.dateRange) : '') + (Object.keys(last.errors || {}).length ? ' · ' + Object.keys(last.errors).length + ' failed' : '') + '.</span></div>'
                 : '<div class="cola-muted">Scan first to see pending items.</div>'))
         : '';
 
       return '<section class="cola-col" aria-label="Bulk inactivate">' +
-        '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('listChecks', 'ic--sm') + 'Bulk inactivate</span><span class="cola-muted">' + (scanDone ? pending + ' pending' : (scope === 'single' ? 'this page' : 'all pages')) + '</span></div>' +
+        '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('listChecks', 'ic--sm') + 'Bulk inactivate</span><span class="cola-muted">' + (scanDone ? pending + ' pending' + (dateActive && !dateStale ? ' · ' + esc(dateRangeText) : '') : (scope === 'single' ? 'this page' : 'all pages')) + '</span></div>' +
         '<div class="cola-col__scroll">' +
           '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">Scope</span><span class="cola-muted">changing scope needs a new scan</span></div>' +
           scopeSel +
+          dateSection +
+          junkSection +
           '<div class="cola-inputrow">' +
             (scanActive
               ? '<button class="cola-btn cola-btn--danger" style="flex:1;justify-content:center" data-cola-action="bulk-scan-cancel">' + ic('pause', 'ic--sm') + 'Cancel scan</button>' +

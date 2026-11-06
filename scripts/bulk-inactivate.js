@@ -19,20 +19,39 @@
  * scan and inherited by the run; single-page mode never sweeps, returning
  * to the scope page via the directed goto jump when a round-trip lands
  * elsewhere.
+ * v0.11.2: date-range filter — the scan detects the list's date column from
+ * the header (`Report Date`, `Data`…; override via `q4_bulk_date_col`) and
+ * snapshots `q4_bulk_date_filter` ({ mode:'all'|'before'|'between'|'after',
+ * from, to }). Only rows whose date is in range (inclusive bounds) count as
+ * pending and enter the run; items without a parseable date are excluded and
+ * reported. Inherited by the run exactly like scope.
+ * v0.11.3: "Test" junk filter (pref `q4_bulk_junk_filter`, default ON) — a row
+ * whose NAME starts a "Test" word and whose AUTHOR is neither the current CMS
+ * user (span#Q4UserAdmin / `Q4WebUserInfo.UserName`) nor the system accounts
+ * `system` / `magneto` is not pending, so colleagues' throwaway test items are
+ * skipped by default. Name/author columns are detected from the header.
  *
  * Storage keys (own namespace):
  *   q4_bulk_scope          - pref 'single'|'all' (absent = 'single')
- *   q4_bulk_inact_scan     - { listUrl, pages:{<n>:{pending,inactivated}}, visited:[n],
- *                        totals:{pending,inactivated}, done, startedAt, updatedAt, trace[],
- *                        scope, scopePage }
- *   q4_bulk_inact_state    - inactivate run (incl. scope/scopePage)
- *   q4_bulk_inact_last     - last run summary { at, inactivated, errors, unactionable, total, scope, scopePage }
+ *   q4_bulk_date_filter    - pref { mode, from:'YYYY-MM-DD', to } (absent = all)
+ *   q4_bulk_date_col       - pref { index, label } override (absent = auto)
+ *   q4_bulk_junk_filter    - pref bool (absent = true; skip others' "Test" rows)
+ *   q4_bulk_inact_scan     - { listUrl, pages:{<n>:{pending,inactivated,noDate,junk}}, visited:[n],
+ *                        totals:{pending,inactivated,noDate,junk}, done, startedAt, updatedAt, trace[],
+ *                        scope, scopePage, headers, dateCol, dateFilter,
+ *                        nameCol, authorCol, junkFilter, currentUser }
+ *   q4_bulk_inact_state    - inactivate run (incl. scope/scopePage, dateCol, dateFilter, nameCol, authorCol, junkFilter, currentUser)
+ *   q4_bulk_inact_last     - last run summary { at, inactivated, errors, unactionable, noDate, junk, total, scope, scopePage, dateRange, dateCol }
  */
 (function () {
   if (typeof window !== 'undefined' && window.Q4BulkInact) return;
 
-  var VERSION = '0.11.1';
+  var VERSION = '0.11.3';
   var SCAN_KEY = 'q4_bulk_inact_scan';
+  var DATE_FILTER_KEY = 'q4_bulk_date_filter';
+  var DATE_COL_KEY = 'q4_bulk_date_col';
+  var JUNK_FILTER_KEY = 'q4_bulk_junk_filter';
+  var SYSTEM_AUTHORS = ['system', 'magneto'];
 
   function norm(s) {
     return String(s == null ? '' : s).trim().replace(/\s+/g, ' ');
@@ -168,8 +187,10 @@
     } catch (_) { return null; }
   }
 
-  function rowInfo(tr) {
-    var out = { editHref: null, itemId: null, title: '', inactivated: false, status: '' };
+  // `cols` is optional: { date, name, author } — each { index, label } or null.
+  function rowInfo(tr, cols) {
+    cols = cols || {};
+    var out = { editHref: null, itemId: null, title: '', name: '', author: '', inactivated: false, status: '', dateRaw: '', dateMs: null };
     try {
       var a = tr.querySelector('td.DataGridItemBorderLeft.grid-list-action a.grid-list-action-edit');
       if (a) {
@@ -181,8 +202,204 @@
       if (cells && cells.length > 1) out.title = norm(cells[1].textContent).slice(0, 80);
       var st = tr.querySelector('.ToDoListLabel');
       if (st) out.status = norm(st.textContent).slice(0, 60);
+      var tds = tr.children;
+      if (cols.date && cols.date.index != null && tds && tds[cols.date.index]) {
+        out.dateRaw = norm(tds[cols.date.index].textContent).slice(0, 40);
+        out.dateMs = parseListDate(out.dateRaw);
+      }
+      if (cols.name && cols.name.index != null && tds && tds[cols.name.index]) {
+        out.name = norm(tds[cols.name.index].textContent).slice(0, 120);
+      }
+      if (cols.author && cols.author.index != null && tds && tds[cols.author.index]) {
+        out.author = norm(tds[cols.author.index].textContent).slice(0, 80);
+      }
     } catch (_) {}
+    if (!out.name) out.name = out.title; // best-effort fallback for the junk filter
     return out;
+  }
+
+  /** Column descriptor bundle for scan/state (missing entries are null). */
+  function colsOf(src) {
+    src = src || {};
+    return { date: src.dateCol || null, name: src.nameCol || null, author: src.authorCol || null };
+  }
+
+  // ---------- date filter (v0.11.2, pure helpers below) ----------
+
+  /** Header cells of the grid (first row), indexed by raw <td>/<th> position. */
+  function headerCols(table) {
+    if (!table) return [];
+    try {
+      var tr = table.querySelector('tr');
+      if (!tr) return [];
+      return Array.prototype.slice.call(tr.children).filter(function (c) {
+        var tag = (c.tagName || '').toLowerCase();
+        return tag === 'td' || tag === 'th';
+      }).map(function (cell, i) {
+        return { index: i, label: norm(cell.textContent).slice(0, 60) };
+      });
+    } catch (_) { return []; }
+  }
+
+  /** First header whose label matches `re`, or null. */
+  function detectColumnByHeader(table, re) {
+    var cols = headerCols(table);
+    for (var i = 0; i < cols.length; i++) {
+      if (re.test(cols[i].label)) return { index: cols[i].index, label: cols[i].label };
+    }
+    return null;
+  }
+
+  /** First header whose label names a date ('Report Date', 'Data'…), or null. */
+  function detectDateColumn(table) {
+    return detectColumnByHeader(table, /\bdate\b|\bdata\b/i);
+  }
+
+  /** First header whose label names the item title ('Report Title', 'Name'…). */
+  function detectNameColumn(table) {
+    return detectColumnByHeader(table, /\btitle\b|\bname\b|\bsubject\b/i);
+  }
+
+  /** First header naming the row author ('Last Modified By', 'Author'…). */
+  function detectAuthorColumn(table) {
+    return detectColumnByHeader(table, /\bmodified by\b|\bauthor\b|\bcreated by\b|\bowner\b/i);
+  }
+
+  /** Auto-detected column, unless the user override still matches this list. */
+  function resolveDateColumn(table, override) {
+    if (override && override.label) {
+      var cols = headerCols(table);
+      for (var i = 0; i < cols.length; i++) {
+        if (norm(cols[i].label) === norm(override.label)) return { index: cols[i].index, label: cols[i].label };
+      }
+    }
+    return detectDateColumn(table);
+  }
+
+  /** 'MM/DD/YYYY' (list format) or ISO 'YYYY-MM-DD' → local midnight ms, else null. */
+  function parseListDate(text) {
+    var s = norm(text);
+    if (!s) return null;
+    // Trailing time/zone tolerated ("08/19/2026 9:00 AM" → 08/19/2026).
+    var m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\b/);
+    if (m) {
+      var mo = parseInt(m[1], 10), d = parseInt(m[2], 10), y = parseInt(m[3], 10);
+      var dt = new Date(y, mo - 1, d);
+      if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+      return dt.getTime();
+    }
+    m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) {
+      var dt2 = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+      return isNaN(dt2.getTime()) ? null : dt2.getTime();
+    }
+    return null;
+  }
+
+  /** 'YYYY-MM-DD' (from <input type="date">) → local midnight ms, else null. */
+  function parseFilterDate(value) {
+    var m = String(value == null ? '' : value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    var dt = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+    return isNaN(dt.getTime()) ? null : dt.getTime();
+  }
+
+  function normalizeDateFilter(raw) {
+    var f = (raw && typeof raw === 'object') ? raw : {};
+    var mode = (f.mode === 'before' || f.mode === 'between' || f.mode === 'after') ? f.mode : 'all';
+    return { mode: mode, from: f.from || '', to: f.to || '' };
+  }
+
+  function isDateFilterActive(filter) {
+    return !!filter && filter.mode !== 'all';
+  }
+
+  /**
+   * Date predicate. Inclusive bounds: between = [from,to]; before = strictly
+   * before `from`; after = strictly after `to`. A null date is excluded
+   * whenever a filter is active.
+   */
+  function dateInRange(ms, filter) {
+    var f = normalizeDateFilter(filter);
+    if (f.mode === 'all') return true;
+    if (ms == null) return false;
+    var from = parseFilterDate(f.from), to = parseFilterDate(f.to);
+    if (f.mode === 'before') return from == null ? true : ms < from;
+    if (f.mode === 'after') return to == null ? true : ms > to;
+    if (from != null && ms < from) return false;
+    if (to != null && ms > to) return false;
+    return true;
+  }
+
+  /** Short human label for the active filter, or '' when 'all'. */
+  function dateFilterLabel(filter) {
+    var f = normalizeDateFilter(filter);
+    if (f.mode === 'all') return '';
+    function pad2(n) { return (n < 10 ? '0' : '') + n; }
+    function pt(v) {
+      var ms = parseFilterDate(v);
+      if (ms == null) return v || '?';
+      var d = new Date(ms);
+      return pad2(d.getMonth() + 1) + '/' + pad2(d.getDate()) + '/' + d.getFullYear();
+    }
+    if (f.mode === 'before') return 'before ' + pt(f.from);
+    if (f.mode === 'after') return 'after ' + pt(f.to);
+    return pt(f.from) + ' – ' + pt(f.to);
+  }
+
+  // ---------- "Test" junk filter (v0.11.3, pure helpers below) ----------
+
+  function normalizeJunkFilter(raw) {
+    return raw === false ? false : true; // absent or anything else → ON
+  }
+
+  /** True when the item name contains a "Test" word (not "Latest"/"Contest"). */
+  function isJunkName(name) {
+    return /\btest/i.test(String(name == null ? '' : name));
+  }
+
+  /** Case-insensitive author comparison, tolerant of display-name vs login. */
+  function sameUser(a, b) {
+    function normUser(s) { return norm(s).toLowerCase(); }
+    var x = normUser(a), y = normUser(b);
+    if (!x || !y) return false;
+    if (x === y) return true;
+    var xl = x.split('@')[0], yl = y.split('@')[0];
+    return !!xl && xl === yl;
+  }
+
+  /**
+   * Junk rule: a row is junk when its NAME contains a "Test" word AND its
+   * AUTHOR is neither the current user nor a system account (system/magneto).
+   * Rows without a detectable author are kept (not classified).
+   */
+  function isJunkRow(info, currentUser) {
+    info = info || {};
+    if (!isJunkName(info.name || info.title)) return false;
+    var author = norm(info.author).toLowerCase();
+    if (!author) return false; // can't classify without an author
+    if (sameUser(author, currentUser)) return false;
+    for (var i = 0; i < SYSTEM_AUTHORS.length; i++) {
+      if (sameUser(author, SYSTEM_AUTHORS[i])) return false;
+    }
+    return true;
+  }
+
+  /** Current CMS user (span#Q4UserAdmin or Q4WebUserInfo.UserName), or ''. */
+  function currentUserName() {
+    try {
+      if (typeof window !== 'undefined' && window.Q4WebUserInfo && window.Q4WebUserInfo.UserName) {
+        var wu = norm(window.Q4WebUserInfo.UserName);
+        if (wu) return wu;
+      }
+    } catch (_) {}
+    try {
+      if (typeof document !== 'undefined') {
+        var el = document.querySelector('#Q4UserAdmin, [id$="Q4UserAdmin"], .username-word-break');
+        if (el) { var t = norm(el.textContent); if (t) return t; }
+      }
+    } catch (_) {}
+    return '';
   }
 
   // ---------- pager (pure helpers, node-testable) ----------
@@ -459,12 +676,14 @@
   function cancelScan() { tabReleaseRun(SCAN_KEY); return setStore(SCAN_KEY, null); }
 
   function summarizeScan(scan) {
-    var pending = 0, inactivated = 0;
+    var pending = 0, inactivated = 0, noDate = 0, junk = 0;
     Object.keys(scan.pages || {}).forEach(function (p) {
       pending += scan.pages[p].pending || 0;
       inactivated += scan.pages[p].inactivated || 0;
+      noDate += scan.pages[p].noDate || 0;
+      junk += scan.pages[p].junk || 0;
     });
-    scan.totals = { pending: pending, inactivated: inactivated };
+    scan.totals = { pending: pending, inactivated: inactivated, noDate: noDate, junk: junk };
     return scan;
   }
 
@@ -472,18 +691,39 @@
     var found = findListGrid();
     if (!found.table) throw new Error(found.error || 'Not a list page.');
     // v0.11.0: page scope pref ('single' = this page, default; 'all').
-    return getStore('q4_bulk_scope').then(function (pref) {
-      var scope = (pref === 'all') ? 'all' : 'single';
+    // v0.11.2: date column (override → auto) + date filter snapshot.
+    // v0.11.3: name/author columns + "Test" junk filter snapshot.
+    return Promise.all([
+      getStore('q4_bulk_scope'),
+      getStore(DATE_FILTER_KEY),
+      getStore(DATE_COL_KEY),
+      getStore(JUNK_FILTER_KEY)
+    ]).then(function (vals) {
+      var scope = (vals[0] === 'all') ? 'all' : 'single';
+      var filter = normalizeDateFilter(vals[1]);
+      var dateCol = resolveDateColumn(found.table, vals[2] || null);
+      if (isDateFilterActive(filter) && !dateCol) {
+        throw new Error('This list has no date column to filter by. Clear the date filter or scan a dated list.');
+      }
+      var junkFilter = normalizeJunkFilter(vals[3]);
+      var nameCol = detectNameColumn(found.table);
+      var authorCol = detectAuthorColumn(found.table);
+      var currentUser = currentUserName();
       var scopePage = currentPageNumber(found.table);
       var scan = {
-        listUrl: '', pages: {}, visited: [], totals: { pending: 0, inactivated: 0 },
+        listUrl: '', pages: {}, visited: [], totals: { pending: 0, inactivated: 0, noDate: 0, junk: 0 },
         done: false, startedAt: new Date().toISOString(), updatedAt: null, trace: [],
-        scope: scope, scopePage: scopePage
+        scope: scope, scopePage: scopePage,
+        headers: headerCols(found.table), dateCol: dateCol, dateFilter: filter,
+        nameCol: nameCol, authorCol: authorCol, junkFilter: junkFilter, currentUser: currentUser
       };
       try { scan.listUrl = window.location.href; } catch (_) {}
       tabBindRun(SCAN_KEY, scan, owner);
       return setStore(SCAN_KEY, scan).then(function () {
-        trace(scan, 'scan started (scope=' + scope + (scope === 'single' ? ', page ' + scopePage : '') + ')');
+        trace(scan, 'scan started (scope=' + scope + (scope === 'single' ? ', page ' + scopePage : '') +
+          (dateCol ? ', date=' + dateCol.label : ', no date column') +
+          (isDateFilterActive(filter) ? ', filter=' + dateFilterLabel(filter) : '') +
+          (junkFilter ? ', junk=on' + (authorCol ? ' (' + authorCol.label + ')' : ' (no author column)') + (currentUser ? ' as ' + currentUser : '') : ', junk=off') + ')');
         return setStore(SCAN_KEY, scan).then(function () { return scan; });
       });
     });
@@ -494,12 +734,22 @@
     if (!found.table) throw new Error(found.error || 'List grid gone.');
     var pager = parsePagerRow(findPager(found.table));
     var page = pager.current || 1;
-    var pending = 0, inactivated = 0;
+    var filter = normalizeDateFilter(scan.dateFilter);
+    var active = isDateFilterActive(filter);
+    var junkActive = normalizeJunkFilter(scan.junkFilter);
+    var cols = colsOf(scan);
+    var pending = 0, inactivated = 0, noDate = 0, junk = 0;
     gridRows(found.table).forEach(function (tr) {
-      if (rowInfo(tr).inactivated) inactivated++;
-      else pending++;
+      var info = rowInfo(tr, cols);
+      if (info.inactivated) { inactivated++; return; }
+      if (active) {
+        if (info.dateMs == null) { noDate++; return; }
+        if (!dateInRange(info.dateMs, filter)) return;
+      }
+      if (junkActive && isJunkRow(info, scan.currentUser)) { junk++; return; }
+      pending++;
     });
-    scan.pages[page] = { pending: pending, inactivated: inactivated };
+    scan.pages[page] = { pending: pending, inactivated: inactivated, noDate: noDate, junk: junk };
     if (scan.visited.indexOf(page) < 0) {
       scan.visited.push(page);
       scan.staleArrivals = 0;
@@ -510,7 +760,9 @@
       scan.staleArrivals = (scan.staleArrivals || 0) + 1;
     }
     summarizeScan(scan);
-    trace(scan, 'page ' + page + ': ' + pending + ' pending, ' + inactivated + ' inactivated');
+    trace(scan, 'page ' + page + ': ' + pending + ' pending, ' + inactivated + ' inactivated' +
+      (noDate ? ', ' + noDate + ' no date' : '') + (junk ? ', ' + junk + ' junk' : '') +
+      (active ? ' [filter: ' + dateFilterLabel(filter) + ']' : ''));
     return { scan: scan, pager: pager, page: page };
   }
 
@@ -719,8 +971,16 @@
       if (!(scan.totals && scan.totals.pending > 0)) throw new Error('Nothing pending.');
       // v0.11.0: scope comes from the scan (single source of truth —
       // changing the selector afterwards needs a new Scan to take effect).
+      // v0.11.2: date filter/column ride along the same way.
       var scope = (scan.scope === 'single') ? 'single' : 'all';
       var scopePage = scan.scopePage;
+      var dateFilter = normalizeDateFilter(scan.dateFilter);
+      var dateCol = scan.dateCol || null;
+      var dateActive = isDateFilterActive(dateFilter);
+      var junkFilter = normalizeJunkFilter(scan.junkFilter);
+      var nameCol = scan.nameCol || null;
+      var authorCol = scan.authorCol || null;
+      var currentUser = scan.currentUser || '';
       var total = scan.totals.pending;
       if (scope === 'single') {
         var here = findListGrid();
@@ -729,23 +989,33 @@
           // Navigated between Scan and Start: adopt the current page.
           scopePage = curPage;
         }
-        var census = pendingRows({ done: [], skip: [] });
+        var census = pendingRows({
+          done: [], skip: [],
+          dateCol: dateCol, dateFilter: dateFilter,
+          nameCol: nameCol, authorCol: authorCol, junkFilter: junkFilter, currentUser: currentUser
+        });
         if (census.error) throw new Error(census.error);
         total = census.rows.length;
-        if (!total) throw new Error('Nothing pending on page ' + scopePage + '.');
+        if (!total) throw new Error('Nothing pending on page ' + scopePage + (dateActive ? ' for this date range' : '') + '.');
       }
       var st = {
         listUrl: '', phase: 'inactivate',
         visited: [], ellipsisUsed: {}, sweep: 'up', staleArrivals: 0, steps: 0,
         done: [], skip: [], errors: {}, attempts: {}, current: null,
         lastPendingPage: null, gotoTarget: null, gotoHops: 0, unactionable: 0,
+        noDate: (scan.totals && scan.totals.noDate) || 0,
+        junk: (scan.totals && scan.totals.junk) || 0,
         total: total, startedAt: new Date().toISOString(),
         updatedAt: null, trace: [],
-        scope: scope, scopePage: scopePage, awaitingReload: null
+        scope: scope, scopePage: scopePage, awaitingReload: null,
+        dateCol: dateCol, dateFilter: dateFilter,
+        nameCol: nameCol, authorCol: authorCol, junkFilter: junkFilter, currentUser: currentUser
       };
       try { st.listUrl = window.location.href; } catch (_) {}
       tabBindRun(DEL_KEY, st, owner);
-      trace(st, 'inactivate started: ' + st.total + ' pending' + (scope === 'single' ? ' (scope=single, page ' + scopePage + ')' : ' (scope=all)'));
+      trace(st, 'inactivate started: ' + st.total + ' pending' + (scope === 'single' ? ' (scope=single, page ' + scopePage + ')' : ' (scope=all)') +
+        (dateActive ? ' [filter: ' + dateFilterLabel(dateFilter) + (dateCol ? ' on ' + dateCol.label : '') + ']' : '') +
+        (junkFilter ? ' [junk filter on' + (authorCol ? ' on ' + authorCol.label : '') + ']' : ''));
       return setStore(DEL_KEY, st).then(function () { return st; });
     });
   }
@@ -770,14 +1040,23 @@
   function pendingRows(st) {
     var found = findListGrid();
     if (!found.table) return { error: found.error || 'List grid gone.' };
-    var out = [], stats = { rows: 0, badged: 0, done: 0, skipped: 0, noLink: 0 };
+    var filter = normalizeDateFilter(st.dateFilter);
+    var active = isDateFilterActive(filter);
+    var junkActive = normalizeJunkFilter(st.junkFilter);
+    var cols = colsOf(st);
+    var out = [], stats = { rows: 0, badged: 0, done: 0, skipped: 0, noLink: 0, outOfRange: 0, noDate: 0, junk: 0 };
     gridRows(found.table).forEach(function (tr) {
-      var info = rowInfo(tr);
+      var info = rowInfo(tr, cols);
       stats.rows++;
       if (info.inactivated) { stats.badged++; return; }
       if (!info.itemId) { stats.noLink++; return; }
       if ((st.done || []).indexOf(info.itemId) >= 0) { stats.done++; return; }
       if ((st.skip || []).indexOf(info.itemId) >= 0) { stats.skipped++; return; }
+      if (active) {
+        if (info.dateMs == null) { stats.noDate++; return; }
+        if (!dateInRange(info.dateMs, filter)) { stats.outOfRange++; return; }
+      }
+      if (junkActive && isJunkRow(info, st.currentUser)) { stats.junk++; return; }
       out.push(info);
     });
     return { rows: out, table: found.table, stats: stats };
@@ -785,7 +1064,10 @@
 
   function statsLine(stats, pending) {
     return 'rows=' + stats.rows + ' pending=' + pending + ' badged=' + stats.badged +
-      ' done=' + stats.done + ' skipped=' + stats.skipped + ' noLink=' + stats.noLink;
+      ' done=' + stats.done + ' skipped=' + stats.skipped + ' noLink=' + stats.noLink +
+      (stats.outOfRange ? ' outOfRange=' + stats.outOfRange : '') +
+      (stats.noDate ? ' noDate=' + stats.noDate : '') +
+      (stats.junk ? ' junk=' + stats.junk : '');
   }
 
   function backToList(st) {
@@ -1141,13 +1423,20 @@
       return setStore(DEL_KEY, st).then(function () { return doInactivateResume(st); });
     }
     // Stragglers: rows without badge, not done/skipped, attempts left.
+    // v0.11.2: out-of-range / dateless rows are not stragglers under a filter.
+    var vFilter = normalizeDateFilter(st.dateFilter);
+    var vActive = isDateFilterActive(vFilter);
+    var vJunk = normalizeJunkFilter(st.junkFilter);
+    var vCols = colsOf(st);
     var fresh = [];
     gridRows(found.table).forEach(function (tr) {
-      var info = rowInfo(tr);
+      var info = rowInfo(tr, vCols);
       if (!info.inactivated && info.itemId &&
           (st.done || []).indexOf(info.itemId) < 0 &&
           (st.skip || []).indexOf(info.itemId) < 0 &&
           (st.attempts[info.itemId] || 0) < MAX_INACT_ATTEMPTS) {
+        if (vActive && (info.dateMs == null || !dateInRange(info.dateMs, vFilter))) return;
+        if (vJunk && isJunkRow(info, st.currentUser)) return;
         fresh.push(info.itemId);
       }
     });
@@ -1191,28 +1480,37 @@
   }
 
   function finalizeInactivate(st) {
+    var filter = normalizeDateFilter(st.dateFilter);
+    var filterNote = isDateFilterActive(filter) ? ' [filter: ' + dateFilterLabel(filter) + ']' : '';
     var summary = {
       at: new Date().toISOString(),
       inactivated: (st.done || []).length,
       errors: st.errors || {},
       unactionable: st.unactionable || 0,
+      noDate: st.noDate || 0,
+      junk: st.junk || 0,
       total: st.total || (st.done || []).length,
       scope: st.scope || 'all',
-      scopePage: (st.scope === 'single') ? st.scopePage : null
+      scopePage: (st.scope === 'single') ? st.scopePage : null,
+      dateRange: isDateFilterActive(filter) ? dateFilterLabel(filter) : null,
+      dateCol: (st.dateCol && st.dateCol.label) || null
     };
     var where = summary.scope === 'single' && summary.scopePage != null ? ' (page ' + summary.scopePage + ')' : '';
-    trace(st, 'inactivate finished: ' + summary.inactivated + '/' + summary.total + ' inactivated' + where + ', ' +
-      Object.keys(summary.errors).length + ' failed, ' + summary.unactionable + ' unactionable');
+    trace(st, 'inactivate finished: ' + summary.inactivated + '/' + summary.total + ' inactivated' + where + filterNote + ', ' +
+      Object.keys(summary.errors).length + ' failed, ' + summary.unactionable + ' unactionable, ' + summary.noDate + ' no date, ' + summary.junk + ' junk skipped');
     return setStore(LAST_KEY, summary).then(function () {
       tabReleaseRun(DEL_KEY);
       return setStore(DEL_KEY, null);
     }).then(function () {
       var errCount = Object.keys(summary.errors).length;
       var extra = (errCount ? ', ' + errCount + ' failed' : '') +
-        (summary.unactionable ? ', ' + summary.unactionable + ' without edit link' : '') + ' (see popup).';
-      completeOverlay(errCount || summary.unactionable ? 'Inactivate finished — review report' : 'All items inactivated!',
-        summary.inactivated + ' of ' + summary.total + ' inactivated' + where + ((errCount || summary.unactionable) ? extra : '.'));
-      toast(summary.inactivated + ' items inactivated' + where + ((errCount || summary.unactionable) ? ' (' + (errCount + summary.unactionable) + ' to review)' : '') + '!', (errCount || summary.unactionable) ? 'warn' : 'success');
+        (summary.unactionable ? ', ' + summary.unactionable + ' without edit link' : '') +
+        (summary.noDate ? ', ' + summary.noDate + ' without a date' : '') + ' (see popup).';
+      var noisy = errCount || summary.unactionable || summary.noDate;
+      var junkNote = summary.junk ? (', ' + summary.junk + ' "Test" item(s) skipped') : '';
+      completeOverlay(noisy ? 'Inactivate finished — review report' : 'All items inactivated!',
+        summary.inactivated + ' of ' + summary.total + ' inactivated' + where + filterNote + (noisy ? extra : '.') + junkNote);
+      toast(summary.inactivated + ' items inactivated' + where + filterNote + (noisy ? ' (' + (errCount + summary.unactionable + summary.noDate) + ' to review)' : '') + junkNote + '!', noisy ? 'warn' : 'success');
       return { resumed: true, finished: true, summary: summary };
     });
   }
@@ -1254,6 +1552,19 @@
       parsePagerHref: parsePagerHref,
       parsePagerRow: parsePagerRow,
       parseItemId: parseItemId,
+      headerCols: headerCols,
+      detectDateColumn: detectDateColumn,
+      resolveDateColumn: resolveDateColumn,
+      parseListDate: parseListDate,
+      dateInRange: dateInRange,
+      normalizeDateFilter: normalizeDateFilter,
+      dateFilterLabel: dateFilterLabel,
+      detectNameColumn: detectNameColumn,
+      detectAuthorColumn: detectAuthorColumn,
+      isJunkName: isJunkName,
+      isJunkRow: isJunkRow,
+      normalizeJunkFilter: normalizeJunkFilter,
+      currentUserName: currentUserName,
       startScan: startScan,
       getScan: getScan,
       cancelScan: cancelScan,
@@ -1276,7 +1587,21 @@
       parsePagerHref: parsePagerHref,
       parsePagerRow: parsePagerRow,
       parseItemId: parseItemId,
-      nextScanStep: nextScanStep
+      nextScanStep: nextScanStep,
+      headerCols: headerCols,
+      detectDateColumn: detectDateColumn,
+      resolveDateColumn: resolveDateColumn,
+      parseListDate: parseListDate,
+      parseFilterDate: parseFilterDate,
+      dateInRange: dateInRange,
+      normalizeDateFilter: normalizeDateFilter,
+      dateFilterLabel: dateFilterLabel,
+      detectNameColumn: detectNameColumn,
+      detectAuthorColumn: detectAuthorColumn,
+      isJunkName: isJunkName,
+      sameUser: sameUser,
+      isJunkRow: isJunkRow,
+      normalizeJunkFilter: normalizeJunkFilter
     };
   }
 

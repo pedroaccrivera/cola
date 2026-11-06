@@ -968,7 +968,10 @@
         if (f.text == null) return; // empty target may map to None/Inherit — not verifiable
         var root = (el.classList && el.classList.contains('nui-select')) ? el : closestSelectRoot(el);
         var cur2 = root ? selectText(root) : null;
-        if (norm(cur2) !== norm(f.text)) {
+        // v0.15.7: color selects render "Name #hex"; the snapshot stores and
+        // injection matches by NAME only (nameOnly), so verify must compare
+        // the same way — "Body font #585555" equals wanted "Body font".
+        if (norm(nameOnly(cur2)) !== norm(nameOnly(f.text))) {
           addMissed({ panel: panelId, id: id, kind: 'select', label: fieldLabelFor(el), wanted: f.text, got: cur2, reason: 'value did not stick (verify)' });
           if (root) markMissed(root, { wanted: f.text, got: cur2, reason: 'value did not stick (verify)' });
           diffCount++;

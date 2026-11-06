@@ -172,12 +172,12 @@
 
   window.Q4BulkInact = {
     isListPage: async function () { var r = await send('BULK_PING'); return !!(r && r.isListPage); },
-    startScan: async function (owner) { await send('BULK_SCAN_START', { owner: owner }); },
+    startScan: async function (owner) { ok(await send('BULK_SCAN_START', { owner: owner }), 'Scan failed.'); },
     scanStep: function () { return Promise.resolve(); },
     cancelScan: async function () { await send('BULK_SCAN_CANCEL'); },
     resumeBulk: async function () { await send('BULK_RESUME'); },
     startInactivate: async function (owner) {
-      var r = await send('BULK_INACTIVATE_START', { owner: owner });
+      var r = ok(await send('BULK_INACTIVATE_START', { owner: owner }), 'Inactivate failed.');
       return { total: (r && r.total) || 0 };
     },
     cancelInactState: async function () { await send('BULK_INACTIVATE_CANCEL'); },

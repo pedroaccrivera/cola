@@ -835,3 +835,57 @@ trace proves the field holds the payload.
 - All other harnesses (`faq-capture`, `faq-lite`, `faq-dock-smoke`,
   `background-toggle-smoke`, `faq-e2e`) pass.
 - `npm run release` builds `cola-0.15.6.zip`; manifest reports `0.15.6`.
+
+### 0.15.9 - Bulk date-range + "Test" filters; branding verify fix
+
+**Branding fix (`scripts/branding.js`).** Color selects render as `"Name #hex"`
+(e.g. `Body font #585555`) but the snapshot stores and the injector matches by
+**name only** (`nameOnly`). The post-save verify compared the raw strings, so a
+correctly-applied color was reported as `value did not stick (verify)` whenever
+the rendered `#hex` differed from the stored text. Verify now compares
+`nameOnly(cur)` vs `nameOnly(wanted)` — the same normalization the injector
+uses.
+
+**Feature.** The Bulk inactivate tab can now restrict a run to a date window:
+**All | Before X | Between X and Y | After Z**. The column is auto-detected from
+the list header (`Report Date`, `Data`…) and can be overridden; the pref is
+`q4_bulk_date_filter` (`q4_bulk_date_col` for the override). Like scope, the
+filter is snapshotted on the scan and inherited by the run, so the "N pending"
+count and the run itself only touch in-range items. Bounds are inclusive
+(`between` includes both ends; `before`/`after` are strict). Rows without a
+parseable date are excluded and reported (`noDate`).
+
+**Junk filter.** A second, **pre-checked** filter skips colleagues' throwaway
+test items: a row is not pending when its **name contains a "Test" word**
+(`\btest`; "Latest"/"Contest" never match) **and its author is neither the
+current CMS user (`span#Q4UserAdmin` / `Q4WebUserInfo.UserName`) nor a system
+account** (`system`, `magneto`). Pref `q4_bulk_junk_filter` (absent = ON);
+name/author columns detected from the header (`Report Title` / `Last Modified
+By`); a row with no author is kept. Same scan-snapshot model as the date filter;
+reported as `junk`.
+
+**Engine (`scripts/bulk-inactivate.js` → v0.11.3).** New pure helpers
+(`headerCols`, `detectColumnByHeader`, `detectDateColumn`/`NameColumn`/
+`AuthorColumn`, `resolveDateColumn`, `parseListDate`, `parseFilterDate`,
+`dateInRange`, `normalizeDateFilter`, `dateFilterLabel`, `isJunkName`,
+`sameUser`, `isJunkRow`, `normalizeJunkFilter`), `rowInfo(tr, cols)` carrying
+`dateRaw`/`dateMs`/`name`/`author`, and filter-aware `countCurrentPage` /
+`pendingRows` / verify / finalize. A list with no date column refuses a filtered
+scan with a clear message.
+
+**Dock (`scripts/dock.js`).** New "Date filter" section (`bulkSetDateMode`,
+`bulkSetDatePart`, `bulkSetDateCol`) and "Test items" checkbox
+(`bulkSetJunkFilter`); detected columns shown and overridable; the scan banner,
+pending count and last-run report echo the active filters. The detached host
+(`popout/panel.js`) now surfaces `BULK_SCAN_START` / `BULK_INACTIVATE_START`
+errors.
+
+**Verified**
+- `node test/bulk-date-filter.js`: parse/detect/range boundaries (inclusive),
+  invalid dates, `from > to`, junk rules (`isJunkName`/`isJunkRow`), column
+  detection, and header detection against `-sources/list/download-list.html`.
+- `node test/bulk-dock-smoke.js`: Bulk tab renders the date section (inputs
+  round-trip to `q4_bulk_date_filter`, mode switch hides `to`, column override
+  persists) and the junk checkbox (pre-checked, shows columns + user, toggling
+  persists `q4_bulk_junk_filter: false` and flags the scan stale).
+- `npm run release` builds `cola-0.15.9.zip`; manifest reports `0.15.9`.
