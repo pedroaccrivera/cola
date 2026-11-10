@@ -1,17 +1,23 @@
-# 11 — Bulk 0.16.0: locale-safe dates + re-activate
+# 11 — Bulk 0.16.0: unambiguous date order + re-activate
 
 Status: **planned, not started.** Parent: [`10-roadmap-0.16-0.18.md`](10-roadmap-0.16-0.18.md).
 Baseline: `scripts/bulk-inactivate.js` v0.11.3, Cola 0.15.9.
+
+> **Language policy:** Cola is English-only. This milestone adds no
+> non-English UI, translated content, browser-language detection, or
+> language-based behavior. The parser change is about the **numeric order** a
+> CMS column renders (month-first vs day-first), not about the page's
+> language. UI strings stay English.
 
 ## 1. Why this milestone
 
 Two gaps in the newest Bulk feature set:
 
 1. **The date parser can silently skip items.** `parseListDate()` only accepts
-   `MM/DD/YYYY` and ISO. A list that renders `19/08/2026` (DD/MM/YYYY) parses
+   `MM/DD/YYYY` and ISO. A list that renders `19/08/2026` (day-first) parses
    to `null`, so the row is excluded from the run and counted as `noDate`.
-   The header detection is already locale-aware (`Data de Publicação`), so
-   this is a realistic CMS state, not a hypothetical.
+   The header detection is already label-based, so a day-first list is a
+   realistic CMS state, not a hypothetical.
 2. **"Reversible" is only true by hand.** The README promises items can be
    re-activated, but there is no inverse run: the operator must open every
    item again. The Audit tab cannot undo a bulk run for the same reason — the
@@ -108,14 +114,14 @@ re-renders; the existing stale-detection compares `dateFormat` too.
   invalid day/month (31/02) → `null`; trailing time tolerated.
 - `dateInRange` boundaries unchanged under both formats.
 - `dateFilterLabel` renders `19/08/2026` under `dmy`.
-- Scan-level: a synthetic DD/MM fixture resolves `dmy`; an ambiguous fixture
+- Scan-level: a synthetic day-first fixture resolves `dmy`; an ambiguous fixture
   throws on `auto` and succeeds with an override.
 - Dock smoke: the format selector round-trips to storage and changing it
   flags the scan stale.
 
 ### 2.6 Acceptance
 
-- [ ] A DD/MM/YYYY list scanned with `Auto` detects `dmy` and the pending
+- [ ] A day-first list scanned with `Auto` detects `dmy` and the pending
       count matches the manual count.
 - [ ] An ambiguous list with `Auto` refuses the scan with an actionable
       message; the override unblocks it.

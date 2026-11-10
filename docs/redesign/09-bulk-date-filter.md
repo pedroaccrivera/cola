@@ -29,8 +29,8 @@ Edit | Report Date | Report Title | Last Modified By | Status | [workflow]
 
 Each row carries `<td class="DataGridItemBorder">08/19/2026</td>` in
 **MM/DD/YYYY**. The date column is therefore **detected from the header label**
-(`\bdate\b` / `\bdata\b`), never a fixed index — the label varies per list
-("Report Date", "Performed Date", "Data de Publicação"…).
+(date-like labels), never a fixed index — the label varies per list
+("Report Date", "Performed Date", "Date"…).
 
 Not every list has a date column (e.g. the modules grid). The feature degrades:
 with **All** the flow is unchanged; with an active filter and no date column the

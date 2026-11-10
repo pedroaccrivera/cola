@@ -664,10 +664,10 @@ card styles live under `.cola-source` in `scripts/dock.css`.
 ### 0.15.1 - Section-aware FAQ capture
 
 **Problem.** On pages with several FAQ sections that share one repeated item
-shape (e.g. Petrobras: one `.accordion` containing `.containerTitle` headings
-and `.container--accordion` items), the picker treated the whole accordion as
-one block. Every section's questions landed in the group named after the first
-heading ("Ações"), and auto-detect did not recognize the pattern at all.
+shape (e.g. a sectioned page: one `.accordion` containing `.containerTitle`
+headings and `.container--accordion` items), the picker treated the whole
+accordion as one block. Every section's questions landed in the group named
+after the first heading, and auto-detect did not recognize the pattern at all.
 
 **Picker.** `derivePickGroup()` now calls `sectionRuns()` on the direct
 children of the repeated-item container. A non-item child with a heading opens
@@ -687,13 +687,12 @@ runs before the generic `[aria-expanded]` fallback and returns early to avoid
 duplicate groups. Nested accordions inside an answer stay inside that answer.
 
 **Verified**
-- `node test/faq-capture.js`: new Petrobras-like fixture covers picker scoping,
+- `node test/faq-capture.js`: new sectioned fixture covers picker scoping,
   re-pick replacement, per-section hints, auto-detect names/counts, preserved
   nested-accordion HTML and the card-grid false-positive guard.
-- Real Petrobras page (offline jsdom snapshot): auto-detect returns exactly
-  `Ações` 13, `Remuneração aos Acionistas` 4, `American Depositary Receipt` 4,
-  `Outros Temas` 4; picker returns the same names/counts with one hint per
-  section.
+- A real sectioned page (offline jsdom snapshot): auto-detect returns exactly
+  four sections with 13, 4, 4 and 4 questions; picker returns the same counts
+  with one hint per section.
 - `node test/faq-lite.js`, `node test/faq-e2e.js` (all 6 CMS scenarios) and
   `node test/faq-dock-smoke.js` still pass.
 - `npm run release` builds `cola-0.15.1.zip`; manifest reports `0.15.1`.
@@ -718,12 +717,12 @@ Detect after a pick (or a pick after Detect) refreshes the section instead of
 duplicating it. Legacy hints without a section index are unaffected.
 
 **Verified**
-- `node test/faq-capture.js`: one pick on the Petrobras-like fixture captures
+- `node test/faq-capture.js`: one pick on the sectioned fixture captures
   3 groups (2/2/1) with per-section hints; re-picking another section stays at
   3 groups with no duplicate hints; a picker group and a `sectioned:` group of
   the same section replace each other in both directions, and a different
   section appends.
-- Real Petrobras page (offline jsdom snapshot): a single pick now returns all
+- A real sectioned page (offline jsdom snapshot): a single pick now returns all
   4 sections (13/4/4/4) with distinct hints.
 - `node test/faq-lite.js`, `node test/faq-e2e.js` (all 6 CMS scenarios) and
   `node test/faq-dock-smoke.js` still pass.
@@ -906,9 +905,9 @@ Index and sequencing: [`10-roadmap-0.16-0.18.md`](10-roadmap-0.16-0.18.md).
 
 | Milestone | Spec | Theme |
 |---|---|---|
-| `0.16.0` | [`11-bulk-0.16.0.md`](11-bulk-0.16.0.md) | Locale-safe date format (`MM/DD` vs `DD/MM`) + re-activate the last Bulk run |
+| `0.16.0` | [`11-bulk-0.16.0.md`](11-bulk-0.16.0.md) | Unambiguous date order (`MM/DD` vs `DD/MM`) + re-activate the last Bulk run |
 | `0.17.0` | [`12-audit-0.17.0.md`](12-audit-0.17.0.md) | Audit undo for branding/bulk/page + contrast & orphan checks |
-| `0.18.0` | [`13-faq-v2-0.18.0.md`](13-faq-v2-0.18.0.md) | FAQ image upload (spike-gated), language snapshot, publish research |
+| `0.18.0` | [`13-faq-v2-0.18.0.md`](13-faq-v2-0.18.0.md) | FAQ image upload (spike-gated), CMS language field, publish research |
 
 No code for these milestones has been written. The current release remains
 `0.15.9`.

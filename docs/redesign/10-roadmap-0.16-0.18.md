@@ -7,7 +7,7 @@ This document is the index for the three milestone specs:
 |---|---|---|
 | `0.16.0` | [`11-bulk-0.16.0.md`](11-bulk-0.16.0.md) | Bulk correctness + reversibility |
 | `0.17.0` | [`12-audit-0.17.0.md`](12-audit-0.17.0.md) | Audit: complete undo coverage + integrity |
-| `0.18.0` | [`13-faq-v2-0.18.0.md`](13-faq-v2-0.18.0.md) | FAQ v2: image upload, language, publish research |
+| `0.18.0` | [`13-faq-v2-0.18.0.md`](13-faq-v2-0.18.0.md) | FAQ v2: image upload, CMS language field, publish research |
 
 Versions are provisional. Each milestone ships as one release with a matching
 `PROGRESS.md` section, version bump and annotated tag (the 0.15.x line stopped
@@ -50,10 +50,15 @@ every domain, and closing the one FAQ gap that makes captures fragile
    created modules.
 5. **No silent skips.** If a row, image or field cannot be processed, it is
    counted and shown in the report. The 0.15.9 date parser violates this for
-   DD/MM/YYYY input; 0.16.0 fixes it.
+   day-first numeric dates; 0.16.0 fixes it.
 6. **Tests stay local-only.** `test/` is gitignored by design. Each milestone
    adds a node harness and, where the domain has one, a jsdom/dock smoke test.
    `npm run release` must keep packing only the runtime allowlist.
+7. **English-only product.** Cola's UI, reports, docs and generated content are
+   English. No milestone adds non-English UI, translated content,
+   browser-language detection, language-based behavior, or a language picker.
+   The only language value Cola touches is the CMS's own list-language field,
+   treated as destination data, not as a Cola language feature.
 
 ---
 
@@ -66,7 +71,7 @@ every domain, and closing the one FAQ gap that makes captures fragile
 0.17.0  Audit: branding rollback + bulk undo (uses 0.16.0 items)
    │      + page inactivate/create rollback + integrity checks
    ▼
-0.18.0  FAQ v2: image upload (spike first), language snapshot, publish research
+0.18.0  FAQ v2: image upload (spike first), CMS language field, publish research
 ```
 
 - **0.16.0 first** because the date parser is the only known path that can
@@ -77,7 +82,7 @@ every domain, and closing the one FAQ gap that makes captures fragile
   independent and can ship even if the bulk part slips.
 - **0.18.0 is independent** of 0.16/0.17. It starts with a discovery spike;
   the upload implementation only starts if the spike finds a stable CMS
-  endpoint. The language and publish parts are smaller and can ship alone.
+  endpoint. The CMS language-field and publish parts are smaller and can ship alone.
 
 ---
 
@@ -139,4 +144,4 @@ team decides to publish the harnesses.
 | 3 | Page-create rollback: resolve created modules by name after the run, or skip rollback when names are duplicated? Spec 12 recommends **best effort + report**, never delete. | 0.17.0 start |
 | 4 | Contrast check: rendered DOM heuristic or snapshot colors? Spec 12 recommends **rendered DOM, on demand**, capped. | 0.17.0 start |
 | 5 | FAQ images: endpoint upload vs. hotlink + manual ZIP fallback. Spec 13 makes **endpoint discovery a gate**. | 0.18.0 start |
-| 6 | FAQ language: per destination or per list? Spec 13 recommends **per run, snapshotted**, with per-list override only if the CMS proves it. | 0.18.0 design |
+| 6 | FAQ CMS language field: per destination or per list? Spec 13 recommends **per run, snapshotted**, with per-list override only if the CMS proves it. This is destination data, not a Cola language feature. | 0.18.0 design |

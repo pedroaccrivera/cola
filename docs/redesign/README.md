@@ -90,9 +90,9 @@ See `01-format-decision.md` for the full audit and option matrix.
 | `08-selective-injection-and-dry-run.md` | Specs for the two net-new controls: partial paste by field group, and non-committing previews. |
 | `09-bulk-date-filter.md` | Bulk date-range + "Test" junk filters (delivered in 0.15.9). |
 | `10-roadmap-0.16-0.18.md` | Post-0.15 roadmap: index, sequencing, quality gates, open decisions. |
-| `11-bulk-0.16.0.md` | 0.16.0 spec: locale-safe date format + re-activate the last run. |
+| `11-bulk-0.16.0.md` | 0.16.0 spec: unambiguous date order + re-activate the last run. |
 | `12-audit-0.17.0.md` | 0.17.0 spec: branding/bulk/page rollback + integrity checks. |
-| `13-faq-v2-0.18.0.md` | 0.18.0 spec: FAQ image upload (spike-gated), language, publish research. |
+| `13-faq-v2-0.18.0.md` | 0.18.0 spec: FAQ image upload (spike-gated), CMS language field, publish research. |
 | `mockup/cola-devdock.html` | Design board: vibrant DevDock, six tabs (incl. Audit), collapsed state, region legend, palette. |
 | `mockup/cola-dock.html` | Earlier bottom-dock board (Obsidian standard palette). |
 | `mockup/cola-board.html` | Side-panel board, kept for comparison. |
