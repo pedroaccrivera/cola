@@ -4,6 +4,14 @@
 **Plan:** `docs/redesign/` (`README` + `01-format-decision` … `08-selective-injection-and-dry-run`).
 **Branch:** `feat/dev-dock-0.13` (branched from `design/sidepanel-redesign`).
 
+> **Current state:** `main` @ v0.15.9. The 0.13.x series below is historical.
+> Planned milestones 0.16.0–0.18.0 are indexed in
+> [`10-roadmap-0.16-0.18.md`](10-roadmap-0.16-0.18.md).
+>
+> **Version note:** the history jumps from 0.15.6 to 0.15.9. The 0.15.7 and
+> 0.15.8 builds were intermediate releases folded into 0.15.9 (the branding
+> verify comment still references v0.15.7); 0.15.x tags start at `v0.15.9`.
+
 ## Phase tracker
 
 | Phase | Version | Status | Notes |
@@ -889,3 +897,18 @@ errors.
   persists) and the junk checkbox (pre-checked, shows columns + user, toggling
   persists `q4_bulk_junk_filter: false` and flags the scan stale).
 - `npm run release` builds `cola-0.15.9.zip`; manifest reports `0.15.9`.
+
+---
+
+## Planned milestones — `0.16.0` → `0.18.0` (not started)
+
+Index and sequencing: [`10-roadmap-0.16-0.18.md`](10-roadmap-0.16-0.18.md).
+
+| Milestone | Spec | Theme |
+|---|---|---|
+| `0.16.0` | [`11-bulk-0.16.0.md`](11-bulk-0.16.0.md) | Locale-safe date format (`MM/DD` vs `DD/MM`) + re-activate the last Bulk run |
+| `0.17.0` | [`12-audit-0.17.0.md`](12-audit-0.17.0.md) | Audit undo for branding/bulk/page + contrast & orphan checks |
+| `0.18.0` | [`13-faq-v2-0.18.0.md`](13-faq-v2-0.18.0.md) | FAQ image upload (spike-gated), language snapshot, publish research |
+
+No code for these milestones has been written. The current release remains
+`0.15.9`.
