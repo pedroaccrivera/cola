@@ -1,0 +1,132 @@
+# 15 - UI.V6 Completion Plan (full-extension migration)
+
+Status: **plan** (approved scope for finishing the V6 migration).
+Source of truth: Figma `utJEYsTx1OtEUUau9Fp2pR` (screens `89-39`, system `89-40`,
+overview `89-38`). Builds on doc `14`; this doc tracks the **remaining** work
+after P0–P5 and the live bugs found in browser QA (2026-11-11).
+
+## 1. State audit — what is V6 vs what still isn't
+
+**V6 already** (shipped `0.15.10`–`0.15.17`): masthead + LED context chip,
+3-destination ribbon (Now/Library/Activity), Now empty/payload/field-sheet for
+the **module** context, ACTIONS sidebar, run shelf (3 states), ⌘K palette,
+Library vault, Activity ledger, paste shader overlay, square app icon.
+
+**Still legacy (bridged inside Now by `renderPanelFor`)**: branding, page,
+people/department, bulk, FAQ — these render the old tab panels (UI.V3) in the
+V6 shell. The old renderers stay until each context's dedicated V6 view lands
+and passes parity.
+
+## 2. Live bugs found in browser QA (root causes in code)
+
+| # | Symptom | Root cause | Fix phase |
+|---|---|---|---|
+| B1 | Context chip shows a stale target (`Module editor · Branding` on a module page) | `ctxTargetLabel()` reads the **clipboard lanes** (module→page→person→branding) instead of the CMS page, so an old branding snapshot leaks into the chip | F1 |
+| B2 | The chip renders a caret `⌄` but clicking does nothing (dead dropdown) | `ctxChipHTML()` has no `data-cola-action`; no handler | F1 |
+| B3 | On Now-empty there is **no Copy CTA** — module copy is only reachable via ⌘K | `renderNowEmpty()` renders only keyhints | F1 |
+| B4 | Branding context still renders the V3 panel (SNAPSHOT/PANELS list) | `renderPanelFor('branding')` → `renderBrandingTab()` (bridge) | F3 |
+
+## 3. Principles (binding for every phase)
+
+- **One surface**: Now routes by context; Library is the vault; Activity is the ledger.
+- **The chip tells the truth about WHERE you are** — derived from the CMS page
+  (`detectContext` + page title), never from clipboard lanes. Payload state is
+  communicated separately ("payload ready" in the bar line, badges in Now).
+- **Handlers untouched**: engines, messages, storage, `tab-binding` stay as-is;
+  each phase only re-renders one context's view and rewires its buttons to the
+  existing actions.
+- **Parity gate per phase** (doc `05` §5): a capability may only lose its legacy
+  surface after its V6 view passes its smoke + the checklist item.
+- Every phase ships its own `+0.0.1` version bump (release rule).
+
+## 4. Phases
+
+### F1 — Context truth + affordance fixes (quick wins)
+- `ctxTargetLabel()` → context-first: page title/name from `detectContext` and
+  the CMS DOM (`document.title`, module title field, page label, list name).
+  Lanes never feed the chip; they feed the **bar line** (`payload ready`) and Now.
+- Chip becomes interactive: `data-cola-action="ctx-menu"` opens a small context
+  menu anchored to the chip — Copy here / Paste here / Choose field groups /
+  Open Library / Open Activity (enabled/disabled by context, same rules as the
+  palette). `esc`/outside click closes. The caret is now honest.
+- Empty state (screen 01) gains a primary **Copy here** GO button (context-named
+  via `primaryLabels()`), placed above the keyhints; Figma layout preserved.
+- Bar line (`barContextLine`) keeps lanes only for the "payload ready" suffix.
+- **Accept**: chip on a module page shows `Module editor · <module title>`;
+  chip click opens the menu; empty Now offers Copy; smoke asserts all three.
+
+### F2 — Module payload identification (Now·module)
+- Payload card identifies the copied module unambiguously: definition/type,
+  region, editor type, prop count, captured-at, source host — plus the field
+  group chips with real counts (already partially in place).
+- After `copyModule`, land the user on the payload view (destination=Now,
+  `nowView=payload`) with the Ready badge; copy again / discard stay reachable.
+- Field sheet keeps live counts + mono preview (03 parity).
+- **Accept**: copy→identify→groups→paste e2e, zero console errors, dry-run
+  banner honest.
+
+### F3 — Branding V6 view (replaces the V3 panel)
+- Now·branding layout: **payload-style snapshot card** (project, panels, field
+  count, captured-at) + panel selection as V6 grouprows with counts and
+  All/None segmented control + ACTIONS sidebar (Copy/Paste GO, skipped-fields
+  review with locate/dismiss/restore/copy-report as V6 rows and callouts).
+- All existing handlers reused: `copyBranding`, `pasteBranding`,
+  `brandingSetDismissed`, `selectedBranding`, import/export.
+- **Accept**: full branding e2e (copy→paste→skipped review) renders zero legacy
+  markup; `renderBrandingTab` retired from the Now path.
+
+### F4 — Page V6 view
+- Snapshot card (props/modules counts), selection chips (Properties / Modules),
+  crawl progress delegated to the run shelf, dry-run as an honest V6 banner,
+  paste gate as a V6 confirmation card, paste report (locate/dismiss/restore/
+  copy/clear) as V6 rows.
+- **Accept**: page e2e — copy, crawl (shelf), gate, props paste, modules run
+  (shader overlay), report review.
+
+### F5 — People & department V6 view
+- Person payload card (fields/images counts, name), ZIP download, department
+  copy/paste with queue progress in the run shelf, department report rows.
+- **Accept**: person copy/paste + department copy/paste e2e with shelf progress.
+
+### F6 — Bulk V6 view
+- Scope segmented control (This page / All pages), scan status card, date-range
+  filter as chips + date inputs (preserve `bulk-dock-smoke` assertions), junk
+  filter row, Inactivate GO + last-run receipt.
+- **Accept**: updated bulk smoke passes against the V6 layout (same behaviors).
+
+### F7 — FAQ V6 view
+- Context-split views: origin (capture: sources, groups, detect/manual pick),
+  destination `faqlist` (build: source select, mapping, Build GO), run states
+  (`faqedit`/`faqnew`/`faqquestion`) — run progress rides the shelf.
+- **Accept**: FAQ smokes updated; capture→build→run e2e.
+
+### F8 — Library, Activity & palette completeness
+- Library: real search (the `⌘F` keyhint becomes functional), lanes, history,
+  presets, exports, diagnostics.
+- Activity: receipts, undo coverage note (undo engine scope is doc `12`), diff
+  inspector, integrity checklist, JSON/CSV export.
+- Palette: command registry audited against doc `14` §7 list; `G N/L/A`
+  navigation; per-context commands.
+- **Accept**: parity checklist re-walk with zero gaps.
+
+### F9 — Cleanup + QA matrix + release
+- Retire the legacy renderers (`renderModulesTab/PageTab/PeopleTab/FaqTab/
+  BrandingTab/BulkTab`) from the render paths once F2–F7 land (handlers stay).
+- Remove unused assets (`material-symbols-outlined.woff2`), tighten CSS.
+- Full QA matrix: contexts × dock modes (bottom/right/detached) × reduced
+  motion × keyboard-only; overlay matrix from doc `14` §10.
+- Release the completion series (bump per phase, final tag).
+
+## 5. Sequencing
+
+F1 + F2 (module core is the daily driver) → F3 (branding, user-reported pain) →
+F4 → F5 → F6 → F7 → F8 → F9. F4–F7 are parallelizable per context.
+
+## 6. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Handler drift while re-rendering | Touch render only; per-phase smoke asserts the same `data-cola-action` contracts |
+| Parity regression | Checklist item per phase; legacy renderer stays until V6 view passes |
+| Chip/menu vs CMS clicks | Menu is dock-scoped, `esc` first, never while typing in CMS fields |
+| Postback remounts breaking state | Run-driven state via `computeRun()` already survives; keep it |

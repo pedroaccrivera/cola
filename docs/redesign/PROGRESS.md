@@ -941,7 +941,7 @@ errors.
 
 ## Planned milestones — `0.16.0` → `0.19.0` (0.16.0 starting; doc `14`)
 
-Index and sequencing: [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md).
+Index and sequencing: [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md). Remaining V6 work is planned in [`15-ui-v6-completion-plan.md`](15-ui-v6-completion-plan.md).
 
 | Milestone | Spec | Theme |
 |---|---|---|
