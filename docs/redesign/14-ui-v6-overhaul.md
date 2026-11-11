@@ -196,6 +196,14 @@ commands are enabled/disabled by context, exactly like column A today.
 Sequencing: P0–P1 first (the skin proves itself on the core flow), then P2–P4
 (context breadth), P5 last. P2 items are parallelizable per context.
 
+**Status.** P0 (shell/tokens/fonts) ✓, collapsed-bar quick actions + run chip ✓,
+paste shader overlay ✓, and **P1 — Now destination** ✓ (`0.16.0`): the 8-tab strip
+is replaced by the masthead + 3-destination ribbon (Now/Library/Activity) and the
+Now view routes by context — empty state (01), payload review (02) with field-group
+chips + step rail, and the field sheet (03) with the ACTIONS sidebar. Non-module
+contexts bridge to their existing panels; P2 replaces those with dedicated views
+and adds the bulk/FAQ/page/people/branding surfaces, run shelf, and palette.
+
 ## 10. QA gates (carried + new)
 
 Per phase, in order (roadmap §4): `node --check` on touched scripts → local suite

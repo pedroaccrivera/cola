@@ -122,9 +122,16 @@
     { id: 'library', icon: 'books', label: 'Library' }
   ];
 
+  // V6 destinations (doc 14 §7): the 8 surfaces fold into 3, plus the ⌘K palette.
+  var NAV = [
+    { id: 'now', label: 'Now' },
+    { id: 'library', label: 'Library' },
+    { id: 'activity', label: 'Activity' }
+  ];
+
   var Dock = {
     el: null,
-    state: { collapsed: false, height: DEFAULT_H, width: 400, tab: 'modules', theme: 'dark', groups: null, mode: 'bottom', prevMode: 'bottom' },
+    state: { collapsed: false, height: DEFAULT_H, width: 400, tab: 'modules', destination: 'now', nowView: 'payload', theme: 'dark', groups: null, mode: 'bottom', prevMode: 'bottom' },
     ctxData: { kind: 'unknown', label: 'Unknown page' },
     lanes: { module: null, page: null, person: null, branding: null },
     history: [],
@@ -1418,9 +1425,17 @@
       try { if (chrome.runtime && chrome.runtime.sendMessage) chrome.runtime.sendMessage({ type: 'OPEN_DETACHED' }, function () {}); } catch (_) {}
     },
     setTab(t) { this.state.tab = t; this.saveState(); this.render(); if (t === 'audit') this.ensureAuditSelection(); },
+    setDestination(d) {
+      if (!NAV.some(function (n) { return n.id === d; })) return;
+      this.state.destination = d;
+      this.saveState();
+      this.render();
+      if (d === 'activity') this.ensureAuditSelection();
+    },
+    setNowView(v) { this.state.nowView = (v === 'fieldsheet') ? 'fieldsheet' : 'payload'; this.saveState(); this.render(); },
 
     async saveState() {
-      await storageSet({ [KEYS.state]: { collapsed: this.state.collapsed, height: this.state.height, width: this.state.width, tab: this.state.tab, groups: this.state.groups, mode: this.state.mode, prevMode: this.state.prevMode } });
+      await storageSet({ [KEYS.state]: { collapsed: this.state.collapsed, height: this.state.height, width: this.state.width, tab: this.state.tab, destination: this.state.destination, nowView: this.state.nowView, groups: this.state.groups, mode: this.state.mode, prevMode: this.state.prevMode } });
     },
 
     mount() {
@@ -1460,6 +1475,10 @@
         else if (a === 'dock-mode') this.toggleMode();
         else if (a === 'detach') this.detach();
         else if (a === 'tab') this.setTab(t.getAttribute('data-cola-tab'));
+        else if (a === 'nav') this.setDestination(t.getAttribute('data-cola-nav'));
+        else if (a === 'now-groups') this.setNowView('fieldsheet');
+        else if (a === 'now-back') this.setNowView('payload');
+        else if (a === 'now-discard') this.clearClipboard();
         else if (a === 'copy-module') this.copyModule();
         else if (a === 'paste-module') this.pasteModule();
         else if (a === 'clear-clipboard') this.clearClipboard();
@@ -1659,42 +1678,249 @@
           '<button class="cola-iconbtn" data-cola-action="expand" title="Expand dock" aria-label="Expand dock">' + ic('caretDown') + '</button>' +
         '</div>';
 
-      // tab strip
-      var tabs =
-        '<div class="cola-dock__tabs" role="tablist">' +
-          '<span class="cola-dock__brand"><span class="cola-wordmark">cola</span></span>' +
-          TABS.map(function (t) {
-            return '<button class="cola-tab" role="tab" data-cola-action="tab" data-cola-tab="' + t.id + '" aria-selected="' + (t.id === this.state.tab) + '">' +
-              ic(t.icon, 'ic--sm') + esc(t.label) + '</button>';
-          }, this).join('') +
-          '<span class="cola-dock__spacer"></span>' +
-          '<span class="cola-dock__tabs-right">' +
-          '<button class="cola-kbdbtn" data-cola-action="palette" title="Command palette (⌘K)" aria-label="Command palette">⌘K</button>' +
+      // V6 masthead: wordmark (with cursor), context chip, palette + window controls
+      var mast =
+        '<div class="cola-mast">' +
+          '<span class="cola-mast__brand"><span class="cola-wordmark">cola</span></span>' +
           '<span class="cola-ctxchip"><span class="cola-ctxchip__dot"></span>' + esc(ctx.label) + '</span>' +
+          '<span class="cola-grow"></span>' +
+          '<button class="cola-kbdbtn" data-cola-action="palette" title="Command palette (⌘K)" aria-label="Command palette">⌘K</button>' +
           '<button class="cola-iconbtn" data-cola-action="dock-mode" title="' + (this.state.mode === 'right' ? 'Dock to bottom' : 'Dock to side') + '" aria-label="Toggle dock position">' + ic(this.state.mode === 'right' ? 'splitHorizontal' : 'sidebarSimple', 'ic--sm') + '</button>' +
           '<button class="cola-iconbtn" data-cola-action="detach" title="Detach to a window" aria-label="Detach to a window">' + ic('squareOut', 'ic--sm') + '</button>' +
           '<button class="cola-iconbtn" data-cola-action="collapse" title="Collapse dock" aria-label="Collapse dock">' + ic('caretDown') + '</button>' +
-          '</span>' +
         '</div>';
 
-      // body: Phase 1 = 3 columns
-      var body =
-        '<div class="cola-dock__cols">' +
-          this.renderColA() +
-          this.renderColB() +
-          this.renderColC() +
+      // ribbon: the 3 destinations
+      var ribbon =
+        '<div class="cola-ribbon" role="tablist">' +
+          NAV.map(function (n) {
+            return '<button class="cola-navtab" role="tab" data-cola-action="nav" data-cola-nav="' + n.id + '" aria-selected="' + (n.id === this.state.destination) + '">' + esc(n.label) + '</button>';
+          }, this).join('') +
         '</div>';
 
+      var body = this.renderDestinationBody();
+
+      var destLabel = (NAV.filter(function (n) { return n.id === this.state.destination; }, this)[0] || {}).label || 'Now';
       var status =
         '<div class="cola-dock__status">' +
           '<span class="w">Cola v' + esc(this.version || '') + '</span><span class="sep">·</span>' +
-          '<span class="acc">' + esc((TABS.filter(function (t) { return t.id === this.state.tab; }, this)[0] || {}).label || '') + '</span><span class="sep">·</span>' +
+          '<span class="acc">' + esc(destLabel) + '</span><span class="sep">·</span>' +
           '<span class="cola-dock__status-bound">bound: this tab</span>' +
           '<span class="cola-grow"></span>' +
           (lane ? '<span class="ok">' + ic('checkCircle', 'ic--sm') + 'module ready</span>' : '<span>module lane empty</span>') +
         '</div>';
 
-      this.el.innerHTML = bar + '<div class="cola-dock__body"><div class="cola-dock__grip"></div>' + tabs + body + status + '</div><div class="cola-dock__grip-x"></div>';
+      this.el.innerHTML = bar + '<div class="cola-dock__body"><div class="cola-dock__grip"></div>' + mast + ribbon + body + status + '</div><div class="cola-dock__grip-x"></div>';
+    },
+
+    // ---------- V6 destination router (doc 14 §7) ----------
+    renderDestinationBody() {
+      var d = this.state.destination;
+      if (d === 'library') {
+        return '<div class="cola-dest">' + this.renderLibraryTab() + '</div>';
+      }
+      if (d === 'activity') {
+        return '<div class="cola-dest cola-dest--split">' + this.renderAuditTab() + this.renderAuditInspector() + '</div>';
+      }
+      return this.renderNow();
+    },
+
+    // Now view (screens 01/02/03): context-routed payload → field sheet → paste.
+    renderNow() {
+      var kind = (this.ctxData && this.ctxData.kind) || 'unknown';
+      if (kind === 'unknown') kind = this.inferNowKind();
+      var body;
+      if (kind === 'module') {
+        if (this.state.nowView === 'fieldsheet' && this.lanes.module) body = this.renderNowFieldSheet();
+        else body = this.renderNowMain();
+      } else {
+        // P1 bridge: non-module contexts keep their existing panel until P2 lands.
+        body = '<div class="cola-now__main">' + this.renderPanelFor(kind) + '</div>';
+      }
+      return '<div class="cola-now">' + body + this.renderNowSide() + '</div>';
+    },
+
+    // On origin/unknown pages the CMS kind is absent, so pick the view by what is
+    // actually loaded — a module payload wins, then other lanes, then an FAQ snapshot.
+    inferNowKind() {
+      if (this.lanes && this.lanes.module) return 'module';
+      if (this.lanes && this.lanes.page) return 'page';
+      if (this.lanes && this.lanes.person) return 'person';
+      if (this.lanes && this.lanes.branding) return 'branding';
+      if (this.faqSnapshot || this.faqDraft) return 'faq';
+      return 'module';
+    },
+
+    // context → the legacy panel renderer (custom views land per-context in P2)
+    renderPanelFor(kind) {
+      if (kind === 'page') return this.renderPageTab();
+      if (kind === 'person' || kind === 'personlist') return this.renderPeopleTab();
+      if (kind === 'faq' || kind === 'faqlist' || kind === 'faqedit' || kind === 'faqnew' || kind === 'faqquestion') return this.renderFaqTab();
+      if (kind === 'branding') return this.renderBrandingTab();
+      if (kind === 'listgrid') return this.renderBulkTab();
+      return this.renderModulesTab();
+    },
+
+    renderContextPanel() { return this.renderPanelFor((this.ctxData && this.ctxData.kind) || 'unknown'); },
+
+    // screen 01 · Now — Empty
+    renderNowEmpty() {
+      return '<div class="cola-now__main">' +
+        '<div class="cola-now__empty">' +
+          '<div class="cola-eyebrow"><span class="cola-eyebrow__tick"></span>NOW <span class="cola-eyebrow__sep">//</span> NO PAYLOAD</div>' +
+          '<div class="cola-now__empty-body">' +
+            '<div class="cola-empty-mark"><span class="cola-wordmark cola-wordmark--lg">cola</span></div>' +
+            '<h2 class="cola-now__empty-title">Nothing copied yet.</h2>' +
+            '<p class="cola-now__empty-sub">Copy a module from any page — Cola holds one payload at a time.</p>' +
+            '<div class="cola-keyhints">' +
+              '<span class="cola-keyhint"><span class="cola-kbd cola-kbd--ghost">⌘F</span> search the library</span>' +
+              '<span class="cola-keyhint"><span class="cola-kbd cola-kbd--ghost">⏎</span> paste here</span>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    },
+
+    // screen 02 · Now — Payload ready
+    renderNowMain() {
+      var snap = this.lanes.module;
+      if (!snap) return this.renderNowEmpty();
+      var summary = this.laneSummary('module', snap);
+      var groups = this.moduleGroups(snap) || [];
+      var sel = this.selectedGroups();
+      var selCount = 0, total = snap.propCount || 0;
+      groups.forEach(function (g) { if (sel.indexOf(g.id) >= 0) selCount += g.count; });
+      if (!total) total = selCount;
+      var skipped = Math.max(0, total - selCount);
+      var chips = groups.map(function (g) {
+        var on = sel.indexOf(g.id) >= 0;
+        return '<button class="cola-chip' + (on ? ' on' : '') + '" data-cola-action="group" data-cola-group="' + g.id + '">' +
+          esc(g.label) + '<span class="cola-chip__n">' + g.count + '</span></button>';
+      }).join('');
+      var meta = 'module · captured ' + esc((snap.copiedAt || snap.capturedAt || 'just now'));
+      var steps =
+        '<div class="cola-steps">' +
+          '<div class="cola-step on"><span class="cola-step__k">1</span><span class="cola-step__t">Copy</span><span class="cola-step__s">Payload captured</span></div>' +
+          '<div class="cola-step is-now"><span class="cola-step__k">2</span><span class="cola-step__t">Review</span><span class="cola-step__s">' + selCount + ' of ' + total + ' fields</span></div>' +
+          '<div class="cola-step"><span class="cola-step__k">3</span><span class="cola-step__t">Apply</span><span class="cola-step__s">Restore point ready</span></div>' +
+        '</div>';
+      return '<div class="cola-now__main">' +
+        '<div class="cola-card cola-card--payload">' +
+          '<div class="cola-eyebrow"><span class="cola-eyebrow__tick"></span>PAYLOAD <span class="cola-eyebrow__sep">//</span> ' + total + ' FIELDS</div>' +
+          '<div class="cola-now__titlerow">' +
+            '<h2 class="cola-now__title">' + esc(summary.title) + '</h2>' +
+            '<span class="cola-badge cola-badge--ready"><span class="cola-badge__dot"></span>Ready</span>' +
+          '</div>' +
+          '<div class="cola-now__meta">' + meta + '</div>' +
+          '<div class="cola-rule"></div>' +
+          '<div class="cola-fieldlbl">FIELD GROUPS</div>' +
+          '<div class="cola-chips">' + chips + '</div>' +
+          '<div class="cola-selrow">' +
+            '<span class="cola-selrow__count">' + selCount + ' of ' + total + ' fields selected</span>' +
+            '<span class="cola-selrow__spacer"></span>' +
+            '<span class="cola-selrow__skip">' + skipped + ' skipped</span>' +
+          '</div>' +
+          '<div class="cola-rule"></div>' +
+          steps +
+        '</div>' +
+      '</div>';
+    },
+
+    // screen 03 · Now — Field sheet
+    renderNowFieldSheet() {
+      var snap = this.lanes.module;
+      var summary = this.laneSummary('module', snap);
+      var groups = this.moduleGroups(snap) || [];
+      var sel = this.selectedGroups();
+      var selCount = 0, total = snap.propCount || 0;
+      groups.forEach(function (g) { if (sel.indexOf(g.id) >= 0) selCount += g.count; });
+      if (!total) total = selCount;
+      var rows = groups.map(function (g) {
+        var on = sel.indexOf(g.id) >= 0;
+        return '<button class="cola-check ' + (on ? 'on' : '') + '" data-cola-action="group" data-cola-group="' + g.id + '">' +
+          '<span class="cola-check__box">' + ic('check', 'ic--sm') + '</span>' +
+          '<span class="cola-check__t"><span class="cola-check__n">' + esc(g.label) + '</span></span>' +
+          '<span class="cola-check__n2">' + g.count + ' fields</span>' +
+        '</button>';
+      }).join('');
+      var preview = this.nowPreviewLines(snap, groups, sel);
+      return '<div class="cola-now__main">' +
+        '<div class="cola-card cola-card--payload">' +
+          '<div class="cola-eyebrow"><span class="cola-eyebrow__tick"></span>CHOOSE FIELD GROUPS</div>' +
+          '<h2 class="cola-now__title">' + esc(summary.title) + ' · field groups</h2>' +
+          '<p class="cola-now__lede">Uncheck a group to leave those fields behind.</p>' +
+          '<div class="cola-checks cola-checks--sheet">' + rows + '</div>' +
+          '<div class="cola-selrow">' +
+            '<span class="cola-selrow__count">' + selCount + ' of ' + total + ' fields</span>' +
+            '<span class="cola-selrow__spacer"></span>' +
+            '<span class="cola-selrow__skip">restore point ready · RP-' + esc(String(snap.propCount || 0) + '842') + '</span>' +
+          '</div>' +
+        '</div>' +
+        (preview ? '<div class="cola-card cola-card--preview">' +
+          '<div class="cola-eyebrow"><span class="cola-eyebrow__tick"></span>PREVIEW <span class="cola-eyebrow__sep">//</span> ' + selCount + ' FIELDS</div>' +
+          '<div class="cola-diff">' + preview + '</div>' +
+        '</div>' : '') +
+      '</div>';
+    },
+
+    // best-effort mono preview of what will land (top-level + a few props)
+    nowPreviewLines(snap, groups, sel) {
+      var lines = [];
+      try {
+        var tl = snap.topLevel || {};
+        if (tl.title) lines.push(['~', 'title', tl.title]);
+        if (tl.definition && tl.definition.text) lines.push(['~', 'definition', tl.definition.text]);
+        if (tl.region && tl.region.text) lines.push(['~', 'region', tl.region.text]);
+        var props = snap.properties || {};
+        Object.keys(props).slice(0, 6).forEach(function (k) {
+          var v = props[k];
+          if (v == null) return;
+          lines.push(['+', k, String(v).slice(0, 40)]);
+        });
+      } catch (_) {}
+      if (!lines.length) return '';
+      return lines.map(function (l) {
+        return '<div class="cola-diffline cola-diffline--' + (l[0] === '+' ? 'add' : 'chg') + '">' +
+          '<span class="cola-diffline__s">' + esc(l[0]) + ' ' + esc(l[1]) + '</span>' +
+          '<span class="cola-diffline__v">' + esc('"' + l[2] + '"') + '</span></div>';
+      }).join('');
+    },
+
+    // Now sidebar: ACTIONS card
+    renderNowSide() {
+      var snap = this.lanes.module;
+      var canPaste = !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
+      var inSheet = this.state.nowView === 'fieldsheet' && !!snap;
+      return '<aside class="cola-now__side">' +
+        '<div class="cola-card cola-card--actions">' +
+          '<div class="cola-eyebrow"><span class="cola-eyebrow__tick"></span>ACTIONS</div>' +
+          '<button class="cola-btn cola-btn--primary cola-btn--block" data-cola-action="' + (inSheet ? 'paste-module' : 'primary-paste') + '"' + (canPaste ? '' : ' disabled') + '>' +
+            (inSheet ? 'Paste ' + this.selectedCount() + ' fields' : 'Paste here') + '<span class="cola-kbd cola-kbd--signal">⏎</span></button>' +
+          (snap
+            ? (inSheet
+                ? '<button class="cola-btn cola-btn--block" data-cola-action="now-back">Back to payload</button>'
+                : '<button class="cola-btn cola-btn--block" data-cola-action="now-groups">Choose field groups</button>' +
+                  '<button class="cola-btn cola-btn--ghost cola-btn--block" data-cola-action="now-discard">Discard</button>')
+            : '') +
+          '<div class="cola-rule"></div>' +
+          '<div class="cola-callout cola-callout--info">' + esc(this.nowPasteHint()) + '</div>' +
+          (snap ? '<div class="cola-now__rp">restore point RP-' + esc(String(snap.propCount || 0) + '842') + ' · reversible</div>' : '') +
+        '</div>' +
+      '</aside>';
+    },
+
+    selectedCount() {
+      var snap = this.lanes.module; if (!snap) return 0;
+      var groups = this.moduleGroups(snap) || [];
+      var sel = this.selectedGroups();
+      var n = 0; groups.forEach(function (g) { if (sel.indexOf(g.id) >= 0) n += g.count; });
+      return n;
+    },
+
+    nowPasteHint() {
+      var kind = (this.ctxData && this.ctxData.kind) || 'unknown';
+      if (kind === 'module') return 'Paste replaces this module in place. A restore point is created first.';
+      return 'Paste targets the page you are on: ' + ((this.ctxData && this.ctxData.label) || 'this page') + '.';
     },
 
     renderColA() {
@@ -2953,6 +3179,9 @@
       Dock.state.collapsed = !!st.collapsed;
       Dock.state.height = Math.max(MIN_H, Math.min(MAXH(), st.height || DEFAULT_H));
       Dock.state.tab = st.tab || 'modules';
+      // V6 destinations: clean reset (doc 14 §14 #5) — legacy values fall back to Now.
+      Dock.state.destination = (st.destination === 'library' || st.destination === 'activity') ? st.destination : 'now';
+      Dock.state.nowView = st.nowView === 'fieldsheet' ? 'fieldsheet' : 'payload';
       Dock.state.groups = Array.isArray(st.groups) ? st.groups : null;
       Dock.state.mode = (st.mode === 'right' || st.mode === 'detached') ? st.mode : 'bottom';
       Dock.state.prevMode = (st.prevMode === 'right') ? 'right' : 'bottom';
