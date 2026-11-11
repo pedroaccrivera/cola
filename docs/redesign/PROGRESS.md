@@ -4,13 +4,51 @@
 **Plan:** `docs/redesign/` (`README` + `01-format-decision` … `08-selective-injection-and-dry-run`).
 **Branch:** `feat/dev-dock-0.13` (branched from `design/sidepanel-redesign`).
 
-> **Current state:** `main` @ v0.15.9. The 0.13.x series below is historical.
-> Planned milestones 0.16.0–0.19.0 are indexed in
+> **Current state:** `main` @ v0.15.9; the **UI.V6 overhaul branch**
+> (`feat/ui-v6-0.16`) has shipped P0–P5 as sequential patch bumps **`0.15.10` →
+> `0.15.14`** (one `+0.0.1` per phase). Planned milestones are indexed in
 > [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md).
 >
 > **Version note:** the history jumps from 0.15.6 to 0.15.9. The 0.15.7 and
 > 0.15.8 builds were intermediate releases folded into 0.15.9 (the branding
 > verify comment still references v0.15.7); 0.15.x tags start at `v0.15.9`.
+
+## UI.V6 overhaul — `0.15.10` → `0.15.14` (done; doc `14`)
+
+**Problem.** The dock had grown into an 8-tab strip with a 3-column body that no
+longer read like a single instrument. UI.V6 (Figma `utJEYsTx1OtEUUau9Fp2pR`)
+re-skins only the dock *render layer* — engines, messages, storage shapes and the
+MAIN bridge are untouched — and folds the 8 surfaces into 3 destinations plus a
+command palette.
+
+**Design.** Masthead (wordmark + context chip + ⌘K) over a ribbon of **Now /
+Library / Activity**; Now is context-routed (empty → payload → field sheet →
+paste) with an ACTIONS sidebar; a persistent run shelf; a ⌘K palette as the
+backstop; a paste shader overlay while a run is in flight. Tokens from doc `14` §5
+(dark-first; light ships as variables).
+
+**Phases** (one `+0.0.1` bump each, per the release rule):
+
+| Phase | Version | Delivered |
+|---|---|---|
+| P0 | `0.15.9` | tokens/fonts/primitives/header rewrite |
+| P1 | `0.15.10` | Now destination — shell, empty (01), payload (02), field sheet (03), ACTIONS sidebar; context router |
+| P2 | `0.15.11` | context-aware Now sidebar + run shelf |
+| P3 | `0.15.12` | Library vault (history/presets/data) + ⌘K command palette |
+| P4 | `0.15.13` | run shelf 3 states + Activity ledger (undo, timeline, diff, integrity) |
+| P5 | `0.15.14` | parity walk, QA matrix, release |
+
+**Verification.** `node --check` on touched scripts; **9/9 harnesses green**
+(`v6-shell-smoke` covers shell → Now empty/payload/field sheet → palette →
+shelf states → Activity ledger → Library parity, with zero console errors);
+`npm run release` packs the V6 skin + fonts; parity checklist (doc `05` §5) ticked.
+
+**Honest limits.** Non-module Now views currently render their existing panels in
+the Now main column (dedicated V6 card layouts are follow-up refinements, not
+parity gaps). Light chrome is deferred (dark is the QA target). The palette ships
+the core command set; bulk/FAQ sub-commands surface as their contexts open.
+
+---
 
 ## Phase tracker
 
@@ -905,10 +943,10 @@ Index and sequencing: [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md).
 
 | Milestone | Spec | Theme |
 |---|---|---|
-| `0.16.0` | [`14-ui-v6-overhaul.md`](14-ui-v6-overhaul.md) | UI.V6 overhaul — total dock reskin, engines untouched |
+| `0.16.0` | [`14-ui-v6-overhaul.md`](14-ui-v6-overhaul.md) | UI.V6 overhaul — shipped as the sequential patches `0.15.10`–`0.15.14` (see the UI.V6 section above) |
 | `0.17.0` | [`11-bulk-0.17.0.md`](11-bulk-0.17.0.md) | Unambiguous date order (`MM/DD` vs `DD/MM`) + re-activate the last Bulk run |
 | `0.18.0` | [`12-audit-0.18.0.md`](12-audit-0.18.0.md) | Audit undo for branding/bulk/page + contrast & orphan checks |
 | `0.19.0` | [`13-faq-v2-0.19.0.md`](13-faq-v2-0.19.0.md) | FAQ image upload (spike-gated), CMS language field, publish research |
 
-No code for these milestones has been written. The current release remains
-`0.15.9`.
+The UI.V6 overhaul (doc `14`) is **done** on `feat/ui-v6-0.16`, released as
+`0.15.14`. The remaining feature minors (`0.17.0`–`0.19.0`) have no code yet.

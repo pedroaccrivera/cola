@@ -152,33 +152,38 @@ Parallelizable: phases 2-6 are independent because each is a view over existing 
 
 Every current capability must be reachable. Tick before removing the popup.
 
-- [ ] Module copy / paste (two-step create workflow)
-- [ ] Module history (10) - load / direct paste / delete / clear all
-- [ ] Presets - save / load / delete
-- [ ] Module export / import JSON
-- [ ] Page copy (props + module list)
-- [ ] Page contents crawl - start / status / cancel / resume
-- [ ] Page paste - Properties and/or Modules, confirmation gate, inactivate + provision
-- [ ] Page paste report - review, locate, dismiss/restore, copy report, clear
-- [ ] Page export / import JSON
-- [ ] Person copy / paste
-- [ ] Person ZIP download
-- [ ] Department copy - start / cancel / resume / ZIP / copied-persons list
-- [ ] Department paste - start / cancel / resume, alert, report
-- [ ] Person export / import JSON
-- [ ] Branding panel selection (7) + select all
-- [ ] Branding copy / paste
-- [ ] Branding paste report - pending/dismissed, locate, copy value, dismiss/restore, dismiss all, copy report, clear
-- [ ] Branding export / import JSON
-- [ ] Bulk scope (This page / All pages)
-- [ ] Bulk scan - start / status / cancel / resume
-- [ ] Bulk inactivate - proceed / status / cancel / resume, last-run report
-- [ ] Tab binding - repin to current tab
-- [ ] Theme toggle (light/dark/system)
-- [ ] Toasts, blocking overlay, in-page field marks and tooltips
-- [ ] (new) Selective injection by category (Modules / People)
-- [ ] (new) Dry run for paste and clone
-- [ ] (new) Audit: timeline, diff, restore points, integrity, export (doc `06`)
+Wired in UI.V6 `0.15.14` — **Now** (context-routed) · **Library** (vault) ·
+**Activity** (ledger) · **⌘K** palette (backstop). Handlers are unchanged; only
+the surface moved (doc `14` §7).
+
+- [x] Module copy / paste (two-step create workflow) — Now payload → paste
+- [x] Module history (10) - load / direct paste / delete / clear all — Library
+- [x] Presets - save / load / delete — Library
+- [x] Module export / import JSON — Library · Data (+ ⌘K Export JSON)
+- [x] Page copy (props + module list) — Now (page context) · ⌘K Copy page
+- [x] Page contents crawl - start / status / cancel / resume — Now + run shelf
+- [x] Page paste - Properties and/or Modules, confirmation gate, inactivate + provision — Now (page gate)
+- [x] Page paste report - review, locate, dismiss/restore, copy report, clear — Now (page context)
+- [x] Page export / import JSON — Library · Data
+- [x] Person copy / paste — Now (person context) · ⌘K
+- [x] Person ZIP download — Now (person context)
+- [x] Department copy - start / cancel / resume / ZIP / copied-persons list — Now + run shelf
+- [x] Department paste - start / cancel / resume, alert, report — Now + run shelf
+- [x] Person export / import JSON — Library · Data
+- [x] Branding panel selection (7) + select all — Now (branding context)
+- [x] Branding copy / paste — Now (branding context) · ⌘K
+- [x] Branding paste report - pending/dismissed, locate, copy value, dismiss/restore, dismiss all, copy report, clear — Now (branding context)
+- [x] Branding export / import JSON — Library · Data
+- [x] Bulk scope (This page / All pages) — Now (list grid)
+- [x] Bulk scan - start / status / cancel / resume — Now (list grid) + run shelf · ⌘K Scan list
+- [x] Bulk inactivate - proceed / status / cancel / resume, last-run report — Now + run shelf · ⌘K Inactivate
+- [x] Tab binding - repin to current tab — header context chip (bound: this tab)
+- [x] Theme toggle (light/dark/system) — ⌘K Toggle theme (light tokens ship; light polish is a follow-up minor)
+- [x] Toasts, blocking overlay, in-page field marks and tooltips — paste shader overlay + engine toasts (unchanged)
+- [x] (new) Selective injection by category (Modules / People) — Now field groups
+- [x] (new) Dry run for paste and clone — Now (page) · ⌘K Dry run
+- [x] (new) Audit: timeline, diff, restore points, integrity, export (doc `06`) — Activity destination
+
 
 ---
 

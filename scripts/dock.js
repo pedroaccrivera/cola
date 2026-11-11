@@ -3319,15 +3319,33 @@
       }, this).join('');
       var hist = (this.history || []).length;
       var pres = (this.presets || []).length;
+      var histRows = (this.history || []).slice(0, 10).map(function (item, i) {
+        return '<div class="cola-row"><span class="cola-grow"><span class="cola-row__t">' + esc(item.title || 'Module') + '</span><br>' +
+          '<span class="cola-row__s">' + esc((item.propCount || 0) + ' props · ' + (item.copiedAt || '')) + '</span></span>' +
+          '<span class="cola-row__acts">' +
+            '<button class="cola-btn cola-btn--sm" data-cola-action="history-load" data-cola-index="' + i + '">Load</button>' +
+            '<button class="cola-btn cola-btn--sm" data-cola-action="history-paste" data-cola-index="' + i + '">Paste</button>' +
+            '<button class="cola-iconbtn" data-cola-action="history-delete" data-cola-index="' + i + '" aria-label="Delete">' + ic('x', 'ic--sm') + '</button>' +
+          '</span></div>';
+      }).join('');
+      var presetRows = (this.presets || []).map(function (item, i) {
+        return '<div class="cola-row"><span class="cola-grow"><span class="cola-row__t">' + esc(item.name) + '</span><br>' +
+          '<span class="cola-row__s">' + esc((item.data && item.data.propCount) || 0) + ' props</span></span>' +
+          '<span class="cola-row__acts">' +
+            '<button class="cola-btn cola-btn--sm" data-cola-action="preset-load" data-cola-index="' + i + '">Load</button>' +
+            '<button class="cola-iconbtn" data-cola-action="preset-delete" data-cola-index="' + i + '" aria-label="Delete">' + ic('x', 'ic--sm') + '</button>' +
+          '</span></div>';
+      }).join('');
       return '<section class="cola-col" aria-label="Library">' +
         '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('books', 'ic--sm') + 'Library</span><span class="cola-muted">data &amp; diagnostics</span></div>' +
         '<div class="cola-col__scroll">' +
           '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">Snapshots</span></div>' +
           rows +
-          '<div class="cola-col__head"><span class="cola-col__lbl">History</span>' + (hist ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="lib-clear-history">Clear</button>' : '') + '</div>' +
-          '<div class="cola-muted">' + hist + ' copies saved.</div>' +
+          '<div class="cola-col__head"><span class="cola-col__lbl">History</span>' + (hist ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="clear-history">Clear</button>' : '') + '</div>' +
+          (hist ? histRows : '<div class="cola-muted">No copies yet.</div>') +
           '<div class="cola-col__head"><span class="cola-col__lbl">Presets</span>' + (pres ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="lib-clear-presets">Clear</button>' : '') + '</div>' +
-          '<div class="cola-muted">' + pres + ' presets saved.</div>' +
+          (pres ? presetRows : '<div class="cola-muted">No presets yet.</div>') +
+          '<div class="cola-inputrow"><input class="cola-input" type="text" placeholder="Save as preset..." data-cola-preset-input /><button class="cola-btn cola-btn--sm" data-cola-action="preset-save">Save</button></div>' +
           '<div class="cola-col__head"><span class="cola-col__lbl">Bulk state</span>' + ((this.bulkLast || this.bulkScan) ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="lib-clear-bulk">Clear</button>' : '') + '</div>' +
           '<div class="cola-muted">' + (this.bulkLast ? ('Last run: ' + (this.bulkLast.inactivated || 0) + ' of ' + (this.bulkLast.total || 0) + ' inactivated.') : 'No bulk runs recorded.') + '</div>' +
           '<div class="cola-col__head"><span class="cola-col__lbl">Data</span></div>' +

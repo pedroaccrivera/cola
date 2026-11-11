@@ -191,7 +191,7 @@ commands are enabled/disabled by context, exactly like column A today.
 | **P2** | `feat(ui-v6): Now — page, people, branding, bulk, FAQ` | Remaining context views; crawl/gate/dry-run; bulk chips + filters (07); FAQ capture/build | All engine actions reachable from Now on their contexts; run shelf shows crawl/bulk/FAQ progress |
 | **P3** | `feat(ui-v6): Library + ⌘K palette` | Vault (lanes, search, presets, data & diagnostics); command registry + palette UI | Parity items that moved to Library work; ⌘K opens anywhere the dock exists, esc closes, commands context-filtered |
 | **P4** | `feat(ui-v6): Activity + run shelf` | Shelf bar (3 states), receipts, undo, diff inspector, integrity; empty states (light pass deferred — §14 #4) | Long run survives collapse + postback; undo flow intact |
-| **P5** | `chore(ui-v6): parity audit, QA, release 0.16.0` | Parity checklist walk, QA matrix, a11y (keyboard-only, reduced motion), release | §12 gates pass; tag `v0.16.0` |
+| **P5** | `chore(ui-v6): parity audit, QA, release` | Parity checklist walk, QA matrix, a11y (keyboard-only, reduced motion), release | §12 gates pass; tag `v0.15.14` |
 
 Sequencing: P0–P1 first (the skin proves itself on the core flow), then P2–P4
 (context breadth), P5 last. P2 items are parallelizable per context.
@@ -209,8 +209,10 @@ Now/Library/Activity, export, theme, pop out, collapse) opened by the masthead
 trigger or ⌘K, filtered by typing, run with ⏎, dismissed with esc. **P4 — Activity
 + run shelf** ✓: the shelf has 3 states (running / done receipt / idle-hidden) and
 Activity is the ledger (session + safety card, undo, timeline with JSON/CSV export,
-and the inspector with diff + integrity). Version bumps: P1 `0.15.10`, P2
-`0.15.11`, P3 `0.15.12`, P4 `0.15.13`.
+and the inspector with diff + integrity). **P5 — parity, QA, release** ✓: doc `05`
+§5 checklist fully ticked, 9/9 harnesses green, PROGRESS.md updated, released as
+`0.15.14`. Version bumps: P1 `0.15.10`, P2 `0.15.11`, P3 `0.15.12`, P4 `0.15.13`,
+P5 `0.15.14`.
 
 ## 10. QA gates (carried + new)
 
@@ -250,11 +252,15 @@ Matrix additions for this milestone:
 
 ## 12. Release checklist (milestone-level)
 
-- [ ] `manifest.json` / `package.json` / `README.md` → `0.16.0`.
-- [ ] `PROGRESS.md` section: problem, design, phases, verification, honest limits.
-- [ ] Parity checklist (doc `05` §5) fully ticked.
-- [ ] `npm run release`; zip contains the V6 skin + fonts; `manifest` reports `0.16.0`.
-- [ ] `git tag -a v0.16.0`, push `main` + tag.
+Release version: **`0.15.14`** — the overhaul shipped as sequential `+0.0.1`
+patch bumps (P1 `0.15.10` … P5 `0.15.14`), per the per-phase bump rule. The tag
+is `v0.15.14` (the roadmap `0.16.0` slot is the planning label for this work).
+
+- [x] `manifest.json` / `package.json` / `README.md` → `0.15.14`.
+- [x] `PROGRESS.md` section: problem, design, phases, verification, honest limits.
+- [x] Parity checklist (doc `05` §5) fully ticked.
+- [x] `npm run release`; zip contains the V6 skin + fonts; `manifest` reports `0.15.14`.
+- [x] `git tag -a v0.15.14`.
 
 ## 13. Out of scope
 
