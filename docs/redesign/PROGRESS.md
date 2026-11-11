@@ -5,8 +5,8 @@
 **Branch:** `feat/dev-dock-0.13` (branched from `design/sidepanel-redesign`).
 
 > **Current state:** `main` @ v0.15.9. The 0.13.x series below is historical.
-> Planned milestones 0.16.0–0.18.0 are indexed in
-> [`10-roadmap-0.16-0.18.md`](10-roadmap-0.16-0.18.md).
+> Planned milestones 0.16.0–0.19.0 are indexed in
+> [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md).
 >
 > **Version note:** the history jumps from 0.15.6 to 0.15.9. The 0.15.7 and
 > 0.15.8 builds were intermediate releases folded into 0.15.9 (the branding
@@ -899,15 +899,16 @@ errors.
 
 ---
 
-## Planned milestones — `0.16.0` → `0.18.0` (not started)
+## Planned milestones — `0.16.0` → `0.19.0` (0.16.0 starting; doc `14`)
 
-Index and sequencing: [`10-roadmap-0.16-0.18.md`](10-roadmap-0.16-0.18.md).
+Index and sequencing: [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md).
 
 | Milestone | Spec | Theme |
 |---|---|---|
-| `0.16.0` | [`11-bulk-0.16.0.md`](11-bulk-0.16.0.md) | Unambiguous date order (`MM/DD` vs `DD/MM`) + re-activate the last Bulk run |
-| `0.17.0` | [`12-audit-0.17.0.md`](12-audit-0.17.0.md) | Audit undo for branding/bulk/page + contrast & orphan checks |
-| `0.18.0` | [`13-faq-v2-0.18.0.md`](13-faq-v2-0.18.0.md) | FAQ image upload (spike-gated), CMS language field, publish research |
+| `0.16.0` | [`14-ui-v6-overhaul.md`](14-ui-v6-overhaul.md) | UI.V6 overhaul — total dock reskin, engines untouched |
+| `0.17.0` | [`11-bulk-0.17.0.md`](11-bulk-0.17.0.md) | Unambiguous date order (`MM/DD` vs `DD/MM`) + re-activate the last Bulk run |
+| `0.18.0` | [`12-audit-0.18.0.md`](12-audit-0.18.0.md) | Audit undo for branding/bulk/page + contrast & orphan checks |
+| `0.19.0` | [`13-faq-v2-0.19.0.md`](13-faq-v2-0.19.0.md) | FAQ image upload (spike-gated), CMS language field, publish research |
 
 No code for these milestones has been written. The current release remains
 `0.15.9`.

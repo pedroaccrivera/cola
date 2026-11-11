@@ -1,7 +1,7 @@
-# 12 — Audit 0.17.0: complete undo coverage + integrity
+# 12 — Audit 0.18.0: complete undo coverage + integrity
 
-Status: **planned, not started.** Parent: [`10-roadmap-0.16-0.18.md`](10-roadmap-0.16-0.18.md).
-Depends on: 0.16.0 (`q4_bulk_inact_last.items`).
+Status: **planned, not started.** Parent: [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md).
+Depends on: 0.17.0 (`q4_bulk_inact_last.items`).
 Baseline: Audit tab from 0.13.9; `scripts/dock.js` `undoLast()` supports module
 and person only.
 
@@ -25,14 +25,14 @@ every undo re-applies values in the live DOM and the operator still Saves.
 | Module paste | yes (`paste-module`) | yes (`module`) | yes | `Q4Cloner.extractData` before paste |
 | Person paste | yes (`paste-person`) | yes (`person`) | yes | `Q4Person.extractAll` before paste |
 | Branding paste | yes (`paste-branding`) | **no** | **no** | Only the copied source snapshot exists; no destination snapshot is taken |
-| Bulk inactivate | yes (`inactivate`) | **no** | **no** | Only counts are stored (0.16.0 adds the item list) |
+| Bulk inactivate | yes (`inactivate`) | **no** | **no** | Only counts are stored (0.17.0 adds the item list) |
 | Page properties | yes (`paste-page`) | **no** | **no** | `Q4Page.injectProperties` exists |
 | Page modules (inactivate) | yes (`paste-page-modules`) | **no** | **no** | The run state holds `{itemId,name,href}` but is cleared |
 | Page modules (create) | yes (`paste-page-modules`) | **no** | **no** | `modulesPaste.created` has `{key,name}`, no CMS IDs |
 | Department paste | yes (`paste-department`) | **no** | **no** | Per-person snapshots would be required |
 | FAQ build | **no** | no | no | Not logged at all |
 
-Scope for 0.17.0: **branding, bulk, page inactivate, page create**, plus FAQ
+Scope for 0.18.0: **branding, bulk, page inactivate, page create**, plus FAQ
 build logging. Page properties is a stretch; department rollback is deferred.
 
 ---
@@ -87,10 +87,10 @@ Rules:
 
 ### 4.2 Bulk inactivate undo
 
-- **Capture:** 0.16.0 stores `q4_bulk_inact_last.items`. The dock records the
+- **Capture:** 0.17.0 stores `q4_bulk_inact_last.items`. The dock records the
   inactivate entry with a restore point `{ domain:'bulk', items, meta:{
   listUrl, scope, scopePage, dateRange } }`.
-- **Undo:** `Q4BulkInact.startReactivate(owner, items)` (the 0.16.0 run).
+- **Undo:** `Q4BulkInact.startReactivate(owner, items)` (the 0.17.0 run).
   Requires the list page; if the operator is elsewhere, the toast says
   "Open the list page and press Undo again" — do not navigate automatically.
 - **Label:** "Re-activate the exact items from this run (then Save per item)".
@@ -156,7 +156,7 @@ grid is readable after the run via `Q4Page.listModules()`, which returns
   calls `Q4Page.injectProperties(snapshot)`.
 - Gate it behind the size guard; if the snapshot exceeds the cap, log the
   paste without a restore point and say so.
-- Not required for 0.17.0 acceptance.
+- Not required for 0.18.0 acceptance.
 
 ---
 
@@ -249,7 +249,7 @@ Results are cleared when the operator navigates or runs the check again.
   orphan detection on a small fixture, caps.
 - `test/audit-dock-smoke.js` (new or extend `bulk-dock-smoke`): Audit tab
   renders the new Undo labels and the integrity card with stubbed results.
-- `test/bulk-reactivate.js` (from 0.16.0) covers the bulk undo engine.
+- `test/bulk-reactivate.js` (from 0.17.0) covers the bulk undo engine.
 - `test/faq-e2e.js`: assert the `faq-build` audit entry when the run finishes
   (the dock is not loaded in that harness; test the entry payload at the dock
   level or in a focused smoke).
@@ -263,12 +263,12 @@ Results are cleared when the operator navigates or runs the check again.
 | `scripts/dock.js` | restore point v2, Undo dispatcher, integrity card, audit entries |
 | `scripts/page.js` | persist inactivate items, `startReactivateModules`, `startDeactivateModules`, resolve created modules |
 | `scripts/branding.js` | no engine change expected (reuse `extractAll`/`injectAll`) |
-| `scripts/bulk-inactivate.js` | reuse 0.16.0 `startReactivate` |
+| `scripts/bulk-inactivate.js` | reuse 0.17.0 `startReactivate` |
 | `scripts/faq.js` | expose the last-run summary needed for the audit entry |
 | `popout/panel.js` | proxy the new page runs if the detached host exposes Undo |
 | `manifest.json`, `package.json`, `README.md` | version + docs |
 | `docs/redesign/06-audit-and-safety.md` | mark the delivered rollback matrix |
-| `docs/redesign/PROGRESS.md` | 0.17.0 section |
+| `docs/redesign/PROGRESS.md` | 0.18.0 section |
 | `test/audit-rollback.js`, `test/audit-integrity.js`, `test/audit-dock-smoke.js` | coverage |
 
 ---
@@ -298,5 +298,5 @@ Results are cleared when the operator navigates or runs the check again.
 - [ ] Contrast + orphan checks run on demand and report honestly.
 - [ ] All existing harnesses pass; new harnesses pass.
 - [ ] `node --check` on touched scripts; `npm run release` builds
-      `cola-0.17.0.zip`; tag `v0.17.0` pushed.
+      `cola-0.18.0.zip`; tag `v0.18.0` pushed.
 - [ ] `06-audit-and-safety.md` and `PROGRESS.md` reflect what actually ships.

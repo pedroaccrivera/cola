@@ -1,13 +1,15 @@
-# 10 — Roadmap: 0.16.0 → 0.18.0 (planned)
+# 10 — Roadmap: 0.16.0 → 0.19.0 (planned)
 
-Status: **planned, not started.** Baseline: `main` @ `67e9428` (v0.15.9).
-This document is the index for the three milestone specs:
+Status: **planned.** The 0.16.0 UI.V6 overhaul is approved and starts next; the
+three feature minors follow. Baseline: `main` @ `cbca34d` (v0.15.9).
+This document is the index for the four milestone specs:
 
 | Milestone | Spec | Theme |
 |---|---|---|
-| `0.16.0` | [`11-bulk-0.16.0.md`](11-bulk-0.16.0.md) | Bulk correctness + reversibility |
-| `0.17.0` | [`12-audit-0.17.0.md`](12-audit-0.17.0.md) | Audit: complete undo coverage + integrity |
-| `0.18.0` | [`13-faq-v2-0.18.0.md`](13-faq-v2-0.18.0.md) | FAQ v2: image upload, CMS language field, publish research |
+| `0.16.0` | [`14-ui-v6-overhaul.md`](14-ui-v6-overhaul.md) | UI.V6 overhaul — total dock reskin, ships first |
+| `0.17.0` | [`11-bulk-0.17.0.md`](11-bulk-0.17.0.md) | Bulk correctness + reversibility |
+| `0.18.0` | [`12-audit-0.18.0.md`](12-audit-0.18.0.md) | Audit: complete undo coverage + integrity |
+| `0.19.0` | [`13-faq-v2-0.19.0.md`](13-faq-v2-0.19.0.md) | FAQ v2: image upload, CMS language field, publish research |
 
 Versions are provisional. Each milestone ships as one release with a matching
 `PROGRESS.md` section, version bump and annotated tag (the 0.15.x line stopped
@@ -27,11 +29,12 @@ Embed/WYSIWYG clone path (0.15.4–0.15.6) plus the Bulk filters (0.15.9).
 The remaining work is not "more tabs". It is **trust**: making the newest
 filter impossible to get silently wrong, making "undo" mean the same thing in
 every domain, and closing the one FAQ gap that makes captures fragile
-(hotlinked images).
+(hotlinked images). The 0.16.0 overhaul replaces the skin those features live
+in — engines untouched — so every later milestone is drawn directly on V6.
 
 ---
 
-## 2. Principles for all three milestones
+## 2. Principles for all four milestones
 
 1. **The engine stays; the dock orchestrates.** New behavior goes into the
    engine module that owns the domain (`bulk-inactivate.js`, `branding.js`,
@@ -50,7 +53,7 @@ every domain, and closing the one FAQ gap that makes captures fragile
    created modules.
 5. **No silent skips.** If a row, image or field cannot be processed, it is
    counted and shown in the report. The 0.15.9 date parser violates this for
-   day-first numeric dates; 0.16.0 fixes it.
+   day-first numeric dates; 0.17.0 fixes it.
 6. **Tests stay local-only.** `test/` is gitignored by design. Each milestone
    adds a node harness and, where the domain has one, a jsdom/dock smoke test.
    `npm run release` must keep packing only the runtime allowlist.
@@ -65,22 +68,28 @@ every domain, and closing the one FAQ gap that makes captures fragile
 ## 3. Sequencing and dependencies
 
 ```
-0.16.0  Bulk: date format + re-activate
+0.16.0  UI.V6 overhaul (doc 14): presentation-only, independent of the engines
+   │
+   ▼
+0.17.0  Bulk: date format + re-activate
    │      └── stores the exact inactivated item list (q4_bulk_inact_last.items)
    ▼
-0.17.0  Audit: branding rollback + bulk undo (uses 0.16.0 items)
+0.18.0  Audit: branding rollback + bulk undo (uses 0.17.0 items)
    │      + page inactivate/create rollback + integrity checks
    ▼
-0.18.0  FAQ v2: image upload (spike first), CMS language field, publish research
+0.19.0  FAQ v2: image upload (spike first), CMS language field, publish research
 ```
 
-- **0.16.0 first** because the date parser is the only known path that can
-  make a run skip items the operator expected to inactivate. It is a
-  correctness fix, not a feature.
-- **0.17.0 depends on 0.16.0** for bulk undo: the Audit tab cannot restore an
-  exact item list that was never stored. Branding and page rollback are
-  independent and can ship even if the bulk part slips.
-- **0.18.0 is independent** of 0.16/0.17. It starts with a discovery spike;
+- **0.16.0 first** because it is fully specified and QA'd in Figma and is
+  presentation-only: shipping features on the old skin first would mean
+  styling everything twice. It touches no engine and adds no dependency.
+- **0.17.0 (bulk) follows the overhaul** because the date parser is the only
+  known path that can make a run skip items the operator expected to
+  inactivate. It is a correctness fix, not a feature.
+- **0.18.0 depends on 0.17.0** for bulk undo: the Activity ledger cannot
+  restore an exact item list that was never stored. Branding and page
+  rollback are independent and can ship even if the bulk part slips.
+- **0.19.0 is independent** of 0.17/0.18. It starts with a discovery spike;
   the upload implementation only starts if the spike finds a stable CMS
   endpoint. The CMS language-field and publish parts are smaller and can ship alone.
 
@@ -110,7 +119,7 @@ team decides to publish the harnesses.
 
 ---
 
-## 5. Release checklist (same for all three)
+## 5. Release checklist (same for all four)
 
 - [ ] Version bumped in `manifest.json`, `package.json`, `README.md`.
 - [ ] `docs/redesign/PROGRESS.md` has a section with problem, design,
@@ -124,13 +133,14 @@ team decides to publish the harnesses.
 
 ---
 
-## 6. Explicitly out of scope (all three)
+## 6. Explicitly out of scope (all four)
 
 - Server-side editor/lock detection (no CMS API).
 - Silent deletion of modules or lists.
 - Automatic publishing of FAQ lists without an explicit opt-in.
 - Full WCAG certification (the integrity check is a heuristic, not an audit).
-- Reworking the DevDock shell or the Obsidian Vibrant visual system.
+- Engine-behavior rework under the V6 skin (the skin change is 0.16.0,
+  doc `14`; engines stay untouched).
 - Multi-user sync, telemetry, or a backend.
 
 ---
@@ -139,9 +149,9 @@ team decides to publish the harnesses.
 
 | # | Decision | Needed by |
 |---|---|---|
-| 1 | Auto date format: refuse on ambiguous evidence, or pick the majority and warn? Spec 11 recommends **refuse + override**. | 0.16.0 start |
-| 2 | Re-activate scope: exact last-run items only, or also "everything currently inactive in range"? Spec 11 recommends **exact items only**. | 0.16.0 start |
-| 3 | Page-create rollback: resolve created modules by name after the run, or skip rollback when names are duplicated? Spec 12 recommends **best effort + report**, never delete. | 0.17.0 start |
-| 4 | Contrast check: rendered DOM heuristic or snapshot colors? Spec 12 recommends **rendered DOM, on demand**, capped. | 0.17.0 start |
-| 5 | FAQ images: endpoint upload vs. hotlink + manual ZIP fallback. Spec 13 makes **endpoint discovery a gate**. | 0.18.0 start |
-| 6 | FAQ CMS language field: per destination or per list? Spec 13 recommends **per run, snapshotted**, with per-list override only if the CMS proves it. This is destination data, not a Cola language feature. | 0.18.0 design |
+| 1 | Auto date format: refuse on ambiguous evidence, or pick the majority and warn? Spec 11 recommends **refuse + override**. | 0.17.0 start |
+| 2 | Re-activate scope: exact last-run items only, or also "everything currently inactive in range"? Spec 11 recommends **exact items only**. | 0.17.0 start |
+| 3 | Page-create rollback: resolve created modules by name after the run, or skip rollback when names are duplicated? Spec 12 recommends **best effort + report**, never delete. | 0.18.0 start |
+| 4 | Contrast check: rendered DOM heuristic or snapshot colors? Spec 12 recommends **rendered DOM, on demand**, capped. | 0.18.0 start |
+| 5 | FAQ images: endpoint upload vs. hotlink + manual ZIP fallback. Spec 13 makes **endpoint discovery a gate**. | 0.19.0 start |
+| 6 | FAQ CMS language field: per destination or per list? Spec 13 recommends **per run, snapshotted**, with per-list override only if the CMS proves it. This is destination data, not a Cola language feature. | 0.19.0 design |

@@ -1,6 +1,6 @@
-# 11 — Bulk 0.16.0: unambiguous date order + re-activate
+# 11 — Bulk 0.17.0: unambiguous date order + re-activate
 
-Status: **planned, not started.** Parent: [`10-roadmap-0.16-0.18.md`](10-roadmap-0.16-0.18.md).
+Status: **planned, not started.** Parent: [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md).
 Baseline: `scripts/bulk-inactivate.js` v0.11.3, Cola 0.15.9.
 
 > **Language policy:** Cola is English-only. This milestone adds no
@@ -201,9 +201,9 @@ The detached host gets the same action through the existing
 
 ### 3.5 Audit hook (forward reference)
 
-0.16.0 only records the run summary. 0.17.0 turns the inactivate summary into
+0.17.0 only records the run summary. 0.18.0 turns the inactivate summary into
 a restore point (`domain:'bulk'`, `items`) so `undoLast()` can call
-`startReactivate` with the same list. Do not add the Audit UI in 0.16.0.
+`startReactivate` with the same list. Do not add the Audit UI in 0.17.0.
 
 ### 3.6 Tests
 
@@ -230,7 +230,7 @@ a restore point (`domain:'bulk'`, `items`) so `undoLast()` can call
 
 ---
 
-## 4. Part C — Small fixes bundled into 0.16.0
+## 4. Part C — Small fixes bundled into 0.17.0
 
 These are documentation/consistency fixes, not features:
 
@@ -256,7 +256,7 @@ These are documentation/consistency fixes, not features:
 | `popout/panel.js` | proxy methods for the new run (if the surface changes) |
 | `manifest.json`, `package.json`, `README.md` | version + docs |
 | `docs/redesign/09-bulk-date-filter.md` | append the format + re-activate sections |
-| `docs/redesign/PROGRESS.md` | 0.16.0 section + 0.15.7/0.15.8 note |
+| `docs/redesign/PROGRESS.md` | 0.17.0 section + 0.15.7/0.15.8 note |
 | `test/bulk-date-filter.js`, `test/bulk-dock-smoke.js`, `test/bulk-reactivate.js` | coverage |
 
 ---
@@ -279,7 +279,7 @@ These are documentation/consistency fixes, not features:
 - [ ] All acceptance boxes in Parts A and B.
 - [ ] New harness passes, existing eight harnesses pass.
 - [ ] `node --check` on every touched script.
-- [ ] `npm run release` builds `cola-0.16.0.zip`; manifest reports `0.16.0`.
-- [ ] README/PROGRESS/docs updated; tag `v0.16.0` pushed.
+- [ ] `npm run release` builds `cola-0.17.0.zip`; manifest reports `0.17.0`.
+- [ ] README/PROGRESS/docs updated; tag `v0.17.0` pushed.
 - [ ] The date format limitation is documented honestly (auto samples the
       current page; mixed data is reported, not guessed).

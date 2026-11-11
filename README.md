@@ -102,16 +102,17 @@ Follow these steps to load the extension in Developer Mode:
 
 ## 🗺️ Roadmap
 
-The current release is **0.15.9**. The next three milestones are planned but
+The current release is **0.15.9**. The next four milestones are planned but
 not implemented:
 
 | Milestone | Theme |
 |---|---|
-| `0.16.0` | Bulk: unambiguous date order (`MM/DD` vs `DD/MM`) + re-activate the last run |
-| `0.17.0` | Audit: undo for branding, bulk and page clone + contrast/orphan checks |
-| `0.18.0` | FAQ v2: image upload (spike-gated), CMS language field, publish research |
+| `0.16.0` | UI.V6 overhaul: total dock reskin (3 destinations, ⌘K palette, run shelf) |
+| `0.17.0` | Bulk: unambiguous date order (`MM/DD` vs `DD/MM`) + re-activate the last run |
+| `0.18.0` | Audit: undo for branding, bulk and page clone + contrast/orphan checks |
+| `0.19.0` | FAQ v2: image upload (spike-gated), CMS language field, publish research |
 
-Details and sequencing: [`docs/redesign/10-roadmap-0.16-0.18.md`](docs/redesign/10-roadmap-0.16-0.18.md).
+Details and sequencing: [`docs/redesign/10-roadmap-0.16-0.19.md`](docs/redesign/10-roadmap-0.16-0.19.md).
 
 ---
 

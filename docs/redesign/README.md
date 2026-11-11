@@ -5,8 +5,8 @@ planning artifact, not a wired implementation. Every claim below is grounded in 
 current codebase (`manifest.json`, `popup/`, `scripts/`, `DESIGN.md`).
 
 > **Post-0.15 roadmap:** the 0.13.x phases below are historical (all delivered).
-> For the current baseline (0.15.9) and the planned 0.16.0–0.18.0 milestones, see
-> `10-roadmap-0.16-0.18.md`.
+> For the current baseline (0.15.9) and the planned 0.16.0–0.19.0 milestones, see
+> `10-roadmap-0.16-0.19.md`.
 
 Branch: `design/sidepanel-redesign`
 
@@ -89,10 +89,11 @@ See `01-format-decision.md` for the full audit and option matrix.
 | `07-prd-alignment.md` | Maps the Stitch PRD to real / new / adjust / drop, so we build the right thing. |
 | `08-selective-injection-and-dry-run.md` | Specs for the two net-new controls: partial paste by field group, and non-committing previews. |
 | `09-bulk-date-filter.md` | Bulk date-range + "Test" junk filters (delivered in 0.15.9). |
-| `10-roadmap-0.16-0.18.md` | Post-0.15 roadmap: index, sequencing, quality gates, open decisions. |
-| `11-bulk-0.16.0.md` | 0.16.0 spec: unambiguous date order + re-activate the last run. |
-| `12-audit-0.17.0.md` | 0.17.0 spec: branding/bulk/page rollback + integrity checks. |
-| `13-faq-v2-0.18.0.md` | 0.18.0 spec: FAQ image upload (spike-gated), CMS language field, publish research. |
+| `10-roadmap-0.16-0.19.md` | Post-0.15 roadmap: index, sequencing, quality gates, open decisions. |
+| `14-ui-v6-overhaul.md` | 0.16.0 spec: UI.V6 overhaul — the skin ships first. |
+| `11-bulk-0.17.0.md` | 0.17.0 spec: unambiguous date order + re-activate the last run. |
+| `12-audit-0.18.0.md` | 0.18.0 spec: branding/bulk/page rollback + integrity checks. |
+| `13-faq-v2-0.19.0.md` | 0.19.0 spec: FAQ image upload (spike-gated), CMS language field, publish research. |
 | `mockup/cola-devdock.html` | Design board: vibrant DevDock, six tabs (incl. Audit), collapsed state, region legend, palette. |
 | `mockup/cola-dock.html` | Earlier bottom-dock board (Obsidian standard palette). |
 | `mockup/cola-board.html` | Side-panel board, kept for comparison. |
