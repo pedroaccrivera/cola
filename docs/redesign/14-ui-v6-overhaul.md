@@ -65,6 +65,17 @@ that new UI is drawn with V6 components; the bulk→audit *data* dependency
   WCAG-audited: 1,011 texts, 0 contrast failures.
 - **Motifs**: scan frame (sunken well), state LED, panel legend, keycap, index,
   quiet grid. **Corner brackets are retired** (user decision, removed in Figma).
+- **Paste shader overlay (0.16.0)**: while a paste is running, the dock
+  auto-collapses and a full-viewport scan veil covers the CMS (`#cola-shader`,
+  z 2147481990 — under the dock, so the bar stays clickable; appended to
+  `document.body`, colors hardcoded like the FAQ picker). The scan frame motif
+  comes alive over the document: wash sweep + scan beam + bottom-center mono
+  caption with a pulsing `signal-ink` dot; closes with a ~220 ms fade when the
+  run ends. Engine pastes (page modules, department) drive it via
+  `computeRun()` (survives postback) and collapse once on the rising edge;
+  synchronous pastes (module, person, branding, page properties) hold it with
+  a depth counter. Compositor-only animations; `prefers-reduced-motion`
+  falls back to a static veil.
 - **Typography**: Space Grotesk (interface) + IBM Plex Mono (data). Mono never
   carries interface copy; Space Grotesk never carries data.
 - **Motion**: 120 ms (hover/focus) and 180 ms (open/close, palette, shelf) ease-out;
@@ -198,6 +209,11 @@ Matrix additions for this milestone:
   (the light pass is a follow-up minor).
 - `⌘K` on every context: open, filter, run, esc; no CMS keystroke conflict at 320px.
 - Run shelf across postback and tab switch; Cancel from the shelf.
+- Paste shader overlay: rises on every paste surface (module, page props,
+  page-gate props→modules run, person, branding, department run); auto-collapses
+  once per run (no re-collapse if the user expands mid-run); caption carries
+  the run label + count; closes ≤ 250 ms after the run ends; reduced-motion
+  keeps a static veil; bar remains clickable above it.
 - Keyboard-only pass over the three destinations; `prefers-reduced-motion` kills
   the LED pulse and the 180 ms transitions.
 - Contrast: re-run the token spot-check (Figma audit already reports 0/1,011);

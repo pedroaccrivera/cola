@@ -160,6 +160,8 @@
     faqPendingPick: null,
     faqRemoveConfirm: null,
     run: null,
+    _pasteDepth: 0,           // sync pastes currently under the shader overlay
+    _pasteOverlayAuto: false, // auto-collapsed once for the current paste run
     scrollRoot: null,
     ready: false,
 
@@ -290,6 +292,7 @@
       if (st.prevMode) this.state.prevMode = st.prevMode;
       this.applyModeAttr();
       this.run = await this.computeRun();
+      this.syncOverlay();
       this.ctxData = await this.detectContext();
       try {
         this.faqPicking = !!(window.Q4Faq && window.Q4Faq.isPicking && await window.Q4Faq.isPicking());
@@ -332,6 +335,64 @@
       return null;
     },
 
+    // ---------- paste shader overlay ----------
+    // The "scan" overlay covers the CMS content while a paste is running. It
+    // lives OUTSIDE .cola-dock (appended to document.body) so --cola-* tokens
+    // are not in scope — colors are hardcoded like the FAQ picker. The dock
+    // (z 2147482000) stays clickable above it (overlay z 2147481990).
+    pasteOverlayOn(label) {
+      this._pasteDepth = (this._pasteDepth || 0) + 1;
+      this.showOverlay(label || 'Pasting…');
+    },
+    pasteOverlayOff() {
+      this._pasteDepth = Math.max(0, (this._pasteDepth || 0) - 1);
+      if (this._pasteDepth > 0) return;
+      var run = this.run;
+      if (run && (run.engine === 'page-paste' || run.engine === 'dept-paste')) return; // run keeps the overlay up
+      this.hideOverlay();
+    },
+    syncOverlay() {
+      var run = this.run;
+      if (run && (run.engine === 'page-paste' || run.engine === 'dept-paste')) {
+        // auto-collapse once, on the rising edge only — never fight the user
+        // if they expand mid-run (flag resets when the paste run ends).
+        if (!this._pasteOverlayAuto) {
+          this._pasteOverlayAuto = true;
+          if (this.state.mode !== 'detached' && !this.state.collapsed) this.setCollapsed(true);
+        }
+        this.showOverlay(run.label + (run.total ? ' ' + (run.done || 0) + '/' + run.total : ''));
+        return;
+      }
+      if (this._pasteOverlayAuto) this._pasteOverlayAuto = false;
+      if ((this._pasteDepth || 0) > 0) return; // sync paste still in flight
+      this.hideOverlay();
+    },
+    showOverlay(caption) {
+      var ov = document.getElementById('cola-shader');
+      if (!ov) {
+        ov = document.createElement('div');
+        ov.id = 'cola-shader';
+        ov.className = 'cola-shader';
+        ov.innerHTML =
+          '<div class="cola-shader__wash"></div>' +
+          '<div class="cola-shader__scan"></div>' +
+          '<div class="cola-shader__cap"><span class="cola-shader__dot"></span><span class="cola-shader__caplabel"></span></div>';
+        (document.body || document.documentElement).appendChild(ov);
+      }
+      var lab = ov.querySelector('.cola-shader__caplabel');
+      if (lab) lab.textContent = caption || 'Working…';
+      ov.classList.remove('cola-shader--off');
+    },
+    hideOverlay() {
+      var ov = document.getElementById('cola-shader');
+      if (!ov || ov.classList.contains('cola-shader--off')) return;
+      ov.classList.add('cola-shader--off');
+      setTimeout(function () {
+        // only remove if it wasn't re-shown in the meantime (run hand-off)
+        if (ov.classList.contains('cola-shader--off')) { try { ov.remove(); } catch (_) {} }
+      }, 220);
+    },
+
     // ---------- module actions (reuse the engine) ----------
     async copyModule() {
       if (!window.Q4Cloner) { this.toast('Engine not loaded on this page.', 'warn'); return; }
@@ -360,6 +421,7 @@
       var label = (snap.topLevel && (snap.topLevel.title || (snap.topLevel.definition && snap.topLevel.definition.text))) || 'Module';
       var rpId = null;
       try { rpId = await this.captureRestorePoint('module', label, await window.Q4Cloner.extractData()); } catch (_) {}
+      this.pasteOverlayOn('Pasting module');
       try {
         var res = await window.Q4Cloner.injectData(filtered);
         if (res && res.appliedCount != null) {
@@ -370,7 +432,7 @@
       } catch (e) {
         this.toast('Paste failed: ' + ((e && e.message) || e), 'warn');
         await this.recordAudit({ action: 'paste-module', target: label, summary: 'failed', ok: false });
-      }
+      } finally { this.pasteOverlayOff(); }
     },
 
     toast(msg, type) {
@@ -618,6 +680,7 @@
         return;
       }
       if (sel.modules && modsCount === 0) return this.toast('Modules selected but no contents copied. Run Copy contents first (or uncheck Modules).', 'warn');
+      this.pasteOverlayOn('Pasting page properties');
       try {
         var res = await window.Q4Cloner.pageInject(snap, { props: true, modules: false });
         var skipped = (res.missedProps || []).filter(function (m) { return m.panel !== 'modules'; });
@@ -625,10 +688,14 @@
         await this.recordAudit({ action: 'paste-page', target: snap.label || 'Page', summary: res.appliedCount + ' props' + (skipped.length ? ' · ' + skipped.length + ' skipped' : ''), ok: true });
         await this.refresh();
       } catch (e) { this.toast('Page paste failed: ' + ((e && e.message) || e), 'warn'); }
+      finally { this.pasteOverlayOff(); }
     },
     async pageGateProceed() {
       var g = this.pageGate; if (!g) return;
       var snap = this.lanes.page;
+      // the props injection runs under the overlay; the engine run (set up by
+      // startModulesPaste) then takes over the caption via syncOverlay
+      this.pasteOverlayOn(g.selection.props ? 'Pasting page properties' : 'Pasting page modules');
       try {
         if (g.selection.props) {
           var r1 = await window.Q4Cloner.pageInject(snap, { props: true, modules: false });
@@ -650,6 +717,7 @@
           await window.Q4Cloner.maybeResumePagePaste();
         }
       } catch (e) { this.toast('Modules paste failed: ' + ((e && e.message) || e), 'warn'); }
+      finally { this.pasteOverlayOff(); }
       await this.refresh();
     },
     async pageDryRun() {
@@ -793,6 +861,7 @@
       var label = snap.name || 'Person';
       var rpId = null;
       try { if (window.Q4Person) rpId = await this.captureRestorePoint('person', label, await window.Q4Person.extractAll()); } catch (_) {}
+      this.pasteOverlayOn('Pasting person');
       try {
         var res = await window.Q4Cloner.personInject(snap);
         var missed = (res.missedProps && res.missedProps.length) || 0;
@@ -801,7 +870,7 @@
       } catch (e) {
         this.toast('Person paste failed: ' + ((e && e.message) || e), 'warn');
         await this.recordAudit({ action: 'paste-person', target: label, summary: 'failed', ok: false });
-      }
+      } finally { this.pasteOverlayOff(); }
     },
     downloadBase64(filename, base64, mime) {
       try {
@@ -943,6 +1012,7 @@
     async pasteBranding() {
       var snap = this.lanes.branding;
       if (!snap) return this.toast('No branding snapshot. Copy branding first.', 'warn');
+      this.pasteOverlayOn('Pasting branding');
       try {
         var res = await window.Q4Cloner.brandingInject(snap, this.selectedBranding());
         var missed = (res.missedProps && res.missedProps.length) || 0;
@@ -950,6 +1020,7 @@
         await this.recordAudit({ action: 'paste-branding', target: snap.projectId || 'Branding', summary: (res.appliedCount || 0) + ' fields' + (missed ? ' · ' + missed + ' skipped' : ''), ok: true });
         await this.refresh();
       } catch (e) { this.toast('Branding paste failed: ' + ((e && e.message) || e), 'warn'); }
+      finally { this.pasteOverlayOff(); }
     },
     async clearBrandingSnapshot() { await storageSet({ [KEYS.branding]: null }); this.toast('Branding snapshot cleared.', 'success'); await this.refresh(); },
     async brandingSetDismissed(index, dismissed) {
