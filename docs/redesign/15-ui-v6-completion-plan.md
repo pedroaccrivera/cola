@@ -42,7 +42,9 @@ and passes parity.
   existing actions.
 - **Parity gate per phase** (doc `05` §5): a capability may only lose its legacy
   surface after its V6 view passes its smoke + the checklist item.
-- Every phase ships its own `+0.0.1` version bump (release rule).
+- Every phase ships its own `+0.0.1` version bump (release rule). After every
+bump, `dist/unpacked` is re-extracted from the fresh zip so the local
+"Load unpacked" folder always matches the released version.
 
 ## 4. Phases
 
