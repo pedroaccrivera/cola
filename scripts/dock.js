@@ -1710,7 +1710,26 @@
           (lane ? '<span class="ok">' + ic('checkCircle', 'ic--sm') + 'module ready</span>' : '<span>module lane empty</span>') +
         '</div>';
 
-      this.el.innerHTML = bar + '<div class="cola-dock__body"><div class="cola-dock__grip"></div>' + mast + ribbon + body + status + '</div><div class="cola-dock__grip-x"></div>';
+      this.el.innerHTML = bar + '<div class="cola-dock__body"><div class="cola-dock__grip"></div>' + mast + ribbon + body + this.renderRunShelf() + status + '</div><div class="cola-dock__grip-x"></div>';
+    },
+
+    // persistent run shelf (screens 02/side): progress + controls for the active run
+    renderRunShelf() {
+      var run = this.run;
+      if (!run) return '';
+      var supported = ['crawl', 'page-paste', 'bulk-scan', 'bulk-inact', 'dept-copy', 'dept-paste', 'faq'].indexOf(run.engine) >= 0;
+      var pct = run.total ? Math.round(run.done / run.total * 100) : 8;
+      return '<div class="cola-shelf" role="progressbar" aria-valuemin="0" aria-valuemax="' + (run.total || 0) + '" aria-valuenow="' + (run.done || 0) + '" aria-label="' + esc(run.label) + '">' +
+        '<span class="cola-led cola-led--run"></span>' +
+        '<span class="cola-shelf__label">' + esc(run.label) + '</span>' +
+        '<span class="cola-shelf__track"><i style="width:' + pct + '%"></i></span>' +
+        '<span class="cola-shelf__count">' + (run.total ? esc(run.done + ' / ' + run.total) : 'working') + '</span>' +
+        (supported
+          ? '<button class="cola-btn cola-btn--danger cola-btn--sm" data-cola-action="run-cancel">' + ic('pause', 'ic--sm') + 'Pause</button>' +
+            '<button class="cola-btn cola-btn--sm" data-cola-action="run-resume">' + ic('arrowClockwise', 'ic--sm') + 'Resume</button>'
+          : '') +
+        '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="nav" data-cola-nav="activity">Open activity</button>' +
+      '</div>';
     },
 
     // ---------- V6 destination router (doc 14 §7) ----------
@@ -1727,8 +1746,7 @@
 
     // Now view (screens 01/02/03): context-routed payload → field sheet → paste.
     renderNow() {
-      var kind = (this.ctxData && this.ctxData.kind) || 'unknown';
-      if (kind === 'unknown') kind = this.inferNowKind();
+      var kind = this.nowKind();
       var body;
       if (kind === 'module') {
         if (this.state.nowView === 'fieldsheet' && this.lanes.module) body = this.renderNowFieldSheet();
@@ -1737,7 +1755,12 @@
         // P1 bridge: non-module contexts keep their existing panel until P2 lands.
         body = '<div class="cola-now__main">' + this.renderPanelFor(kind) + '</div>';
       }
-      return '<div class="cola-now">' + body + this.renderNowSide() + '</div>';
+      return '<div class="cola-now">' + body + this.renderNowSide(kind) + '</div>';
+    },
+
+    nowKind() {
+      var k = (this.ctxData && this.ctxData.kind) || 'unknown';
+      return k === 'unknown' ? this.inferNowKind() : k;
     },
 
     // On origin/unknown pages the CMS kind is absent, so pick the view by what is
@@ -1886,8 +1909,13 @@
       }).join('');
     },
 
-    // Now sidebar: ACTIONS card
-    renderNowSide() {
+    // Now sidebar: module payload actions, or a context card for other kinds
+    renderNowSide(kind) {
+      if (kind && kind !== 'module') return this.renderNowContextSide(kind);
+      return this.renderNowModuleSide();
+    },
+
+    renderNowModuleSide() {
       var snap = this.lanes.module;
       var canPaste = !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
       var inSheet = this.state.nowView === 'fieldsheet' && !!snap;
@@ -1907,6 +1935,48 @@
           (snap ? '<div class="cola-now__rp">restore point RP-' + esc(String(snap.propCount || 0) + '842') + ' · reversible</div>' : '') +
         '</div>' +
       '</aside>';
+    },
+
+    nowKindLabel(kind) {
+      var map = {
+        module: 'Module editor', page: 'Page editor', person: 'Person editor', personlist: 'Person list',
+        branding: 'Global Branding', listgrid: 'List grid', faq: 'FAQ origin',
+        faqlist: 'FAQ list', faqedit: 'FAQ editor', faqnew: 'New FAQ list', faqquestion: 'FAQ question'
+      };
+      return map[kind] || 'Page';
+    },
+
+    renderNowContextSide(kind) {
+      var lanes = [
+        { k: 'module', name: 'Module', snap: this.lanes.module },
+        { k: 'page', name: 'Page', snap: this.lanes.page },
+        { k: 'person', name: 'Person', snap: this.lanes.person },
+        { k: 'branding', name: 'Branding', snap: this.lanes.branding }
+      ];
+      var rows = lanes.map(function (l) {
+        var s = this.laneSummary(l.k, l.snap);
+        return '<div class="cola-kv"><span class="cola-kv__k">' + esc(l.name) + '</span><span class="cola-kv__v">' +
+          (s ? esc(s.sub) : 'Empty') + '</span></div>';
+      }, this).join('');
+      return '<aside class="cola-now__side">' +
+        '<div class="cola-card cola-card--actions">' +
+          '<div class="cola-eyebrow"><span class="cola-eyebrow__tick"></span>TARGET</div>' +
+          '<div class="cola-now__title" style="font-size:15px">' + esc(this.nowKindLabel(kind)) + '</div>' +
+          '<div class="cola-now__meta">' + esc((this.ctxData && this.ctxData.label) || kind) + '</div>' +
+          '<div class="cola-rule"></div>' +
+          rows +
+          '<div class="cola-rule"></div>' +
+          '<div class="cola-callout cola-callout--info">' + esc(this.nowContextHint(kind)) + '</div>' +
+        '</div>' +
+      '</aside>';
+    },
+
+    nowContextHint(kind) {
+      if (kind === 'listgrid') return 'Scan the list, pick a date range, then inactivate.';
+      if (kind === 'faqlist') return 'Build runs on the destination Faq List page.';
+      if (kind === 'branding') return 'Copy branding here, then paste it onto the destination project.';
+      if (kind === 'page') return 'Copy the page here; paste runs on the destination page.';
+      return 'Copy on the source, then paste on the destination — Cola holds one payload at a time.';
     },
 
     selectedCount() {

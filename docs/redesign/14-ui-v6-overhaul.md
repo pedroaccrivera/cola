@@ -197,12 +197,13 @@ Sequencing: P0–P1 first (the skin proves itself on the core flow), then P2–P
 (context breadth), P5 last. P2 items are parallelizable per context.
 
 **Status.** P0 (shell/tokens/fonts) ✓, collapsed-bar quick actions + run chip ✓,
-paste shader overlay ✓, and **P1 — Now destination** ✓ (`0.16.0`): the 8-tab strip
-is replaced by the masthead + 3-destination ribbon (Now/Library/Activity) and the
-Now view routes by context — empty state (01), payload review (02) with field-group
-chips + step rail, and the field sheet (03) with the ACTIONS sidebar. Non-module
-contexts bridge to their existing panels; P2 replaces those with dedicated views
-and adds the bulk/FAQ/page/people/branding surfaces, run shelf, and palette.
+paste shader overlay ✓, **P1 — Now destination** ✓, and **P2 — Now contexts + run
+shelf** ✓. The Now sidebar is context-aware (payload actions for modules; a TARGET
+card + lane readiness for page/people/branding/bulk/FAQ) and a persistent **run
+shelf** (progress + Pause/Resume + Open activity) rides above the status line for
+every engine run (crawl/page/bulk/dept/FAQ). Non-module contexts render their
+existing panels in the Now main column; their dedicated V6 views are the P2
+follow-up refinements. See the version bumps: P1 `0.15.10`, P2 `0.15.11`.
 
 ## 10. QA gates (carried + new)
 

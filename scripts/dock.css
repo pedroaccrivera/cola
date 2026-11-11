@@ -449,6 +449,16 @@ html[data-cola-host] .cola-dock__status-bound { display: none !important; }
 /* playground: content-sized Now area */
 .cola-dock__body { display: flex; flex-direction: column; }
 
+/* persistent run shelf (P2): progress + controls above the status line */
+.cola-shelf {
+  flex: none; display: flex; align-items: center; gap: 10px;
+  padding: 8px 16px; background: var(--cola-panel); border-top: 1px solid var(--cola-line);
+}
+.cola-shelf__label { font-weight: 600; font-size: 12px; color: var(--cola-text); white-space: nowrap; }
+.cola-shelf__track { flex: 1; height: 4px; border-radius: var(--cola-pill); background: var(--cola-sunken); overflow: hidden; }
+.cola-shelf__track > i { display: block; height: 100%; background: var(--cola-signal-ink); transition: width var(--cola-dur) var(--cola-ease); }
+.cola-shelf__count { font-family: var(--cola-mono); font-size: 11px; color: var(--cola-muted); white-space: nowrap; }
+
 
 .cola-ctxchip {
   display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px;
