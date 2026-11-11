@@ -588,6 +588,47 @@ html[data-cola-host] .cola-dock__status-bound { display: none !important; }
   width: 100%; padding: 10px 12px; border-radius: 2px;
   background: var(--cola-sunken); overflow: hidden;
 }
+
+/* =================================================
+   F3: Branding V6 view components
+   ================================================= */
+/* card wrapper inside Now (snapshot, report) */
+.cola-now__card {
+  width: 100%; padding: 12px 0 0; border-top: 1px solid var(--cola-line);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.cola-now__card-h {
+  font-family: var(--cola-font); font-size: 10.5px; font-weight: 500;
+  letter-spacing: 1.2px; text-transform: uppercase; line-height: 14px;
+  color: var(--cola-text-3);
+}
+/* segmented control (All / None) */
+.cola-seg {
+  display: inline-flex; border: 1px solid var(--cola-line-2); border-radius: var(--cola-r-s);
+  overflow: hidden; flex: none;
+}
+.cola-seg__btn {
+  border: none; background: var(--cola-panel-2); color: var(--cola-text-2); cursor: pointer;
+  font: inherit; font-size: 11px; padding: 4px 10px; line-height: 14px;
+}
+.cola-seg__btn:hover { background: var(--cola-panel); color: var(--cola-text); }
+
+/* =================================================
+   Fixed top action bar (F4 — fixed at top of panel)
+   ================================================= */
+.cola-fixed-action-bar {
+  position: sticky; top: 0; z-index: 50;
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 16px;
+  background: var(--cola-bg);
+  border-bottom: 1px solid var(--cola-line);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+.cola-fixed-action-bar .cola-btn--go,
+.cola-fixed-action-bar .cola-btn--sec {
+  flex: 1; /* stretch primary buttons to fill the bar */
+}
+
 .cola-previewwell .cola-diffline { display: flex; gap: 8px; font-family: var(--cola-mono); font-size: 11px; line-height: 18px; background: transparent; padding: 0; }
 .cola-previewwell .cola-diffline--add .cola-diffline__s { color: var(--cola-signal-ink); }
 .cola-previewwell .cola-diffline--chg .cola-diffline__s { color: var(--cola-amber); }

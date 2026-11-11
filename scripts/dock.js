@@ -1031,6 +1031,18 @@
       try {
         var sel = this.selectedBranding();
         var snap = await window.Q4Cloner.brandingExtract(sel.length ? sel : null);
+        // F2 pattern: identification metadata (when/where), additive and dock-level
+        try {
+          var cur = await storageGet([KEYS.branding]);
+          if (cur && cur[KEYS.branding]) {
+            cur[KEYS.branding]._meta = {
+              capturedAt: Date.now(),
+              host: (window.location && window.location.hostname) || '',
+              path: (window.location && window.location.pathname) || ''
+            };
+            await storageSet({ [KEYS.branding]: cur[KEYS.branding] });
+          }
+        } catch (_) {}
         this.toast('Branding copied: ' + (snap.totalCount || 0) + ' fields.', 'success');
         await this.refresh();
       } catch (e) { this.toast('Branding copy failed: ' + ((e && e.message) || e), 'warn'); }
@@ -2016,6 +2028,10 @@
           body = this.renderNowMain();
           side = this.renderNowModuleSide();
         }
+      } else if (kind === 'branding') {
+        // F3: dedicated V6 branding view (legacy panel retired from Now)
+        body = this.renderNowBranding();
+        side = this.renderBrandingSide();
       } else {
         // non-module contexts keep their existing panel until P2 lands.
         body = '<div class="cola-now__main">' + this.renderPanelFor(kind) + '</div>';
@@ -2648,6 +2664,83 @@
       '</div>';
       var note = active.length ? (active.length + ' to review' + (dismissed ? ' · ' + dismissed + ' dismissed' : '')) : 'All skipped items dismissed.';
       return head + '<div class="cola-muted" style="margin:4px 0">' + note + '</div>' + tools + '<div>' + rows + '</div>';
+    },
+
+    // ---------- F3: Branding V6 view (Now) ----------
+    // Dedicated V6 layout for the branding context: payload-style snapshot
+    // card, panel selection as grouprows with an All/None segmented control,
+    // and the skipped-fields review as V6 rows. All handlers are the existing
+    // ones (copy-branding / paste-branding / branding-panel / branding-* report
+    // actions) — only the markup changes. The legacy panel stays for detached
+    // / non-Now paths until parity is confirmed.
+    renderNowBranding() {
+      var snap = this.lanes.branding;
+      var panels = this.brandingPanels();
+      var sel = this.selectedBranding();
+      var rep = snap && snap.lastPaste;
+      var eyebrow = '<div class="cola-legend"><span class="cola-legend__tick"></span><span class="cola-legend__t">BRANDING // ' +
+        (snap ? (snap.totalCount || 0) + ' FIELDS' : 'NO SNAPSHOT') + '</span></div>';
+      var title = snap
+        ? '<div class="cola-now__title">Global branding</div>' +
+          '<div class="cola-now__meta">payload · ' + esc(this.relTime((snap._meta && snap._meta.capturedAt) || snap.capturedAt)) +
+          ((snap._meta && snap._meta.host) ? ' · ' + esc(snap._meta.host) : '') + '</div>'
+        : '<div class="cola-now__title">Global branding</div>' +
+          '<div class="cola-now__meta">Open Studio → Global Branding and copy the payload.</div>';
+
+      var summary = snap
+        ? '<div class="cola-now__card">' +
+            '<div class="cola-now__card-h">SNAPSHOT</div>' +
+            '<div class="cola-kv"><span class="cola-kv__k">Project</span><span class="cola-kv__v">' + esc(snap.projectId || '—') + '</span></div>' +
+            '<div class="cola-kv"><span class="cola-kv__k">Panels</span><span class="cola-kv__v">' + Object.keys(snap.panels || {}).length + ' of ' + panels.length + '</span></div>' +
+            '<div class="cola-kv"><span class="cola-kv__k">Fields</span><span class="cola-kv__v">' + (snap.totalCount || 0) + '</span></div>' +
+          '</div>'
+        : '<div class="cola-callout"><span class="cola-callout__bar"></span>' + esc(this.nowPasteHint()) + '</div>';
+
+      var toggles = '<div class="cola-seg">' +
+        '<button class="cola-seg__btn" data-cola-action="branding-all">All</button>' +
+        '<button class="cola-seg__btn" data-cola-action="branding-none">None</button></div>';
+      var checks = '<div class="cola-grouprows">' + panels.map(function (p) {
+        var on = sel.indexOf(p.id) >= 0;
+        var count = (snap && snap.panels && snap.panels[p.id]) ? (snap.panels[p.id].count || 0) : null;
+        return '<button class="cola-grouprow' + (on ? ' on' : '') + '" data-cola-action="branding-panel" data-cola-panel="' + p.id + '">' +
+          '<span class="cola-checkbox">' + ic('check', 'ic--sm') + '</span>' +
+          '<span class="cola-grouprow__t">' + esc(p.label) + '</span>' +
+          '<span class="cola-grouprow__spacer"></span>' +
+          '<span class="cola-grouprow__n">' + (count == null ? 'no snapshot' : count + (count === 1 ? ' field' : ' fields')) + '</span></button>';
+      }).join('') + '</div>';
+
+      var report = rep ? '<div class="cola-now__card"><div class="cola-now__card-h">SKIPPED FIELDS</div>' +
+        this.renderBrandingReport(rep).replace(/<div class="cola-col__head"[^>]*>.*?<\/div>/, '') + '</div>' : '';
+
+      // F4: fixed action bar at the top (user request: pin primary actions at top)
+      var fixedBar = '<div class="cola-fixed-action-bar">' +
+        '<button class="cola-btn--go" data-cola-action="copy-branding">' +
+          '<span class="cola-btn__icon">⌘C</span> Copy branding' +
+        '</button>' +
+      '</div>';
+
+      return fixedBar + '<div class="cola-now__main">' + eyebrow + title + summary +
+        '<div class="cola-now__row"><div class="cola-now__card-h">PANELS</div>' + toggles + '</div>' + checks + report +
+        '<div class="cola-io">' +
+          '<button class="cola-btn--ghostbtn" data-cola-action="branding-clear">Clear snapshot</button>' +
+          '<button class="cola-btn--ghostbtn" data-cola-action="branding-export">Export JSON</button>' +
+          '<button class="cola-btn--ghostbtn" data-cola-action="branding-import">Import JSON</button>' +
+        '</div>' +
+      '</div>';
+    },
+
+    renderBrandingSide() {
+      var snap = this.lanes.branding;
+      var sel = this.selectedBranding();
+      var go = '<button class="cola-btn--go" data-cola-action="paste-branding"' + (snap ? '' : ' disabled') + '>' +
+        'Paste ' + (snap ? sel.length + ' panels' : 'branding') + ' <span class="cola-go-kbd">↵</span></button>';
+      return '<div class="cola-card">' +
+          '<div class="cola-now__card-h">ACTIONS</div>' +
+          go +
+          '<button class="cola-btn--sec" data-cola-action="copy-branding">Copy branding</button>' +
+          '<div class="cola-callout"><span class="cola-callout__bar"></span>Paste overwrites the Global Branding of this project. A restore point is created first.</div>' +
+          '<div class="cola-now__rp">restore point · reversible</div>' +
+        '</div>';
     },
 
     // ---------- FAQ tab (v0.15.0) ----------
