@@ -131,7 +131,7 @@
 
   var Dock = {
     el: null,
-    state: { collapsed: false, height: DEFAULT_H, width: 400, tab: 'modules', destination: 'now', nowView: 'payload', theme: 'dark', groups: null, mode: 'bottom', prevMode: 'bottom' },
+    state: { collapsed: false, height: DEFAULT_H, width: 400, tab: 'modules', destination: 'now', nowView: 'payload', theme: 'dark', groups: null, mode: 'bottom', prevMode: 'bottom', paletteOpen: false, paletteQuery: '', paletteIndex: 0 },
     ctxData: { kind: 'unknown', label: 'Unknown page' },
     lanes: { module: null, page: null, person: null, branding: null },
     history: [],
@@ -1476,6 +1476,9 @@
         else if (a === 'detach') this.detach();
         else if (a === 'tab') this.setTab(t.getAttribute('data-cola-tab'));
         else if (a === 'nav') this.setDestination(t.getAttribute('data-cola-nav'));
+        else if (a === 'palette') this.togglePalette();
+        else if (a === 'palette-run') this.paletteRun(t.getAttribute('data-cola-cmd'));
+        else if (a === 'palette-close') { if (!e.target.closest || !e.target.closest('.cola-palette__box')) this.closePalette(); }
         else if (a === 'now-groups') this.setNowView('fieldsheet');
         else if (a === 'now-back') this.setNowView('payload');
         else if (a === 'now-discard') this.clearClipboard();
@@ -1633,6 +1636,30 @@
         document.addEventListener('mousemove', move);
         document.addEventListener('mouseup', up);
       });
+      // ⌘K command palette (doc 14 §14 #3: dock-scoped — never while typing in a CMS field)
+      d.addEventListener('input', (e) => {
+        if (e.target && e.target.matches && e.target.matches('[data-cola-palette-input]')) this.paletteInput(e.target.value);
+      });
+      document.addEventListener('keydown', (e) => {
+        if (!this.el) return;
+        var key = (e.key || '').toLowerCase();
+        var mod = e.metaKey || e.ctrlKey;
+        var t = e.target;
+        var editable = !!(t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName || '')));
+        if (mod && key === 'k') {
+          if (!editable || this.el.contains(t)) { e.preventDefault(); this.togglePalette(); }
+          return;
+        }
+        if (!this.state.paletteOpen) return;
+        if (key === 'escape') { e.preventDefault(); this.closePalette(); }
+        else if (key === 'arrowdown') { e.preventDefault(); this.paletteMove(1); }
+        else if (key === 'arrowup') { e.preventDefault(); this.paletteMove(-1); }
+        else if (key === 'enter') {
+          var cmds = this.filteredCommands();
+          var sel = cmds[Math.min(this.state.paletteIndex || 0, Math.max(0, cmds.length - 1))];
+          if (sel) { e.preventDefault(); this.paletteRun(sel.id); }
+        }
+      });
       window.addEventListener('resize', () => { this.setHeight(this.state.height); this.render(); });
     },
 
@@ -1710,7 +1737,7 @@
           (lane ? '<span class="ok">' + ic('checkCircle', 'ic--sm') + 'module ready</span>' : '<span>module lane empty</span>') +
         '</div>';
 
-      this.el.innerHTML = bar + '<div class="cola-dock__body"><div class="cola-dock__grip"></div>' + mast + ribbon + body + this.renderRunShelf() + status + '</div><div class="cola-dock__grip-x"></div>';
+      this.el.innerHTML = bar + '<div class="cola-dock__body"><div class="cola-dock__grip"></div>' + mast + ribbon + body + this.renderRunShelf() + status + '</div><div class="cola-dock__grip-x"></div>' + this.renderPalette();
     },
 
     // persistent run shelf (screens 02/side): progress + controls for the active run
@@ -1730,6 +1757,112 @@
           : '') +
         '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="nav" data-cola-nav="activity">Open activity</button>' +
       '</div>';
+    },
+
+    // ---------- ⌘K command palette (doc 14 §7) ----------
+    // Registry of everything the dock can do on this context; the palette is the
+    // backstop so no capability becomes unreachable in the 8→3 reorg.
+    paletteCommands() {
+      var self = this;
+      var k = this.ctxData.kind;
+      var pl = this.primaryLabels();
+      var canPaste = k === 'listgrid'
+        ? !!(this.bulkScan || this.bulkState)
+        : !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
+      var cmds = [];
+      cmds.push({ id: 'copy', label: pl.copy, kbd: '⌘C', run: function () { self.primaryCopy(); } });
+      cmds.push({ id: 'paste', label: pl.paste, kbd: '⏎', enabled: canPaste, run: function () { self.primaryPaste(); } });
+      if (this.lanes.module) cmds.push({ id: 'groups', label: 'Choose field groups', run: function () { self.setNowView('fieldsheet'); } });
+      if (k === 'page') cmds.push({ id: 'dry-run', label: 'Dry run', run: function () { self.pageDryRun(); } });
+      if (k === 'listgrid') {
+        cmds.push({ id: 'scan', label: 'Scan list', run: function () { self.bulkScanStart(); } });
+        cmds.push({ id: 'inactivate', label: 'Inactivate', enabled: !!(this.bulkScan), run: function () { self.bulkInactivate(); } });
+      }
+      if (k === 'faqlist' || k === 'faqedit' || k === 'faqnew' || k === 'faqquestion') {
+        cmds.push({ id: 'faq-build', label: 'Build FAQ', run: function () { self.faqBuildStart(); } });
+      }
+      cmds.push({ id: 'open-now', label: 'Open Now', kbd: 'G N', run: function () { self.setDestination('now'); } });
+      cmds.push({ id: 'open-library', label: 'Open Library', kbd: 'G L', run: function () { self.setDestination('library'); } });
+      cmds.push({ id: 'open-activity', label: 'Open Activity', kbd: 'G A', run: function () { self.setDestination('activity'); } });
+      cmds.push({ id: 'export', label: 'Export JSON', run: function () { self.exportJson(); } });
+      cmds.push({ id: 'theme', label: 'Toggle theme', run: function () { self.toggleTheme(); } });
+      cmds.push({ id: 'popout', label: 'Pop out', run: function () { self.detach(); } });
+      cmds.push({ id: 'collapse', label: 'Collapse', kbd: 'esc', run: function () { self.setCollapsed(true); } });
+      return cmds;
+    },
+    filteredCommands() {
+      var q = String(this.state.paletteQuery || '').trim().toLowerCase();
+      var cmds = this.paletteCommands();
+      if (q) cmds = cmds.filter(function (c) { return c.label.toLowerCase().indexOf(q) >= 0 || c.id.indexOf(q) >= 0; });
+      return cmds;
+    },
+    paletteListHTML() {
+      var cmds = this.filteredCommands();
+      var idx = Math.min(this.state.paletteIndex || 0, Math.max(0, cmds.length - 1));
+      if (!cmds.length) return '<div class="cola-palette__empty">No matching command.</div>';
+      return cmds.map(function (c, i) {
+        var disabled = c.enabled === false;
+        return '<button type="button" class="cola-cmd' + (i === idx ? ' is-sel' : '') + (disabled ? ' is-off' : '') + '"' +
+          ' data-cola-action="palette-run" data-cola-cmd="' + c.id + '"' + (disabled ? ' disabled' : '') + '>' +
+          '<span class="cola-cmd__label">' + esc(c.label) + '</span>' +
+          (c.kbd ? '<span class="cola-kbd">' + esc(c.kbd) + '</span>' : '') +
+        '</button>';
+      }).join('');
+    },
+    renderPalette() {
+      if (!this.state.paletteOpen) return '';
+      return '<div class="cola-palette" data-cola-action="palette-close">' +
+        '<div class="cola-palette__box">' +
+          '<div class="cola-palette__head">' +
+            '<span class="cola-palette__ic">' + ic('palette', 'ic--sm') + '</span>' +
+            '<input class="cola-palette__input" data-cola-palette-input autocomplete="off" spellcheck="false" placeholder="Type a command…" value="' + esc(this.state.paletteQuery) + '" />' +
+            '<span class="cola-kbd">esc</span>' +
+          '</div>' +
+          '<div class="cola-palette__list" id="cola-palette-list">' + this.paletteListHTML() + '</div>' +
+        '</div>' +
+      '</div>';
+    },
+    openPalette() {
+      this.state.paletteOpen = true;
+      this.state.paletteQuery = '';
+      this.state.paletteIndex = 0;
+      this.render();
+      var inp = this.el && this.el.querySelector('[data-cola-palette-input]');
+      if (inp) { try { inp.focus(); } catch (_) {} }
+    },
+    closePalette() {
+      if (!this.state.paletteOpen) return;
+      this.state.paletteOpen = false;
+      this.render();
+    },
+    togglePalette() { this.state.paletteOpen ? this.closePalette() : this.openPalette(); },
+    paletteInput(v) {
+      this.state.paletteQuery = String(v || '');
+      this.state.paletteIndex = 0;
+      var list = this.el && this.el.querySelector('#cola-palette-list');
+      if (list) list.innerHTML = this.paletteListHTML();
+    },
+    paletteMove(delta) {
+      var n = this.filteredCommands().length;
+      if (!n) return;
+      this.state.paletteIndex = (this.state.paletteIndex + delta + n) % n;
+      var list = this.el && this.el.querySelector('#cola-palette-list');
+      if (list) list.innerHTML = this.paletteListHTML();
+    },
+    paletteRun(id) {
+      var cmd = this.paletteCommands().filter(function (c) { return c.id === id; })[0];
+      if (!cmd || cmd.enabled === false) return;
+      this.closePalette();
+      try { cmd.run(); } catch (e) { this.toast('Command failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    toggleTheme() {
+      var next = (this.state.theme === 'light') ? 'dark' : 'light';
+      this.state.theme = next;
+      try { this.el.setAttribute('data-theme', next); } catch (_) {}
+      try { document.documentElement.setAttribute('data-cola-theme', next); } catch (_) {}
+      this.saveState();
+      try { storageSet({ [KEYS.theme]: next }); } catch (_) {}
+      this.toast('Theme: ' + next, 'success');
     },
 
     // ---------- V6 destination router (doc 14 §7) ----------

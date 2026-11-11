@@ -459,6 +459,39 @@ html[data-cola-host] .cola-dock__status-bound { display: none !important; }
 .cola-shelf__track > i { display: block; height: 100%; background: var(--cola-signal-ink); transition: width var(--cola-dur) var(--cola-ease); }
 .cola-shelf__count { font-family: var(--cola-mono); font-size: 11px; color: var(--cola-muted); white-space: nowrap; }
 
+/* ⌘K command palette (P3) — overlay centered over the dock */
+.cola-palette {
+  position: absolute; inset: 0; z-index: 5;
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: 92px 24px 24px; background: rgba(6, 8, 10, .55);
+}
+.cola-palette__box {
+  width: 100%; max-width: 560px; background: var(--cola-panel);
+  border: 1px solid var(--cola-line-2); border-radius: var(--cola-r-m);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .5); overflow: hidden;
+}
+.cola-palette__head {
+  display: flex; align-items: center; gap: 10px; padding: 12px 14px;
+  border-bottom: 1px solid var(--cola-line);
+}
+.cola-palette__ic { color: var(--cola-signal-ink); display: inline-flex; }
+.cola-palette__input {
+  flex: 1; min-width: 0; border: none; background: none; outline: none;
+  color: var(--cola-text); font: inherit; font-size: 14px;
+}
+.cola-palette__input::placeholder { color: var(--cola-muted); }
+.cola-palette__list { max-height: 320px; overflow-y: auto; padding: 6px; }
+.cola-palette__empty { padding: 14px; color: var(--cola-muted); font-size: 12px; }
+.cola-cmd {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px;
+  border: none; background: none; cursor: pointer; border-radius: var(--cola-r-s);
+  color: var(--cola-text); font: inherit; font-size: 13px; text-align: left;
+}
+.cola-cmd:hover { background: var(--cola-panel-2); }
+.cola-cmd.is-sel { background: var(--cola-signal-soft); }
+.cola-cmd.is-off { opacity: .45; cursor: not-allowed; }
+.cola-cmd__label { flex: 1; }
+
 
 .cola-ctxchip {
   display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px;

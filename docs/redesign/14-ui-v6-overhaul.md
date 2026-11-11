@@ -197,13 +197,17 @@ Sequencing: P0–P1 first (the skin proves itself on the core flow), then P2–P
 (context breadth), P5 last. P2 items are parallelizable per context.
 
 **Status.** P0 (shell/tokens/fonts) ✓, collapsed-bar quick actions + run chip ✓,
-paste shader overlay ✓, **P1 — Now destination** ✓, and **P2 — Now contexts + run
-shelf** ✓. The Now sidebar is context-aware (payload actions for modules; a TARGET
-card + lane readiness for page/people/branding/bulk/FAQ) and a persistent **run
-shelf** (progress + Pause/Resume + Open activity) rides above the status line for
-every engine run (crawl/page/bulk/dept/FAQ). Non-module contexts render their
-existing panels in the Now main column; their dedicated V6 views are the P2
-follow-up refinements. See the version bumps: P1 `0.15.10`, P2 `0.15.11`.
+paste shader overlay ✓, **P1 — Now destination** ✓, **P2 — Now contexts + run
+shelf** ✓, and **P3 — Library + ⌘K palette** ✓. The Now sidebar is context-aware
+(payload actions for modules; a TARGET card + lane readiness for
+page/people/branding/bulk/FAQ) and a persistent **run shelf** (progress +
+Pause/Resume + Open activity) rides above the status line for every engine run.
+Library is the vault (lanes, history, presets, data export/import, diagnostics)
+and the **⌘K command palette** is the backstop: a context-filtered registry
+(copy/paste, field groups, dry run, scan/inactivate, build FAQ, open
+Now/Library/Activity, export, theme, pop out, collapse) opened by the masthead
+trigger or ⌘K, filtered by typing, run with ⏎, dismissed with esc. Version bumps:
+P1 `0.15.10`, P2 `0.15.11`, P3 `0.15.12`.
 
 ## 10. QA gates (carried + new)
 
