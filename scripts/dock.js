@@ -133,6 +133,7 @@
     pageGate: null,
     pageDry: null,
     pageShowDismissed: false,
+    barPasteMenu: false,
     brandingSel: null,
     brandingShowDismissed: false,
     bulkScan: null,
@@ -570,6 +571,16 @@
       if (this.ctxData.kind === 'branding') return this.pasteBranding();
       if (this.ctxData.kind === 'listgrid') return this.bulkInactivate();
       return this.pasteModule();
+    },
+    // context-named quick actions (collapsed bar + column A)
+    primaryLabels() {
+      var k = this.ctxData.kind;
+      if (k === 'page') return { copy: 'Copy page', paste: 'Paste page' };
+      if (k === 'person') return { copy: 'Copy person', paste: 'Paste person' };
+      if (k === 'personlist') return { copy: 'Copy people', paste: 'Paste people' };
+      if (k === 'branding') return { copy: 'Copy branding', paste: 'Paste branding' };
+      if (k === 'listgrid') return { copy: 'Scan', paste: 'Inactivate' };
+      return { copy: 'Copy module', paste: 'Paste module' };
     },
 
     // ---------- Page tab (Phase 3) ----------
@@ -1399,6 +1410,7 @@
         else if (a === 'copy-contents') this.copyContents();
         else if (a === 'paste-page') this.pastePage();
         else if (a === 'page-opt') this.togglePageOpt(t.getAttribute('data-cola-opt'));
+        else if (a === 'bar-paste-menu') { this.barPasteMenu = !this.barPasteMenu; this.render(); }
         else if (a === 'page-opt-all') this.pageSetAllOpts(true);
         else if (a === 'page-opt-none') this.pageSetAllOpts(false);
         else if (a === 'page-gate-proceed') this.pageGateProceed();
@@ -1540,12 +1552,38 @@
       var lane = this.laneSummary('module', this.lanes.module);
       var run = this.run;
 
-      // collapsed bar
+      // collapsed bar: context quick actions + run chip
+      var pl = this.primaryLabels();
+      var canPaste = this.ctxData.kind === 'listgrid'
+        ? !!(this.bulkScan || this.bulkState)
+        : !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
+      var isPage = this.ctxData.kind === 'page';
+      var barSel = this.pageSel || { props: true, modules: true };
       var bar =
         '<div class="cola-dock__bar">' +
           '<span class="cola-dock__brandx"><span class="cola-wordmark">cola</span></span>' +
           '<span class="cola-ctxchip"><span class="cola-ctxchip__dot"></span>' + esc(ctx.label) + '</span>' +
-          (run ? '<span class="cola-muted">' + ic('arrowClockwise', 'ic--sm') + ' ' + esc(run.label) + ' ' + (run.total ? run.done + '/' + run.total : '') + '</span>' : '') +
+          '<span class="cola-bar__acts">' +
+            '<button class="cola-btn cola-btn--sm" data-cola-action="primary-copy">' + esc(pl.copy) + '</button>' +
+            '<button class="cola-btn cola-btn--sm cola-btn--primary" data-cola-action="primary-paste"' + (canPaste ? '' : ' disabled') + '>' + esc(pl.paste) + '</button>' +
+            (isPage
+              ? '<button class="cola-iconbtn" data-cola-action="bar-paste-menu" title="Paste page options" aria-label="Paste page options">' + ic(this.barPasteMenu ? 'caretDown' : 'caretUp', 'ic--sm') + '</button>'
+              : '') +
+          '</span>' +
+          (isPage && this.barPasteMenu
+            ? '<span class="cola-bar__menu">' +
+                '<button class="cola-opt' + (barSel.props ? ' on' : '') + '" data-cola-action="page-opt" data-cola-opt="props">Properties</button>' +
+                '<button class="cola-opt' + (barSel.modules ? ' on' : '') + '" data-cola-action="page-opt" data-cola-opt="modules">Modules</button>' +
+                '<button class="cola-btn cola-btn--sm cola-btn--primary" data-cola-action="paste-page">Paste</button>' +
+              '</span>'
+            : '') +
+          (run
+            ? '<button class="cola-bar__run" data-cola-action="expand" title="Expand for run controls" aria-label="Expand for run controls">' +
+                '<span class="cola-led cola-led--run"></span>' +
+                '<span class="cola-bar__track"><i style="width:' + (run.total ? Math.round(run.done / run.total * 100) : 8) + '%"></i></span>' +
+                '<span class="cola-bar__runlabel">' + esc(run.label) + (run.total ? ' ' + run.done + '/' + run.total : '') + '</span>' +
+              '</button>'
+            : '') +
           '<span class="cola-grow"></span>' +
           '<button class="cola-iconbtn" data-cola-action="expand" title="Expand dock" aria-label="Expand dock">' + ic('caretDown') + '</button>' +
         '</div>';
@@ -1596,9 +1634,12 @@
         { k: 'branding', icon: 'palette', name: 'Branding', snap: this.lanes.branding }
       ];
       var isModule = this.ctxData.kind === 'module';
-      var copyLabel = this.ctxData.kind === 'page' ? 'Copy page' : this.ctxData.kind === 'person' ? 'Copy person' : this.ctxData.kind === 'branding' ? 'Copy branding' : 'Copy module';
-      var pasteLabel = this.ctxData.kind === 'page' ? 'Paste page' : this.ctxData.kind === 'person' ? 'Paste person' : this.ctxData.kind === 'branding' ? 'Paste branding' : 'Paste module';
-      var canPaste = !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
+      var pl = this.primaryLabels();
+      var copyLabel = pl.copy;
+      var pasteLabel = pl.paste;
+      var canPaste = this.ctxData.kind === 'listgrid'
+        ? !!(this.bulkScan || this.bulkState)
+        : !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
       return '<section class="cola-col" aria-label="Context">' +
         '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('shieldCheck', 'ic--sm') + 'Active target</span>' +
           '<span class="cola-pill ' + (isModule ? 'cola-pill--ready' : 'cola-pill--empty') + '">' + esc(this.ctxData.label) + '</span></div>' +
