@@ -9,7 +9,12 @@ three; bulk/FAQ smokes unchanged and green. **F2 done** (`0.15.19`): `copyModule
 stamps `_meta` (capturedAt/host/path) onto the payload, lands on the payload
 review after copying, and the payload card carries the full identification line
 (definition · region · editor type · captured-time · source host/path); ACTIONS
-gains `Copy again`. Smoke asserts the meta line piece by piece.
+gains `Copy again`. Smoke asserts the meta line piece by piece. **Action rail** (`0.15.20`, user decision): the tab's
+primary actions are pinned at the TOP of the body (below the ribbon, always
+visible while content scrolls) as a rail — Copy (context-named) + Paste (GO,
+count-aware for module payloads, e.g. "Paste 9 fields"); mirrored in the
+collapsed bar (`⧉ copy` / `↵ paste`); the duplicated sidebar GO was removed.
+The bottom-pinned option was rejected.
 Source of truth: Figma `utJEYsTx1OtEUUau9Fp2pR` (screens `89-39`, system `89-40`,
 overview `89-38`). Builds on doc `14`; this doc tracks the **remaining** work
 after P0–P5 and the live bugs found in browser QA (2026-11-11).

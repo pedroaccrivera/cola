@@ -397,6 +397,24 @@ html[data-cola-host] .cola-dock__status-bound { display: none !important; }
 .cola-navtab[aria-selected="true"] { color: var(--cola-text); }
 .cola-navtab[aria-selected="true"]::after { background: var(--cola-signal-ink); }
 
+/* pinned action rail (user decision): primary actions fixed at the TOP of the
+   body, always visible while content scrolls; mirrored in the collapsed bar */
+.cola-rail {
+  flex: none; display: flex; align-items: center; gap: 8px;
+  padding: 8px 24px; background: var(--cola-bg); border-bottom: 1px solid var(--cola-line);
+}
+.cola-rail__btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 14px;
+  border-radius: 2px; cursor: pointer; font: inherit; font-size: 12.5px; line-height: 18px;
+  white-space: nowrap; flex: none;
+}
+.cola-rail__btn--copy { background: var(--cola-panel); color: var(--cola-text); border: 1px solid var(--cola-line-2); }
+.cola-rail__btn--copy:hover { border-color: var(--cola-signal-ink); }
+.cola-rail__btn--copy .ic { color: var(--cola-signal-ink); }
+.cola-rail__btn--paste { background: var(--cola-signal); color: var(--cola-on-signal); border: none; }
+.cola-rail__btn--paste:hover { background: color-mix(in srgb, var(--cola-signal) 88%, white); }
+.cola-rail__btn--paste:disabled { opacity: .45; cursor: not-allowed; }
+
 /* destination body area */
 .cola-dest { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .cola-dest--split { display: grid; grid-template-columns: 1.6fr 1fr; min-height: 0; }
@@ -1045,6 +1063,8 @@ html.q4faq-picking #q4faq-pickbar button { cursor: pointer !important; }
 /* side (right) mode + detached host: the Now area stacks into one column */
 .cola-dock[data-mode="right"] .cola-now,
 html[data-cola-host] .cola-now { grid-template-columns: 1fr; padding: 16px; }
+.cola-dock[data-mode="right"] .cola-rail,
+html[data-cola-host] .cola-rail { padding: 8px 16px; }
 .cola-dock[data-mode="right"] .cola-dest--split,
 html[data-cola-host] .cola-dest--split { grid-template-columns: 1fr; }
 .cola-dock[data-mode="right"] .cola-mast,

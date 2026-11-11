@@ -1715,8 +1715,9 @@
               '</button>'
             : '') +
           '<span class="cola-grow"></span>' +
-          '<button class="cola-kbdbtn" data-cola-action="palette" title="Command palette (⌘K)" aria-label="Command palette">⌘K</button>' +
+          '<button class="cola-bar__hint" data-cola-action="primary-copy" title="Copy here">⧉ copy</button>' +
           '<button class="cola-bar__hint" data-cola-action="primary-paste" title="Paste here"' + (canPaste ? '' : ' disabled') + '>↵ paste</button>' +
+          '<button class="cola-kbdbtn" data-cola-action="palette" title="Command palette (⌘K)" aria-label="Command palette">⌘K</button>' +
           '<button class="cola-bar__hint cola-bar__hint--dim" data-cola-action="collapse" title="Collapse dock">esc collapse</button>' +
         '</div>';
 
@@ -1741,8 +1742,30 @@
         '</div>';
 
       var body = this.renderDestinationBody();
+      if (this.state.destination === 'now') body = this.renderActionRail() + body;
 
       this.el.innerHTML = bar + '<div class="cola-dock__body"><div class="cola-dock__grip"></div>' + mast + ribbon + body + this.renderRunShelf() + '</div><div class="cola-dock__grip-x"></div>' + this.renderPalette();
+    },
+
+    // pinned action rail (user decision, doc 15 §3): the tab's primary actions
+    // live at the TOP of the body — always visible while content scrolls — and
+    // stay reachable in the collapsed bar. Context-named via primaryLabels().
+    renderActionRail() {
+      var pl = this.primaryLabels();
+      var k = (this.ctxData && this.ctxData.kind) || 'unknown';
+      var canPaste = k === 'listgrid'
+        ? !!(this.bulkScan || this.bulkState)
+        : !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
+      var pasteLabel = pl.paste;
+      if (this.lanes.module && (this.state.nowView === 'payload' || this.state.nowView === 'fieldsheet')) {
+        var n = this.selectedCount();
+        if (n > 0 && n < (this.lanes.module.propCount || n)) pasteLabel = 'Paste ' + n + ' fields';
+      }
+      return '<div class="cola-rail" aria-label="Primary actions">' +
+        '<button class="cola-rail__btn cola-rail__btn--copy" data-cola-action="primary-copy">' + ic('copy', 'ic--sm') + esc(pl.copy) + '</button>' +
+        '<button class="cola-rail__btn cola-rail__btn--paste" data-cola-action="primary-paste"' + (canPaste ? '' : ' disabled') + '>' + esc(pasteLabel) + '</button>' +
+        '<span class="cola-grow"></span>' +
+      '</div>';
     },
 
     // mono context line for the collapsed bar (screen 11)
@@ -2185,12 +2208,11 @@
 
     renderNowModuleSide() {
       var snap = this.lanes.module;
-      var canPaste = !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
       var inSheet = this.state.nowView === 'fieldsheet' && !!snap;
+      // the primary Paste action lives in the pinned rail (top of the body) —
+      // no duplicate GO here
       return '<div class="cola-card">' +
           '<div class="cola-legend"><span class="cola-legend__tick"></span><span class="cola-legend__t">ACTIONS</span></div>' +
-          '<button class="cola-btn--go" data-cola-action="' + (inSheet ? 'paste-module' : 'primary-paste') + '"' + (canPaste ? '' : ' disabled') + '>' +
-            (inSheet ? 'Paste ' + this.selectedCount() + ' fields' : 'Paste here') + '<span class="cola-go-kbd">↵</span></button>' +
           (snap
             ? (inSheet
                 ? '<button class="cola-btn--sec" data-cola-action="now-back">Back to payload</button>'
