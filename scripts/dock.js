@@ -1543,7 +1543,7 @@
       // collapsed bar
       var bar =
         '<div class="cola-dock__bar">' +
-          '<span class="cola-dock__brandx">' + ic('palette', 'ic--lg') + '<span class="cola-dock__brandname">Cola</span></span>' +
+          '<span class="cola-dock__brandx"><span class="cola-wordmark">cola</span></span>' +
           '<span class="cola-ctxchip"><span class="cola-ctxchip__dot"></span>' + esc(ctx.label) + '</span>' +
           (run ? '<span class="cola-muted">' + ic('arrowClockwise', 'ic--sm') + ' ' + esc(run.label) + ' ' + (run.total ? run.done + '/' + run.total : '') + '</span>' : '') +
           '<span class="cola-grow"></span>' +
@@ -1553,14 +1553,14 @@
       // tab strip
       var tabs =
         '<div class="cola-dock__tabs" role="tablist">' +
-          '<span class="cola-dock__brand">' + ic('palette', 'ic--lg') + '<span class="cola-dock__brandname">Cola</span></span>' +
-          '<span class="cola-dock__badge">DevDock</span>' +
+          '<span class="cola-dock__brand"><span class="cola-wordmark">cola</span></span>' +
           TABS.map(function (t) {
             return '<button class="cola-tab" role="tab" data-cola-action="tab" data-cola-tab="' + t.id + '" aria-selected="' + (t.id === this.state.tab) + '">' +
               ic(t.icon, 'ic--sm') + esc(t.label) + '</button>';
           }, this).join('') +
           '<span class="cola-dock__spacer"></span>' +
           '<span class="cola-dock__tabs-right">' +
+          '<button class="cola-kbdbtn" data-cola-action="palette" title="Command palette (⌘K)" aria-label="Command palette">⌘K</button>' +
           '<span class="cola-ctxchip"><span class="cola-ctxchip__dot"></span>' + esc(ctx.label) + '</span>' +
           '<button class="cola-iconbtn" data-cola-action="dock-mode" title="' + (this.state.mode === 'right' ? 'Dock to bottom' : 'Dock to side') + '" aria-label="Toggle dock position">' + ic(this.state.mode === 'right' ? 'splitHorizontal' : 'sidebarSimple', 'ic--sm') + '</button>' +
           '<button class="cola-iconbtn" data-cola-action="detach" title="Detach to a window" aria-label="Detach to a window">' + ic('squareOut', 'ic--sm') + '</button>' +
@@ -1578,7 +1578,7 @@
 
       var status =
         '<div class="cola-dock__status">' +
-          '<span class="w">Cola DevDock v' + esc(this.version || '') + '</span><span class="sep">·</span>' +
+          '<span class="w">Cola v' + esc(this.version || '') + '</span><span class="sep">·</span>' +
           '<span class="acc">' + esc((TABS.filter(function (t) { return t.id === this.state.tab; }, this)[0] || {}).label || '') + '</span><span class="sep">·</span>' +
           '<span class="cola-dock__status-bound">bound: this tab</span>' +
           '<span class="cola-grow"></span>' +
