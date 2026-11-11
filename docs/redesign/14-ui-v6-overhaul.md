@@ -228,6 +228,13 @@ wordmark + mono context line · ⌘K / ↵ paste / esc collapse). Verified in a 
 browser against the Figma renders via a headless-Chrome screenshot harness
 (`test/preview-v6.html`, local-only). **App icon** (`0.15.16`): the toolbar and
 store icons now use the chosen UI.V6 mark (`c|`, node 141:15) rendered at 16/48/128.
+**F4 — page V6 view** (`0.15.26`) ✓: dedicated Now·page view (F3 pattern) — legend
+`PAGE // N PROPS · M MODULES`, snapshot card (route/project/properties/modules),
+paste-includes grouprows with All/None seg, module rows, paste-gate/dry-run V6
+cards, paste report with locate/dismiss/restore; sidebar ACTIONS roll (Paste page
+GO, Copy page, Copy contents, Dry run, Export/Import, Clear) — legacy panel
+retired from Now; `copyPage` stamps `_meta`. Smoke asserts all views with the
+context stub (`isPageEditPage`/`isBrandingPage` flip).
 
 ## 10. QA gates (carried + new)
 

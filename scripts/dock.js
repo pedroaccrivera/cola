@@ -820,6 +820,18 @@
       if (!window.Q4Cloner) return this.toast('Engine not loaded on this page.', 'warn');
       try {
         var snap = await window.Q4Cloner.pageExtract();
+        // F2 pattern: identification metadata (when/where), additive, dock-level
+        try {
+          var cur = await storageGet([KEYS.page]);
+          if (cur && cur[KEYS.page]) {
+            cur[KEYS.page]._meta = {
+              capturedAt: Date.now(),
+              host: (window.location && window.location.hostname) || '',
+              path: (window.location && window.location.pathname) || ''
+            };
+            await storageSet({ [KEYS.page]: cur[KEYS.page] });
+          }
+        } catch (_) {}
         this.toast('Page copied: ' + ((snap.properties && snap.properties.count) || 0) + ' properties, ' + ((snap.counts && snap.counts.modules) || 0) + ' active modules.', 'success');
         await this.refresh();
       } catch (e) { this.toast('Page copy failed: ' + ((e && e.message) || e), 'warn'); }
@@ -2174,6 +2186,10 @@
           body = this.renderNowMain();
           side = this.renderNowModuleSide();
         }
+      } else if (kind === 'page') {
+        // F4: dedicated V6 page view (legacy panel retired from Now)
+        body = this.renderNowPage();
+        side = this.renderPageSide();
       } else if (kind === 'branding') {
         // F3: dedicated V6 branding view (legacy panel retired from Now)
         body = this.renderNowBranding();
@@ -2667,6 +2683,129 @@
       '</div>';
       var note = active.length ? (active.length + ' to review' + (dismissed ? ' · ' + dismissed + ' dismissed' : '')) : 'All skipped items dismissed.';
       return head + '<div class="cola-muted" style="margin:4px 0">' + note + '</div>' + tools + '<div>' + rows + '</div>';
+    },
+
+    // ---------- Now: page view (F4) ----------
+    renderNowPage() {
+      var snap = this.lanes.page;
+      var sel = this.pageSel || { props: true, modules: true };
+      var meta = (snap && snap.modules && snap.modules.meta) || [];
+      var active = meta.filter(function (m) { return !m.inactive; }).length;
+      var inactive = meta.length - active;
+      var rep = snap && snap.lastPaste;
+      var me = this;
+      var meta_ = (snap && snap._meta) || {};
+      var propsCount = (snap && snap.properties && snap.properties.count) || 0;
+
+      if (!snap) return this.renderNowEmpty('page');
+
+      var eyebrow = '<div class="cola-legend"><span class="cola-legend__tick"></span><span class="cola-legend__t">PAGE // ' +
+        propsCount + ' PROPS' + (meta.length ? ' · ' + meta.length + ' MODULES' : '') + '</span></div>';
+      var title = '<div class="cola-now__title">' + esc(snap.label || snap.title || 'Page') + '</div>' +
+        '<div class="cola-now__meta">page · captured ' + esc(this.relTime(meta_.capturedAt)) +
+        (meta_.host ? ' · ' + esc(meta_.host) + (meta_.path ? '/' + esc(meta_.path).replace(/^\/+/, '') : '') : '') + '</div>';
+
+      var summary = '<div class="cola-now__card">' +
+        '<div class="cola-now__card-h">SNAPSHOT</div>' +
+        '<div class="cola-kv"><span class="cola-kv__k">Route</span><span class="cola-kv__v">' + esc(snap.url || '—') + '</span></div>' +
+        '<div class="cola-kv"><span class="cola-kv__k">Project</span><span class="cola-kv__v">' + esc(snap.projectId || '—') + '</span></div>' +
+        '<div class="cola-kv"><span class="cola-kv__k">Properties</span><span class="cola-kv__v">' + propsCount + '</span></div>' +
+        '<div class="cola-kv"><span class="cola-kv__k">Modules</span><span class="cola-kv__v">' + active + ' active · ' + inactive + ' inactive</span></div>' +
+      '</div>';
+
+      var toggles = '<div class="cola-seg">' +
+        '<button class="cola-seg__btn" data-cola-action="page-opt-all">All</button>' +
+        '<button class="cola-seg__btn" data-cola-action="page-opt-none">None</button></div>';
+      var checks = '<div class="cola-grouprows">' +
+        '<button class="cola-grouprow' + (sel.props ? ' on' : '') + '" data-cola-action="page-opt" data-cola-opt="props">' +
+          '<span class="cola-checkbox">' + ic('check', 'ic--sm') + '</span>' +
+          '<span class="cola-grouprow__t">Properties</span>' +
+          '<span class="cola-grouprow__spacer"></span>' +
+          '<span class="cola-grouprow__n">' + propsCount + (propsCount === 1 ? ' field' : ' fields') + '</span></button>' +
+        '<button class="cola-grouprow' + (sel.modules ? ' on' : '') + '" data-cola-action="page-opt" data-cola-opt="modules">' +
+          '<span class="cola-checkbox">' + ic('check', 'ic--sm') + '</span>' +
+          '<span class="cola-grouprow__t">Modules</span>' +
+          '<span class="cola-grouprow__spacer"></span>' +
+          '<span class="cola-grouprow__n">' + meta.length + ' listed</span></button>' +
+      '</div>';
+
+      var modRows = meta.length ? '<div class="cola-grouprows">' + meta.map(function (m) {
+        return '<div class="cola-grouprow"><span class="cola-grouprow__t">' + esc(m.name) + '</span>' +
+          '<span class="cola-grouprow__spacer"></span>' +
+          '<span class="cola-grouprow__n">' + esc(m.region || '') + (m.inactive ? ' · inactive' : ' · active') + '</span></div>';
+      }).join('') + '</div>' : '<div class="cola-muted">No modules listed.</div>';
+
+      var gate = this.pageGate ? '<div class="cola-now__card"><div class="cola-now__card-h">PASTE GATE</div>' +
+        '<div class="cola-callout"><span class="cola-callout__bar"></span>' +
+        (this.pageGate.selection.props ? 'Paste ' + this.pageGate.propsCount + ' properties, ' : '') +
+        'inactivate the existing modules and provision ' + this.pageGate.modsCount + ' modules (2-step each, returning via the Section tab).' +
+        '</div><div style="display:flex;gap:8px;margin-top:10px">' +
+        '<button class="cola-btn--sec" data-cola-action="page-gate-proceed">Proceed with run</button>' +
+        '<button class="cola-btn--ghostbtn" data-cola-action="page-gate-cancel">Cancel</button></div></div>' : '';
+
+      var dry = this.pageDry ? '<div class="cola-now__card"><div class="cola-now__card-h">DRY RUN // PREVIEW</div>' +
+        '<div class="cola-callout"><span class="cola-callout__bar"></span>Nothing changed — paste ' + this.pageDry.props +
+        ' props · inactivate ' + (this.pageDry.inactivate == null ? '?' : this.pageDry.inactivate) + ' · provision ' + this.pageDry.provision + ' modules.</div></div>' : '';
+
+      var report = '';
+      if (rep) {
+        var real = (rep.missed || []).filter(function (m) { return m.panel !== 'modules'; });
+        var activeM = real.filter(function (m) { return !m.dismissed; });
+        var dismissedM = real.length - activeM.length;
+        var head_ = '<div class="cola-now__card-h">PASTE REPORT // ' + (rep.applied || 0) + ' APPLIED · ' + activeM.length + ' SKIPPED</div>';
+        if (!real.length) {
+          report = '<div class="cola-now__card">' + head_ + '<div class="cola-ok">' + ic('checkCircle', 'ic--sm') + '<span>All fields applied, 0 skipped.</span></div></div>';
+        } else {
+          var rows_ = real.map(function (m) {
+            if (m.dismissed && !me.pageShowDismissed) return '';
+            var idx = rep.missed.indexOf(m);
+            var want = (m.wanted != null && m.wanted !== '') ? 'copied: "' + String(m.wanted).slice(0, 60) + '"' : '';
+            var acts = (m.id ? '<button class="cola-btn--sm" data-cola-action="page-locate" data-cola-id="' + esc(m.id) + '">Locate</button>' : '') +
+              (m.dismissed
+                ? '<button class="cola-btn--sm" data-cola-action="page-restore" data-cola-index="' + idx + '">Restore</button>'
+                : '<button class="cola-iconbtn" data-cola-action="page-dismiss" data-cola-index="' + idx + '" aria-label="Dismiss">' + ic('x', 'ic--sm') + '</button>');
+            return '<div class="cola-row' + (m.dismissed ? ' cola-row--dim' : '') + '"><span class="cola-grow"><span class="cola-row__t">' + esc(m.label || m.id || 'field') + (m.dismissed ? ' (dismissed)' : '') + '</span>' +
+              '<span class="cola-row__s">' + esc([want, m.reason].filter(Boolean).join(' · ')) + '</span></span><span class="cola-row__acts">' + acts + '</span></div>';
+          }).join('');
+          var tools = '<div class="cola-io" style="margin:6px 0">' +
+            (activeM.length ? '<button class="cola-minibtn" data-cola-action="page-dismiss-all">Dismiss all</button>' : '') +
+            (dismissedM ? '<button class="cola-minibtn" data-cola-action="page-toggle-dismissed">' + (me.pageShowDismissed ? 'Hide dismissed' : 'Show dismissed') + '</button>' : '') +
+            '<button class="cola-minibtn" data-cola-action="page-copy-report">Copy report</button>' +
+            '<button class="cola-minibtn" data-cola-action="page-clear-report">Clear</button>' +
+          '</div>';
+          report = '<div class="cola-now__card">' + head_ +
+            '<div class="cola-muted" style="margin-bottom:4px">' + (activeM.length ? activeM.length + ' to review' + (dismissedM ? ' · ' + dismissedM + ' dismissed' : '') : 'All skipped items dismissed.') + '</div>' +
+            tools + rows_ + '</div>';
+        }
+      }
+
+      return '<div class="cola-now__main">' + eyebrow + title + summary +
+        '<div class="cola-now__row"><div class="cola-now__card-h">PASTE INCLUDES</div>' + toggles + '</div>' + checks +
+        '<div class="cola-now__row"><div class="cola-now__card-h">MODULES // ' + meta.length + '</div></div>' + modRows +
+        gate + dry + report +
+      '</div>';
+    },
+
+    renderPageSide() {
+      var snap = this.lanes.page;
+      var sel = this.pageSel || { props: true, modules: true };
+      // the sidebar is the roll of ACTIONS — never things to be copied
+      // (snapshot, selection, modules and report live in the main column)
+      var go = '<button class="cola-btn--go" data-cola-action="paste-page"' + (sel.props ? '' : ' disabled') + '>' +
+        'Paste page' + (sel.props ? ' ' + ((snap && snap.properties && snap.properties.count) || 0) + ' fields' : '') +
+        '<span class="cola-go-kbd">↵</span></button>';
+      return '<div class="cola-card">' +
+          '<div class="cola-now__card-h">ACTIONS</div>' +
+          go +
+          '<button class="cola-btn--sec" data-cola-action="copy-page" ' + (snap ? 'disabled' : '') + '>Copy page here</button>' +
+          '<button class="cola-btn--sec" data-cola-action="copy-contents">Copy contents</button>' +
+          '<button class="cola-btn--ghostbtn" data-cola-action="page-dry-run">Dry run</button>' +
+          '<button class="cola-btn--ghostbtn" data-cola-action="page-export">Export JSON</button>' +
+          '<button class="cola-btn--ghostbtn" data-cola-action="page-import">Import JSON</button>' +
+          (snap ? '<button class="cola-btn--ghostbtn" data-cola-action="page-clear">Clear snapshot</button>' : '') +
+          '<input type="file" accept=".json" data-cola-page-import-file style="display:none" />' +
+          '<div class="cola-callout"><span class="cola-callout__bar"></span>' + esc(this.nowContextHint('page')) + '</div>' +
+        '</div>';
     },
 
     renderPeopleTab() {
