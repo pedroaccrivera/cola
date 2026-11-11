@@ -1,6 +1,11 @@
 # 15 - UI.V6 Completion Plan (full-extension migration)
 
-Status: **plan** (approved scope for finishing the V6 migration).
+Status: **plan** (approved scope for finishing the V6 migration). **F1 done**
+(`0.15.18`): the chip target is page-derived (`_txtModuleTitle`, `_txtName`,
+`_txtFirstName/_txtLastName` per context; never lanes), the caret opens a live
+context menu (Copy/Paste/Groups/Library/Activity, esc + outside-click close),
+and the Now empty state carries a context-named Copy CTA. Smoke asserts all
+three; bulk/FAQ smokes unchanged and green.
 Source of truth: Figma `utJEYsTx1OtEUUau9Fp2pR` (screens `89-39`, system `89-40`,
 overview `89-38`). Builds on doc `14`; this doc tracks the **remaining** work
 after P0–P5 and the live bugs found in browser QA (2026-11-11).

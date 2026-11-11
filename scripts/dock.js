@@ -136,7 +136,7 @@
 
   var Dock = {
     el: null,
-    state: { collapsed: false, height: DEFAULT_H, width: 400, tab: 'modules', destination: 'now', nowView: 'payload', theme: 'dark', groups: null, mode: 'bottom', prevMode: 'bottom', paletteOpen: false, paletteQuery: '', paletteIndex: 0 },
+    state: { collapsed: false, height: DEFAULT_H, width: 400, tab: 'modules', destination: 'now', nowView: 'payload', theme: 'dark', groups: null, mode: 'bottom', prevMode: 'bottom', paletteOpen: false, paletteQuery: '', paletteIndex: 0, ctxMenuOpen: false },
     ctxData: { kind: 'unknown', label: 'Unknown page' },
     lanes: { module: null, page: null, person: null, branding: null },
     history: [],
@@ -306,6 +306,7 @@
       this.run = await this.computeRun();
       this.syncOverlay();
       this.ctxData = await this.detectContext();
+      this.ctxTarget = this.resolveCtxTarget();
       try {
         this.faqPicking = !!(window.Q4Faq && window.Q4Faq.isPicking && await window.Q4Faq.isPicking());
       } catch (_) { this.faqPicking = false; }
@@ -1461,6 +1462,11 @@
       var d = this.el;
       // collapse toggle (both bar and strip)
       d.addEventListener('click', (e) => {
+        // context menu closes on any click outside the chip / menu itself
+        if (this.state.ctxMenuOpen) {
+          var insideMenu = e.target.closest && (e.target.closest('.cola-ctxchip') || e.target.closest('.cola-ctxmenu'));
+          if (!insideMenu) this.closeCtxMenu();
+        }
         var t = e.target.closest('[data-cola-action]');
         if (!t) {
           // The whole top bar toggles the dock, except actionable controls.
@@ -1481,6 +1487,12 @@
         else if (a === 'detach') this.detach();
         else if (a === 'tab') this.setTab(t.getAttribute('data-cola-tab'));
         else if (a === 'nav') this.setDestination(t.getAttribute('data-cola-nav'));
+        else if (a === 'ctx-menu') this.toggleCtxMenu();
+        else if (a === 'ctx-copy') { this.closeCtxMenu(); this.primaryCopy(); }
+        else if (a === 'ctx-paste') { this.closeCtxMenu(); this.primaryPaste(); }
+        else if (a === 'ctx-groups') { this.closeCtxMenu(); this.setNowView('fieldsheet'); }
+        else if (a === 'ctx-library') { this.closeCtxMenu(); this.setDestination('library'); }
+        else if (a === 'ctx-activity') { this.closeCtxMenu(); this.setDestination('activity'); }
         else if (a === 'palette') this.togglePalette();
         else if (a === 'palette-run') this.paletteRun(t.getAttribute('data-cola-cmd'));
         else if (a === 'palette-close') { if (!e.target.closest || !e.target.closest('.cola-palette__box')) this.closePalette(); }
@@ -1655,6 +1667,7 @@
           if (!editable || this.el.contains(t)) { e.preventDefault(); this.togglePalette(); }
           return;
         }
+        if (key === 'escape' && this.state.ctxMenuOpen) { e.preventDefault(); this.closeCtxMenu(); return; }
         if (!this.state.paletteOpen) return;
         if (key === 'escape') { e.preventDefault(); this.closePalette(); }
         else if (key === 'arrowdown') { e.preventDefault(); this.paletteMove(1); }
@@ -1722,29 +1735,78 @@
     // mono context line for the collapsed bar (screen 11)
     barContextLine() {
       var parts = [(this.ctxData && this.ctxData.label) || 'Unknown page'];
-      var target = this.ctxTargetLabel();
-      if (target) parts.push(target);
+      if (this.ctxTarget) parts.push(this.ctxTarget);
       if (this.run) parts.push(this.run.label + (this.run.total ? ' ' + this.run.done + '/' + this.run.total : ''));
       else if (this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding) parts.push('payload ready');
       return parts.join(' · ');
     },
-    ctxTargetLabel() {
-      var s = this.lanes.module && this.laneSummary('module', this.lanes.module);
-      if (s) return s.title;
-      if (this.lanes.page) return this.lanes.page.label || 'Page';
-      if (this.lanes.person) return this.lanes.person.name || 'Person';
-      if (this.lanes.branding) return 'Branding';
-      return '';
+
+    // WHERE YOU ARE: the chip target is derived from the CMS page itself —
+    // never from the clipboard lanes (an old branding snapshot must not leak
+    // into the chip on a module page). Resolved once per refresh().
+    resolveCtxTarget() {
+      var kind = (this.ctxData && this.ctxData.kind) || 'unknown';
+      if (document.documentElement.hasAttribute('data-cola-host')) return ''; // detached host: no CMS DOM here
+      function val(sel) {
+        try {
+          var el = document.querySelector(sel);
+          return (el && el.value && String(el.value).trim()) || '';
+        } catch (_) { return ''; }
+      }
+      var out = '';
+      try {
+        if (kind === 'module') out = val('input[id*="_txtModuleTitle"]') || val('input[id$="_txtName"]');
+        else if (kind === 'page') out = val('input[id$="_txtName"]') || val('input[id*="_txtPageTitle"]');
+        else if (kind === 'person') {
+          var f = val('input[id$="_txtFirstName"]'), l = val('input[id$="_txtLastName"]');
+          out = [f, l].filter(Boolean).join(' ');
+        } else if (kind === 'faqedit' || kind === 'faqnew') out = val('input[id$="_txtName"]');
+      } catch (_) {}
+      return String(out).slice(0, 60);
     },
-    // LED context chip (screens 01–03): kind · target ⌄
+
+    // LED context chip (screens 01–03): kind · target ⌄ — the caret is live:
+    // clicking opens the context menu (F1).
     ctxChipHTML() {
-      var target = this.ctxTargetLabel();
-      return '<span class="cola-ctxchip">' + LED_SVG +
-        '<span class="cola-ctxchip__kind">' + esc((this.ctxData && this.ctxData.label) || 'Unknown page') + '</span>' +
+      var kind = (this.ctxData && this.ctxData.label) || 'Unknown page';
+      var target = this.ctxTarget || '';
+      var open = !!this.state.ctxMenuOpen;
+      var chip = '<button class="cola-ctxchip" data-cola-action="ctx-menu" aria-haspopup="menu" aria-expanded="' + open + '" title="Context actions">' + LED_SVG +
+        '<span class="cola-ctxchip__kind">' + esc(kind) + '</span>' +
         (target ? '<span class="cola-ctxchip__sep">·</span><span class="cola-ctxchip__target">' + esc(target) + '</span>' : '') +
         '<svg class="cola-chipcaret" width="8" height="5" viewBox="0 0 8 5" aria-hidden="true"><path d="M0 0h8L4 5z" fill="currentColor"/></svg>' +
-      '</span>';
+      '</button>';
+      var menu = '';
+      if (open) {
+        menu = '<span class="cola-ctxmenu" role="menu">' +
+          this.ctxMenuItems().map(function (it) {
+            return '<button class="cola-ctxmenu__item' + (it.enabled === false ? ' is-off' : '') + '" role="menuitem" tabindex="-1"' +
+              ' data-cola-action="' + it.action + '"' + (it.enabled === false ? ' disabled' : '') + '>' + esc(it.label) + '</button>';
+          }).join('') +
+        '</span>';
+      }
+      return '<span class="cola-ctxwrap">' + chip + menu + '</span>';
     },
+
+    // context menu contents: the same affordances as the palette, filtered by
+    // context (enabled/disabled mirrors primaryLabels/canPaste rules)
+    ctxMenuItems() {
+      var k = (this.ctxData && this.ctxData.kind) || 'unknown';
+      var pl = this.primaryLabels();
+      var canPaste = k === 'listgrid'
+        ? !!(this.bulkScan || this.bulkState)
+        : !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
+      var items = [
+        { action: 'ctx-copy', label: pl.copy },
+        { action: 'ctx-paste', label: pl.paste, enabled: canPaste }
+      ];
+      if (this.lanes.module) items.push({ action: 'ctx-groups', label: 'Choose field groups' });
+      items.push({ action: 'ctx-library', label: 'Open Library' });
+      items.push({ action: 'ctx-activity', label: 'Open Activity' });
+      return items;
+    },
+    toggleCtxMenu() { this.state.ctxMenuOpen = !this.state.ctxMenuOpen; this.render(); },
+    closeCtxMenu() { if (!this.state.ctxMenuOpen) return; this.state.ctxMenuOpen = false; this.render(); },
 
     // persistent run shelf (P4): 3 states — running, done (last receipt), idle (hidden)
     renderRunShelf() {
@@ -1954,8 +2016,11 @@
 
     renderContextPanel() { return this.renderPanelFor((this.ctxData && this.ctxData.kind) || 'unknown'); },
 
-    // screen 01 · Now — Empty: sunken well + quiet grid + centered mark
+    // screen 01 · Now — Empty: sunken well + quiet grid + centered mark.
+    // F1: the copy CTA lives here (context-named) — copy must never depend on
+    // knowing about the ⌘K palette.
     renderNowEmpty() {
+      var pl = this.primaryLabels();
       return '<div class="cola-now__main">' +
         '<div class="cola-emptyzone">' +
           '<div class="cola-legend"><span class="cola-legend__tick"></span><span class="cola-legend__t">NOW // NO PAYLOAD</span></div>' +
@@ -1963,6 +2028,7 @@
             '<span class="cola-mark"><span class="cola-mark__w">cola</span><span class="cola-mark__cursor"></span></span>' +
             '<h2 class="cola-now__empty-title">Nothing copied yet.</h2>' +
             '<p class="cola-now__empty-sub">Copy a module from any page — Cola holds one payload at a time.</p>' +
+            '<button class="cola-btn--go cola-btn--go-inline" data-cola-action="primary-copy">' + esc(pl.copy) + ' here</button>' +
             '<p class="cola-keyhints">⌘F&nbsp;&nbsp;search the library&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;↵&nbsp;&nbsp;paste here</p>' +
           '</div>' +
         '</div>' +
