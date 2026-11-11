@@ -458,6 +458,8 @@ html[data-cola-host] .cola-dock__status-bound { display: none !important; }
 .cola-shelf__track { flex: 1; height: 4px; border-radius: var(--cola-pill); background: var(--cola-sunken); overflow: hidden; }
 .cola-shelf__track > i { display: block; height: 100%; background: var(--cola-signal-ink); transition: width var(--cola-dur) var(--cola-ease); }
 .cola-shelf__count { font-family: var(--cola-mono); font-size: 11px; color: var(--cola-muted); white-space: nowrap; }
+.cola-shelf--done { background: var(--cola-sunken); }
+.cola-shelf--done .cola-shelf__label { font-weight: 500; color: var(--cola-text-2); }
 
 /* ⌘K command palette (P3) — overlay centered over the dock */
 .cola-palette {

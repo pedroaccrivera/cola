@@ -1740,23 +1740,44 @@
       this.el.innerHTML = bar + '<div class="cola-dock__body"><div class="cola-dock__grip"></div>' + mast + ribbon + body + this.renderRunShelf() + status + '</div><div class="cola-dock__grip-x"></div>' + this.renderPalette();
     },
 
-    // persistent run shelf (screens 02/side): progress + controls for the active run
+    // persistent run shelf (P4): 3 states — running, done (last receipt), idle (hidden)
     renderRunShelf() {
       var run = this.run;
-      if (!run) return '';
-      var supported = ['crawl', 'page-paste', 'bulk-scan', 'bulk-inact', 'dept-copy', 'dept-paste', 'faq'].indexOf(run.engine) >= 0;
-      var pct = run.total ? Math.round(run.done / run.total * 100) : 8;
-      return '<div class="cola-shelf" role="progressbar" aria-valuemin="0" aria-valuemax="' + (run.total || 0) + '" aria-valuenow="' + (run.done || 0) + '" aria-label="' + esc(run.label) + '">' +
-        '<span class="cola-led cola-led--run"></span>' +
-        '<span class="cola-shelf__label">' + esc(run.label) + '</span>' +
-        '<span class="cola-shelf__track"><i style="width:' + pct + '%"></i></span>' +
-        '<span class="cola-shelf__count">' + (run.total ? esc(run.done + ' / ' + run.total) : 'working') + '</span>' +
-        (supported
-          ? '<button class="cola-btn cola-btn--danger cola-btn--sm" data-cola-action="run-cancel">' + ic('pause', 'ic--sm') + 'Pause</button>' +
-            '<button class="cola-btn cola-btn--sm" data-cola-action="run-resume">' + ic('arrowClockwise', 'ic--sm') + 'Resume</button>'
-          : '') +
-        '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="nav" data-cola-nav="activity">Open activity</button>' +
-      '</div>';
+      if (run) {
+        var supported = ['crawl', 'page-paste', 'bulk-scan', 'bulk-inact', 'dept-copy', 'dept-paste', 'faq'].indexOf(run.engine) >= 0;
+        var pct = run.total ? Math.round(run.done / run.total * 100) : 8;
+        return '<div class="cola-shelf" role="progressbar" aria-valuemin="0" aria-valuemax="' + (run.total || 0) + '" aria-valuenow="' + (run.done || 0) + '" aria-label="' + esc(run.label) + '">' +
+          '<span class="cola-led cola-led--run"></span>' +
+          '<span class="cola-shelf__label">' + esc(run.label) + '</span>' +
+          '<span class="cola-shelf__track"><i style="width:' + pct + '%"></i></span>' +
+          '<span class="cola-shelf__count">' + (run.total ? esc(run.done + ' / ' + run.total) : 'working') + '</span>' +
+          (supported
+            ? '<button class="cola-btn cola-btn--danger cola-btn--sm" data-cola-action="run-cancel">' + ic('pause', 'ic--sm') + 'Pause</button>' +
+              '<button class="cola-btn cola-btn--sm" data-cola-action="run-resume">' + ic('arrowClockwise', 'ic--sm') + 'Resume</button>'
+            : '') +
+          '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="nav" data-cola-nav="activity">Open activity</button>' +
+        '</div>';
+      }
+      var receipt = this.lastReceipt();
+      if (receipt) {
+        return '<div class="cola-shelf cola-shelf--done">' +
+          '<span class="cola-led cola-led--ink"></span>' +
+          '<span class="cola-shelf__label">' + esc(receipt.label) + '</span>' +
+          '<span class="cola-shelf__count">' + esc(receipt.detail) + '</span>' +
+          '<span class="cola-grow"></span>' +
+          '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="nav" data-cola-nav="activity">Open activity</button>' +
+        '</div>';
+      }
+      return '';
+    },
+    lastReceipt() {
+      if (this.bulkLast) return { label: 'Bulk inactivate', detail: (this.bulkLast.inactivated || 0) + ' of ' + (this.bulkLast.total || 0) + ' inactivated' };
+      var pl = this.lanes.page && this.lanes.page.lastPaste;
+      if (pl) return { label: 'Page paste', detail: (pl.appliedCount || 0) + ' fields' };
+      var bl = this.lanes.branding && this.lanes.branding.lastPaste;
+      if (bl) return { label: 'Branding paste', detail: (bl.appliedCount || 0) + ' fields' };
+      if (this.faqLast && (this.faqLast.total || this.faqLast.created)) return { label: 'FAQ build', detail: (this.faqLast.created || this.faqLast.total || 0) + ' lists' };
+      return null;
     },
 
     // ---------- ⌘K command palette (doc 14 §7) ----------

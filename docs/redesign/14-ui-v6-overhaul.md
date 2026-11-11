@@ -206,8 +206,11 @@ Library is the vault (lanes, history, presets, data export/import, diagnostics)
 and the **⌘K command palette** is the backstop: a context-filtered registry
 (copy/paste, field groups, dry run, scan/inactivate, build FAQ, open
 Now/Library/Activity, export, theme, pop out, collapse) opened by the masthead
-trigger or ⌘K, filtered by typing, run with ⏎, dismissed with esc. Version bumps:
-P1 `0.15.10`, P2 `0.15.11`, P3 `0.15.12`.
+trigger or ⌘K, filtered by typing, run with ⏎, dismissed with esc. **P4 — Activity
++ run shelf** ✓: the shelf has 3 states (running / done receipt / idle-hidden) and
+Activity is the ledger (session + safety card, undo, timeline with JSON/CSV export,
+and the inspector with diff + integrity). Version bumps: P1 `0.15.10`, P2
+`0.15.11`, P3 `0.15.12`, P4 `0.15.13`.
 
 ## 10. QA gates (carried + new)
 
