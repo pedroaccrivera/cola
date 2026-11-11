@@ -43,6 +43,7 @@ backstop; a paste shader overlay while a run is in flight. Tokens from doc `14` 
 | F1 | `0.15.18` | context truth: chip target page-derived, live chip menu, empty-state Copy CTA (doc `15`) |
 | F2 | `0.15.19` | module payload identification: `_meta` (when/where), landing on payload after copy, full meta line, Copy again (doc `15`) |
 | Rail | `0.15.20` | primary actions pinned at the top (Copy + Paste, count-aware) + kept in the collapsed bar; sidebar GO deduplicated |
+| F3 | `0.15.22`–`0.15.23` | Branding V6 view (snapshot card, panel grouprows, paste report) + fixed top action bar; sidebar = roll of ACTIONS, main column = things (doc `15`) |
 
 **Verification.** `node --check` on touched scripts; **9/9 harnesses green**
 (`v6-shell-smoke` covers shell → Now empty/payload/field sheet → palette →

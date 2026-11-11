@@ -2709,7 +2709,8 @@
           '<span class="cola-grouprow__n">' + (count == null ? 'no snapshot' : count + (count === 1 ? ' field' : ' fields')) + '</span></button>';
       }).join('') + '</div>';
 
-      var report = rep ? '<div class="cola-now__card"><div class="cola-now__card-h">SKIPPED FIELDS</div>' +
+      var report = rep ? '<div class="cola-now__card"><div class="cola-now__card-h">PASTE REPORT // ' + (rep.applied || 0) + ' APPLIED' +
+        ((rep.missed || []).length ? ' · ' + rep.missed.length + ' SKIPPED' : '') + '</div>' +
         this.renderBrandingReport(rep).replace(/<div class="cola-col__head"[^>]*>.*?<\/div>/, '') + '</div>' : '';
 
       // F4: fixed action bar at the top (user request: pin primary actions at top)
@@ -2719,25 +2720,28 @@
         '</button>' +
       '</div>';
 
+      // F3 rule: the sidebar holds the roll of ACTIONS; the main column holds
+      // the things (payload summary, panel selection, paste report). No io
+      // buttons here — they live in the sidebar's ACTIONS card.
       return fixedBar + '<div class="cola-now__main">' + eyebrow + title + summary +
         '<div class="cola-now__row"><div class="cola-now__card-h">PANELS</div>' + toggles + '</div>' + checks + report +
-        '<div class="cola-io">' +
-          '<button class="cola-btn--ghostbtn" data-cola-action="branding-clear">Clear snapshot</button>' +
-          '<button class="cola-btn--ghostbtn" data-cola-action="branding-export">Export JSON</button>' +
-          '<button class="cola-btn--ghostbtn" data-cola-action="branding-import">Import JSON</button>' +
-        '</div>' +
       '</div>';
     },
 
     renderBrandingSide() {
       var snap = this.lanes.branding;
-      var sel = this.selectedBranding();
+      // the sidebar is the roll of ACTIONS — never things to be copied
+      // (payload, panels and report live in the main column)
       var go = '<button class="cola-btn--go" data-cola-action="paste-branding"' + (snap ? '' : ' disabled') + '>' +
-        'Paste ' + (snap ? sel.length + ' panels' : 'branding') + ' <span class="cola-go-kbd">↵</span></button>';
+        'Paste branding<span class="cola-go-kbd">↵</span></button>';
       return '<div class="cola-card">' +
           '<div class="cola-now__card-h">ACTIONS</div>' +
           go +
           '<button class="cola-btn--sec" data-cola-action="copy-branding">Copy branding</button>' +
+          '<button class="cola-btn--ghostbtn" data-cola-action="branding-export">Export JSON</button>' +
+          '<button class="cola-btn--ghostbtn" data-cola-action="branding-import">Import JSON</button>' +
+          (snap ? '<button class="cola-btn--ghostbtn" data-cola-action="branding-clear">Clear snapshot</button>' : '') +
+          '<input type="file" accept=".json" data-cola-branding-import-file style="display:none" />' +
           '<div class="cola-callout"><span class="cola-callout__bar"></span>Paste overwrites the Global Branding of this project. A restore point is created first.</div>' +
           '<div class="cola-now__rp">restore point · reversible</div>' +
         '</div>';

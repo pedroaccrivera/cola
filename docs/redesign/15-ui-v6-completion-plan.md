@@ -9,7 +9,19 @@ three; bulk/FAQ smokes unchanged and green. **F2 done** (`0.15.19`): `copyModule
 stamps `_meta` (capturedAt/host/path) onto the payload, lands on the payload
 review after copying, and the payload card carries the full identification line
 (definition · region · editor type · captured-time · source host/path); ACTIONS
-gains `Copy again`. Smoke asserts the meta line piece by piece. **Action rail** (`0.15.20`, user decision): the tab's
+gains `Copy again`. Smoke asserts the meta line piece by piece. **F3 done**
+(`0.15.22`–`0.15.23`): Now·branding renders the dedicated V6 view — legend
+`BRANDING // N FIELDS`, snapshot card (project/panels/fields + `_meta`
+rel-time/host), panel selection as grouprows with an All/None segmented
+control, and the paste report card (`PASTE REPORT // N APPLIED · M SKIPPED`)
+with locate/dismiss/restore/copy rows; the legacy panel markup is retired from
+the Now path and `copyBranding` stamps `_meta` like `copyModule`.
+**Sidebar rule (user)**: the ACTIONS sidebar is the roll of ACTIONS —
+Copy/Paste/Clear/Export/Import all live there; the main column holds only the
+things (payload summary, panel selection, report). The fixed top action bar
+(Copy branding, sticky) pins the primary action while content scrolls. Smoke
+asserts the sidebar roll and that actions never render in the payload column.
+**Action rail** (`0.15.20`, user decision): the tab's
 primary actions are ALSO pinned at the TOP of the body (below the ribbon,
 always visible while content scrolls) as a rail — Copy (context-named) + Paste
 (GO, count-aware for module payloads, e.g. "Paste 9 fields"); mirrored in the
