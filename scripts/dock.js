@@ -305,6 +305,7 @@
       this.applyModeAttr();
       this.run = await this.computeRun();
       this.syncOverlay();
+      this.patchEngineOverlays();
       this.ctxData = await this.detectContext();
       this.ctxTarget = this.resolveCtxTarget();
       try {
@@ -366,7 +367,7 @@
     },
     syncOverlay() {
       var run = this.run;
-      if (run && (run.engine === 'page-paste' || run.engine === 'dept-paste')) {
+      if (run && (run.engine === 'page-paste' || run.engine === 'dept-paste' || run.engine === 'crawl' || run.engine === 'dept-copy')) {
         // auto-collapse once, on the rising edge only — never fight the user
         // if they expand mid-run (flag resets when the paste run ends).
         if (!this._pasteOverlayAuto) {
@@ -374,11 +375,90 @@
           if (this.state.mode !== 'detached' && !this.state.collapsed) this.setCollapsed(true);
         }
         this.showOverlay(run.label + (run.total ? ' ' + (run.done || 0) + '/' + run.total : ''));
+        this.showRunToast(run);
         return;
       }
       if (this._pasteOverlayAuto) this._pasteOverlayAuto = false;
       if ((this._pasteDepth || 0) > 0) return; // sync paste still in flight
       this.hideOverlay();
+      this.hideRunToast();
+    },
+    // persistent run toast while the shader covers the page: Pause/Resume live
+    // here (user decision — the modal is gone, the toast is the control)
+    showRunToast(run) {
+      var host = document.getElementById('q4faq-toast-host');
+      if (!host) {
+        host = document.createElement('div');
+        host.id = 'q4faq-toast-host';
+        host.className = 'q4faq-toast-host';
+        (document.body || document.documentElement).appendChild(host);
+      }
+      var t = document.getElementById('cola-run-toast');
+      if (!t) {
+        t = document.createElement('div');
+        t.id = 'cola-run-toast';
+        t.className = 'q4faq-toast q4-run-toast';
+        var self = this;
+        var mk = function (label, action) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'q4-run-toast__btn';
+          b.textContent = label;
+          b.addEventListener('click', function () { try { self[action](); } catch (_) {} });
+          return b;
+        };
+        t.appendChild(mk('Pause', 'cancelRun'));
+        t.appendChild(mk('Resume', 'resumeRun'));
+        host.appendChild(t);
+      }
+      var lab = t.querySelector('.q4-run-toast__label');
+      if (!lab) {
+        lab = document.createElement('span');
+        lab.className = 'q4-run-toast__label';
+        t.insertBefore(lab, t.firstChild);
+      }
+      lab.textContent = (run.label || 'Run') + (run.total ? ' ' + (run.done || 0) + '/' + run.total : '') + ' — running';
+    },
+    hideRunToast() {
+      var t = document.getElementById('cola-run-toast');
+      if (t) { try { t.remove(); } catch (_) {} }
+    },
+    // The engines each render their own modal overlay (showOverlay /
+    // setOverlayProgress / completeOverlay / failOverlay). The shader replaces
+    // that modal: these wrappers route every engine overlay call into the
+    // shader. Same isolated world — pure UI delegation, engine logic intact.
+    patchEngineOverlays() {
+      var self = this;
+      [window.Q4Branding, window.Q4Page, window.Q4BulkInact, window.Q4Person, window.Q4Cloner].forEach(function (ns) {
+        if (!ns || ns.__colaShaderPatched) return;
+        if (typeof ns.showOverlay !== 'function') return;
+        ns.__colaShaderPatched = true;
+        ns.showOverlay = function (a) {
+          var m = typeof a === 'string' ? a : '';
+          // branding passes bare modes; the other engines pass full sentences
+          var label = (m === 'copy') ? 'Copying branding…' : (m === 'paste') ? 'Pasting branding…' : (m || 'Working…');
+          self.showOverlay(label);
+        };
+        if (typeof ns.setOverlayProgress === 'function') {
+          ns.setOverlayProgress = function (msg) { self.showOverlay(String(msg || 'Working…')); };
+        }
+        if (typeof ns.completeOverlay === 'function') {
+          ns.completeOverlay = function (opts) {
+            opts = opts || {};
+            self.showOverlay('✓ ' + (opts.title || 'Done'));
+            self.toast((opts.title || 'Done') + ((opts.lines || []).length ? ' — ' + opts.lines.join(' ') : ''), 'success');
+            setTimeout(function () { self.hideOverlay(); }, 1600);
+          };
+        }
+        if (typeof ns.failOverlay === 'function') {
+          ns.failOverlay = function (msg) {
+            self.showOverlay('✕ Operation failed');
+            self.toast(String(msg || 'Operation failed'), 'error');
+            setTimeout(function () { self.hideOverlay(); }, 2600);
+          };
+        }
+        if (typeof ns.hideOverlay === 'function') ns.hideOverlay = function () { self.hideOverlay(); };
+      });
     },
     showOverlay(caption) {
       var ov = document.getElementById('cola-shader');
@@ -387,14 +467,72 @@
         ov.id = 'cola-shader';
         ov.className = 'cola-shader';
         ov.innerHTML =
-          '<div class="cola-shader__wash"></div>' +
-          '<div class="cola-shader__scan"></div>' +
+          '<canvas class="cola-shader__dots"></canvas>' +
           '<div class="cola-shader__cap"><span class="cola-shader__dot"></span><span class="cola-shader__caplabel"></span></div>';
         (document.body || document.documentElement).appendChild(ov);
       }
       var lab = ov.querySelector('.cola-shader__caplabel');
       if (lab) lab.textContent = caption || 'Working…';
       ov.classList.remove('cola-shader--off');
+      this._shaderRun(ov);
+    },
+    // dot-matrix wave (user reference video): a grid of dots over a near-black
+    // veil; a diagonal wavefront sweeps left→right lighting dots up near the
+    // front, which then fade back to a dim base state. Canvas + rAF so the
+    // whole viewport animates at compositor cost.
+    _shaderRun(ov) {
+      if (this._shaderRAF) return;
+      var reduced = false;
+      try { reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (_) {}
+      var canvas = ov.querySelector('.cola-shader__dots');
+      var ctx = null;
+      try { ctx = canvas.getContext && canvas.getContext('2d'); } catch (_) { ctx = null; }
+      if (!ctx) return; // no 2D context (sandboxed/test env): the veil + caption still show
+      var dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      var SPACING = 28 * dpr, WAVE = 300 * dpr, SPEED = 0.42; // sweep ≈ 2.4 viewport-widths… px/ms normalized below
+      var dots = [];
+      function build() {
+        canvas.width = Math.floor(window.innerWidth * dpr);
+        canvas.height = Math.floor(window.innerHeight * dpr);
+        dots.length = 0;
+        for (var y = SPACING; y < canvas.height; y += SPACING) {
+          for (var x = SPACING; x < canvas.width; x += SPACING) {
+            // deterministic color per dot: mostly signal purples, rare amber
+            var h = ((x / SPACING) * 7 + (y / SPACING) * 13) % 17;
+            dots.push({ x: x, y: y, c: h === 3 ? [255, 181, 71] : (h % 2 ? [167, 139, 250] : [122, 108, 255]) });
+          }
+        }
+      }
+      build();
+      var self = this;
+      var t0 = performance.now();
+      function paint(now) {
+        if (!document.getElementById('cola-shader') || ov.classList.contains('cola-shader--off')) {
+          self._shaderRAF = null;
+          return;
+        }
+        var w = canvas.width, h = canvas.height;
+        ctx.clearRect(0, 0, w, h);
+        var front = ((now - t0) * (w * 0.00042)) % (w + WAVE * 2) - WAVE; // px, wraps
+        for (var i = 0; i < dots.length; i++) {
+          var d = dots[i];
+          var k = 1 - (front - d.x + (d.y - h / 2) * 0.55) / WAVE; // diagonal tilt
+          var glow = Math.max(0, Math.min(1, k));
+          var a = 0.12 + glow * 0.85;
+          var r = (0.9 + glow * 1.7) * dpr;
+          ctx.fillStyle = 'rgba(' + d.c[0] + ',' + d.c[1] + ',' + d.c[2] + ',' + a.toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, r, 0, 6.2832);
+          ctx.fill();
+        }
+        self._shaderRAF = requestAnimationFrame(paint);
+      }
+      if (reduced) {
+        paint(t0); // static dim grid
+        self._shaderRAF = null;
+      } else {
+        this._shaderRAF = requestAnimationFrame(paint);
+      }
     },
     hideOverlay() {
       var ov = document.getElementById('cola-shader');
@@ -409,6 +547,7 @@
     // ---------- module actions (reuse the engine) ----------
     async copyModule() {
       if (!window.Q4Cloner) { this.toast('Engine not loaded on this page.', 'warn'); return; }
+      this.pasteOverlayOn('Copying module');
       try {
         var data = await window.Q4Cloner.extractData();
         // F2: identification metadata — where/when this payload was captured,
@@ -434,6 +573,7 @@
         this.saveState();
         await this.refresh();
       } catch (e) { this.toast('Copy failed: ' + ((e && e.message) || e), 'warn'); }
+      finally { this.pasteOverlayOff(); }
     },
     async pasteModule() {
       if (!window.Q4Cloner) { this.toast('Engine not loaded on this page.', 'warn'); return; }
@@ -877,6 +1017,7 @@
     // ---------- People tab (Phase 4) ----------
     async copyPerson() {
       if (!window.Q4Cloner) return this.toast('Engine not loaded on this page.', 'warn');
+      this.pasteOverlayOn('Copying person');
       try {
         var snap = await window.Q4Cloner.personExtract();
         var n = (snap.counts && snap.counts.fields) || 0;
@@ -884,6 +1025,7 @@
         this.toast('Person copied: ' + n + ' fields' + (im ? ' + ' + im + ' images' : '') + '.', 'success');
         await this.refresh();
       } catch (e) { this.toast('Person copy failed: ' + ((e && e.message) || e), 'warn'); }
+      finally { this.pasteOverlayOff(); }
     },
     async pastePerson() {
       var snap = this.lanes.person;

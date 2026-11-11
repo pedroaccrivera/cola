@@ -29,7 +29,12 @@ fixed primary-action surface. **Action-speech fix**: rail, chip menu, collapsed
 bar and the copy/paste dispatch now speak the RESOLVED view context
 (`nowKind()`) — on an origin page with a branding payload loaded, the actions
 say Copy/Paste branding instead of module. Branding receipt on the shelf reads
-`lastPaste.applied` (was showing "0 fields").
+`lastPaste.applied` (was showing "0 fields"). **Shader rework** (`0.15.25`,
+user reference video): the overlay is now a canvas **dot-matrix wave** (dots
+light up along a diagonal sweep on a near-black veil); it fires on **copy and
+paste** (sync copies + crawl/dept-copy engine runs added) and **replaces the
+engines' modal overlays** via an API patch at the dock layer; pause/resume
+live in a persistent run toast while the shader is up.
 **Action rail** (`0.15.20`, user decision): the tab's
 primary actions are ALSO pinned at the TOP of the body (below the ribbon,
 always visible while content scrolls) as a rail — Copy (context-named) + Paste

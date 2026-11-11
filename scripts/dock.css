@@ -1024,34 +1024,12 @@ html.q4faq-picking #q4faq-pickbar button { cursor: pointer !important; }
   position: fixed; inset: 0; z-index: 2147481990;
   overflow: hidden; pointer-events: auto;
   background:
-    radial-gradient(120% 100% at 50% 0%, rgba(30, 24, 68, .55), rgba(14, 17, 19, .78) 55%, rgba(10, 13, 15, .88)),
-    repeating-linear-gradient(0deg, rgba(167, 139, 250, .05) 0px, rgba(167, 139, 250, .05) 1px, transparent 1px, transparent 5px);
-  animation: cola-shader-in 200ms ease;
+    radial-gradient(120% 120% at 50% 50%, rgba(10, 10, 16, .82), rgba(6, 6, 10, .94));
   transition: opacity 200ms ease;
 }
 .cola-shader--off { opacity: 0; pointer-events: none; }
-@keyframes cola-shader-in { from { opacity: 0; } }
-/* compositor-only: transform sweeps, no layout thrash */
-.cola-shader__wash {
-  position: absolute; top: -25%; bottom: -25%; left: -55%; width: 80%;
-  background: linear-gradient(100deg, transparent 0%, rgba(167, 139, 250, .10) 38%, rgba(196, 181, 253, .20) 50%, rgba(167, 139, 250, .10) 62%, transparent 100%);
-  transform: skewX(-8deg);
-  animation: cola-shader-wash 2.6s cubic-bezier(.4, 0, .2, 1) infinite;
-}
-@keyframes cola-shader-wash {
-  from { transform: skewX(-8deg) translateX(-30%); }
-  to   { transform: skewX(-8deg) translateX(250%); }
-}
-.cola-shader__scan {
-  position: absolute; left: 0; right: 0; top: 0; height: 140px;
-  background: linear-gradient(180deg, transparent 0%, rgba(167, 139, 250, .14) 55%, rgba(232, 225, 255, .34) 92%, transparent 100%);
-  border-bottom: 1px solid rgba(196, 181, 253, .5);
-  animation: cola-shader-scan 2.2s cubic-bezier(.55, 0, .45, 1) infinite alternate;
-}
-@keyframes cola-shader-scan {
-  from { transform: translateY(-18vh); }
-  to   { transform: translateY(118vh); }
-}
+/* the dot-matrix wave paints itself on a canvas covering the viewport */
+.cola-shader__dots { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .cola-shader__cap {
   position: absolute; left: 50%; bottom: 9vh; transform: translateX(-50%);
   max-width: 86vw; display: flex; align-items: center; gap: 10px;
@@ -1106,8 +1084,17 @@ html[data-cola-host] .cola-ribbon { padding: 0 14px; }
   }
   .cola-wordmark::after { animation: none; }
   .cola-led--run { animation: none; }
-  /* shader falls back to a static veil + caption */
+  /* shader falls back to a static dim grid + caption */
   .cola-shader { animation: none; }
-  .cola-shader__wash, .cola-shader__scan { display: none; }
   .cola-shader__dot { animation: none; }
 }
+
+/* run toast (pause/cancel live here while the shader covers the page) */
+.q4-run-toast { display: flex; align-items: center; gap: 10px; }
+.q4-run-toast .q4-run-toast__label { flex: 1; }
+.q4-run-toast__btn {
+  flex: none; border: 1px solid #4a4650; background: none; color: #e6e0e9;
+  cursor: pointer; border-radius: 999px; padding: 3px 10px;
+  font: inherit; font-size: 11px;
+}
+.q4-run-toast__btn:hover { border-color: #cfbcff; color: #cfbcff; }

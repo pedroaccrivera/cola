@@ -65,17 +65,23 @@ that new UI is drawn with V6 components; the bulk→audit *data* dependency
   WCAG-audited: 1,011 texts, 0 contrast failures.
 - **Motifs**: scan frame (sunken well), state LED, panel legend, keycap, index,
   quiet grid. **Corner brackets are retired** (user decision, removed in Figma).
-- **Paste shader overlay (0.16.0)**: while a paste is running, the dock
-  auto-collapses and a full-viewport scan veil covers the CMS (`#cola-shader`,
+- **Paste shader overlay (0.16.0, reworked `0.15.25` per user reference video)**:
+  while a paste **or a copy** is running, the dock auto-collapses and a
+  full-viewport **dot-matrix wave** covers the CMS (`#cola-shader`,
   z 2147481990 — under the dock, so the bar stays clickable; appended to
-  `document.body`, colors hardcoded like the FAQ picker). The scan frame motif
-  comes alive over the document: wash sweep + scan beam + bottom-center mono
-  caption with a pulsing `signal-ink` dot; closes with a ~220 ms fade when the
-  run ends. Engine pastes (page modules, department) drive it via
-  `computeRun()` (survives postback) and collapse once on the rising edge;
-  synchronous pastes (module, person, branding, page properties) hold it with
-  a depth counter. Compositor-only animations; `prefers-reduced-motion`
-  falls back to a static veil.
+  `document.body`). The effect: a near-black veil over which a canvas draws a
+  grid of dots (spacing 28px, signal purples with sparse amber) that light up
+  along a diagonal wavefront sweeping left→right (~2.4s per sweep), then fade
+  back to a dim base — matching the user's reference recording. A bottom-center
+  mono caption carries the run label + count. **It replaces the engines' modal
+  overlays**: the dock patches `Q4Branding/Q4Page/Q4BulkInact/Q4Person/
+  Q4Cloner` overlay APIs (same isolated world, UI-only delegation) so
+  `showOverlay/setOverlayProgress/completeOverlay/failOverlay` drive the
+  shader — engine logic untouched. **Pause/Resume live in a persistent run
+  toast** while the shader is up. Triggers: sync copies (module/person) +
+  sync pastes (module/page props/person/branding) + engine runs (page-paste,
+  dept-paste, crawl, dept-copy). Canvas + rAF; `prefers-reduced-motion` shows
+  a static dim grid; graceful fallback when the 2D context is unavailable.
 - **Typography**: Space Grotesk (interface) + IBM Plex Mono (data). Mono never
   carries interface copy; Space Grotesk never carries data.
 - **Motion**: 120 ms (hover/focus) and 180 ms (open/close, palette, shelf) ease-out;
