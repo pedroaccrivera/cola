@@ -411,6 +411,15 @@
       if (!window.Q4Cloner) { this.toast('Engine not loaded on this page.', 'warn'); return; }
       try {
         var data = await window.Q4Cloner.extractData();
+        // F2: identification metadata — where/when this payload was captured,
+        // so the payload card can name it unambiguously later.
+        try {
+          data._meta = {
+            capturedAt: Date.now(),
+            host: (window.location && window.location.hostname) || '',
+            path: (window.location && window.location.pathname) || ''
+          };
+        } catch (_) {}
         await window.Q4Cloner.setStorage(KEYS.module, data);
         if (window.Q4Cloner.saveToHistory) await window.Q4Cloner.saveToHistory(data);
         try {
@@ -419,6 +428,10 @@
         } catch (_) {}
         var t = (data.topLevel && (data.topLevel.title || (data.topLevel.definition && data.topLevel.definition.text))) || 'Module';
         this.toast('Copied: "' + t + '" (' + (data.propCount || 0) + ' props)', 'success');
+        // land on the payload review after copying (F2)
+        this.state.nowView = 'payload';
+        if (this.state.destination !== 'now') this.state.destination = 'now';
+        this.saveState();
         await this.refresh();
       } catch (e) { this.toast('Copy failed: ' + ((e && e.message) || e), 'warn'); }
     },
@@ -2051,7 +2064,17 @@
         return '<button class="cola-chip' + (on ? ' on' : '') + '" data-cola-action="group" data-cola-group="' + g.id + '">' +
           '<span class="cola-chip__t">' + esc(g.label) + '</span><span class="cola-chip__n">' + g.count + '</span></button>';
       }).join('');
-      var meta = 'module · captured ' + esc((snap.copiedAt || snap.capturedAt || 'just now'));
+      // F2: unambiguous identification — definition · region · editor · when · where
+      var m = snap._meta || {};
+      var def = (snap.topLevel && snap.topLevel.definition && snap.topLevel.definition.text) || '';
+      var region = (snap.topLevel && snap.topLevel.region && snap.topLevel.region.text) || '';
+      var metaParts = ['module'];
+      if (def) metaParts.push(def);
+      if (region) metaParts.push('region: ' + region);
+      if (snap.contentEditor && snap.contentEditor.type) metaParts.push(snap.contentEditor.type);
+      metaParts.push('captured ' + this.relTime(m.capturedAt || snap.copiedAt || snap.capturedAt));
+      if (m.host) metaParts.push(m.host + (m.path || ''));
+      var meta = esc(metaParts.join(' · '));
       var steps =
         '<div class="cola-steps">' +
           '<div class="cola-step"><span class="cola-stepbox cola-stepbox--done">' + ic('check', 'ic--sm') + '</span>' +
@@ -2172,6 +2195,7 @@
             ? (inSheet
                 ? '<button class="cola-btn--sec" data-cola-action="now-back">Back to payload</button>'
                 : '<button class="cola-btn--sec" data-cola-action="now-groups">Choose field groups</button>' +
+                  '<button class="cola-btn--ghostbtn" data-cola-action="primary-copy">Copy again</button>' +
                   '<button class="cola-btn--ghostbtn" data-cola-action="now-discard">Discard</button>')
             : '') +
           '<div class="cola-callout"><span class="cola-callout__bar"></span>' + esc(this.nowPasteHint()) + '</div>' +
@@ -2217,6 +2241,17 @@
       if (kind === 'branding') return 'Copy branding here, then paste it onto the destination project.';
       if (kind === 'page') return 'Copy the page here; paste runs on the destination page.';
       return 'Copy on the source, then paste on the destination — Cola holds one payload at a time.';
+    },
+
+    relTime(ts) {
+      if (!ts) return 'just now';
+      var t = (typeof ts === 'number') ? ts : Date.parse(ts);
+      if (!t || isNaN(t)) return 'just now';
+      var s = Math.max(0, (Date.now() - t) / 1000);
+      if (s < 60) return 'just now';
+      if (s < 3600) return Math.round(s / 60) + 'm ago';
+      if (s < 86400) return Math.round(s / 3600) + 'h ago';
+      return Math.round(s / 86400) + 'd ago';
     },
 
     selectedCount() {

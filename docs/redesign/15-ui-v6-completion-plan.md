@@ -5,7 +5,11 @@ Status: **plan** (approved scope for finishing the V6 migration). **F1 done**
 `_txtFirstName/_txtLastName` per context; never lanes), the caret opens a live
 context menu (Copy/Paste/Groups/Library/Activity, esc + outside-click close),
 and the Now empty state carries a context-named Copy CTA. Smoke asserts all
-three; bulk/FAQ smokes unchanged and green.
+three; bulk/FAQ smokes unchanged and green. **F2 done** (`0.15.19`): `copyModule`
+stamps `_meta` (capturedAt/host/path) onto the payload, lands on the payload
+review after copying, and the payload card carries the full identification line
+(definition · region · editor type · captured-time · source host/path); ACTIONS
+gains `Copy again`. Smoke asserts the meta line piece by piece.
 Source of truth: Figma `utJEYsTx1OtEUUau9Fp2pR` (screens `89-39`, system `89-40`,
 overview `89-38`). Builds on doc `14`; this doc tracks the **remaining** work
 after P0–P5 and the live bugs found in browser QA (2026-11-11).

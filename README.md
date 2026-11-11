@@ -1,4 +1,4 @@
-# Cola (v0.15.18)
+# Cola (v0.15.19)
 
 **Cola** is a lightweight Google Chrome Extension (Manifest V3) built to clone and duplicate full module configurations in the Q4 CMS (Evergreen and Legacy) across pages, sections, and client projects with a single click.
 
@@ -102,7 +102,7 @@ Follow these steps to load the extension in Developer Mode:
 
 ## 🗺️ Roadmap
 
-The current release is **0.15.18**. The next four milestones are planned but
+The current release is **0.15.19**. The next four milestones are planned but
 not implemented:
 
 | Milestone | Theme |

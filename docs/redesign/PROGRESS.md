@@ -39,6 +39,9 @@ backstop; a paste shader overlay while a run is in flight. Tokens from doc `14` 
 | P5 | `0.15.14` | parity walk, QA matrix, release |
 | Fidelity pass | `0.15.15` | shell rebuilt to the exact Figma specs (screens 01/02/03/11 via get_design_context); verified with a headless-Chrome screenshot harness |
 | App icon | `0.15.16` | toolbar/store icons swapped to the chosen UI.V6 app icon (`c\|`, node 141:15) at 16/48/128 |
+| Square icon | `0.15.17` | icon composited on a full-bleed square (no corner radius) |
+| F1 | `0.15.18` | context truth: chip target page-derived, live chip menu, empty-state Copy CTA (doc `15`) |
+| F2 | `0.15.19` | module payload identification: `_meta` (when/where), landing on payload after copy, full meta line, Copy again (doc `15`) |
 
 **Verification.** `node --check` on touched scripts; **9/9 harnesses green**
 (`v6-shell-smoke` covers shell → Now empty/payload/field sheet → palette →
