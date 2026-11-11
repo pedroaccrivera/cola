@@ -645,24 +645,28 @@
 
     // ---------- context-aware primary actions ----------
     primaryCopy() {
-      if (this.ctxData.kind === 'page') return this.copyPage();
-      if (this.ctxData.kind === 'person') return this.copyPerson();
-      if (this.ctxData.kind === 'personlist') return this.copyDepartment();
-      if (this.ctxData.kind === 'branding') return this.copyBranding();
-      if (this.ctxData.kind === 'listgrid') return this.bulkScanStart();
+      var k = this.nowKind();
+      if (k === 'page') return this.copyPage();
+      if (k === 'person') return this.copyPerson();
+      if (k === 'personlist') return this.copyDepartment();
+      if (k === 'branding') return this.copyBranding();
+      if (k === 'listgrid') return this.bulkScanStart();
       return this.copyModule();
     },
     primaryPaste() {
-      if (this.ctxData.kind === 'page') return this.pastePage();
-      if (this.ctxData.kind === 'person') return this.pastePerson();
-      if (this.ctxData.kind === 'personlist') return this.pasteDepartment();
-      if (this.ctxData.kind === 'branding') return this.pasteBranding();
-      if (this.ctxData.kind === 'listgrid') return this.bulkInactivate();
+      var k = this.nowKind();
+      if (k === 'page') return this.pastePage();
+      if (k === 'person') return this.pastePerson();
+      if (k === 'personlist') return this.pasteDepartment();
+      if (k === 'branding') return this.pasteBranding();
+      if (k === 'listgrid') return this.bulkInactivate();
       return this.pasteModule();
     },
-    // context-named quick actions (collapsed bar + column A)
+    // context-named quick actions (rail + collapsed bar + chip menu). They
+    // speak the RESOLVED view context (nowKind), not the raw page kind — on an
+    // origin page with a branding payload loaded, the actions say Branding.
     primaryLabels() {
-      var k = this.ctxData.kind;
+      var k = this.nowKind();
       if (k === 'page') return { copy: 'Copy page', paste: 'Paste page' };
       if (k === 'person') return { copy: 'Copy person', paste: 'Paste person' };
       if (k === 'personlist') return { copy: 'Copy people', paste: 'Paste people' };
@@ -1712,7 +1716,7 @@
       var run = this.run;
 
       // collapsed bar (screen 11): LED + wordmark + mono context line · ⌘K / paste / collapse
-      var canPaste = ctx.kind === 'listgrid'
+      var canPaste = this.nowKind() === 'listgrid'
         ? !!(this.bulkScan || this.bulkState)
         : !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
       var bar =
@@ -1764,7 +1768,7 @@
     // stay reachable in the collapsed bar. Context-named via primaryLabels().
     renderActionRail() {
       var pl = this.primaryLabels();
-      var k = (this.ctxData && this.ctxData.kind) || 'unknown';
+      var k = this.nowKind();
       var canPaste = k === 'listgrid'
         ? !!(this.bulkScan || this.bulkState)
         : !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
@@ -1839,7 +1843,7 @@
     // context menu contents: the same affordances as the palette, filtered by
     // context (enabled/disabled mirrors primaryLabels/canPaste rules)
     ctxMenuItems() {
-      var k = (this.ctxData && this.ctxData.kind) || 'unknown';
+      var k = this.nowKind();
       var pl = this.primaryLabels();
       var canPaste = k === 'listgrid'
         ? !!(this.bulkScan || this.bulkState)
@@ -1889,9 +1893,9 @@
     lastReceipt() {
       if (this.bulkLast) return { label: 'Bulk inactivate', detail: (this.bulkLast.inactivated || 0) + ' of ' + (this.bulkLast.total || 0) + ' inactivated' };
       var pl = this.lanes.page && this.lanes.page.lastPaste;
-      if (pl) return { label: 'Page paste', detail: (pl.appliedCount || 0) + ' fields' };
+      if (pl) return { label: 'Page paste', detail: (pl.appliedCount || pl.applied || 0) + ' fields' };
       var bl = this.lanes.branding && this.lanes.branding.lastPaste;
-      if (bl) return { label: 'Branding paste', detail: (bl.appliedCount || 0) + ' fields' };
+      if (bl) return { label: 'Branding paste', detail: (bl.appliedCount || bl.applied || 0) + ' fields' };
       if (this.faqLast && (this.faqLast.total || this.faqLast.created)) return { label: 'FAQ build', detail: (this.faqLast.created || this.faqLast.total || 0) + ' lists' };
       return null;
     },
@@ -2713,17 +2717,12 @@
         ((rep.missed || []).length ? ' · ' + rep.missed.length + ' SKIPPED' : '') + '</div>' +
         this.renderBrandingReport(rep).replace(/<div class="cola-col__head"[^>]*>.*?<\/div>/, '') + '</div>' : '';
 
-      // F4: fixed action bar at the top (user request: pin primary actions at top)
-      var fixedBar = '<div class="cola-fixed-action-bar">' +
-        '<button class="cola-btn--go" data-cola-action="copy-branding">' +
-          '<span class="cola-btn__icon">⌘C</span> Copy branding' +
-        '</button>' +
-      '</div>';
-
       // F3 rule: the sidebar holds the roll of ACTIONS; the main column holds
       // the things (payload summary, panel selection, paste report). No io
-      // buttons here — they live in the sidebar's ACTIONS card.
-      return fixedBar + '<div class="cola-now__main">' + eyebrow + title + summary +
+      // buttons here — they live in the sidebar's ACTIONS card. The pinned
+      // action RAIL (below the ribbon) is the fixed primary-action surface —
+      // no per-view fixed bar (a bare sibling div breaks the .cola-now grid).
+      return '<div class="cola-now__main">' + eyebrow + title + summary +
         '<div class="cola-now__row"><div class="cola-now__card-h">PANELS</div>' + toggles + '</div>' + checks + report +
       '</div>';
     },

@@ -21,6 +21,15 @@ Copy/Paste/Clear/Export/Import all live there; the main column holds only the
 things (payload summary, panel selection, report). The fixed top action bar
 (Copy branding, sticky) pins the primary action while content scrolls. Smoke
 asserts the sidebar roll and that actions never render in the payload column.
+**Layout fix** (`0.15.24`): the per-view sticky action bar was removed — a bare
+sibling div inside the two-column `.cola-now` grid broke auto-placement
+(payload squeezed into the 360px column, button stranded at the bottom). The
+pinned action RAIL (below the ribbon, outside the scroll container) is the one
+fixed primary-action surface. **Action-speech fix**: rail, chip menu, collapsed
+bar and the copy/paste dispatch now speak the RESOLVED view context
+(`nowKind()`) — on an origin page with a branding payload loaded, the actions
+say Copy/Paste branding instead of module. Branding receipt on the shelf reads
+`lastPaste.applied` (was showing "0 fields").
 **Action rail** (`0.15.20`, user decision): the tab's
 primary actions are ALSO pinned at the TOP of the body (below the ribbon,
 always visible while content scrolls) as a rail — Copy (context-named) + Paste

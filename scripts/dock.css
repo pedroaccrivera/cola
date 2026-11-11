@@ -613,22 +613,6 @@ html[data-cola-host] .cola-dock__status-bound { display: none !important; }
 }
 .cola-seg__btn:hover { background: var(--cola-panel); color: var(--cola-text); }
 
-/* =================================================
-   Fixed top action bar (F4 — fixed at top of panel)
-   ================================================= */
-.cola-fixed-action-bar {
-  position: sticky; top: 0; z-index: 50;
-  display: flex; align-items: center; gap: 8px;
-  padding: 8px 16px;
-  background: var(--cola-bg);
-  border-bottom: 1px solid var(--cola-line);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-}
-.cola-fixed-action-bar .cola-btn--go,
-.cola-fixed-action-bar .cola-btn--sec {
-  flex: 1; /* stretch primary buttons to fill the bar */
-}
-
 .cola-previewwell .cola-diffline { display: flex; gap: 8px; font-family: var(--cola-mono); font-size: 11px; line-height: 18px; background: transparent; padding: 0; }
 .cola-previewwell .cola-diffline--add .cola-diffline__s { color: var(--cola-signal-ink); }
 .cola-previewwell .cola-diffline--chg .cola-diffline__s { color: var(--cola-amber); }
