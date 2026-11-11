@@ -212,7 +212,15 @@ Activity is the ledger (session + safety card, undo, timeline with JSON/CSV expo
 and the inspector with diff + integrity). **P5 — parity, QA, release** ✓: doc `05`
 §5 checklist fully ticked, 9/9 harnesses green, PROGRESS.md updated, released as
 `0.15.14`. Version bumps: P1 `0.15.10`, P2 `0.15.11`, P3 `0.15.12`, P4 `0.15.13`,
-P5 `0.15.14`.
+P5 `0.15.14`. **Figma-fidelity pass** (`0.15.15`): the shell was rebuilt from
+`get_design_context` on screens 01/02/03 + 11 — mast 56 with the LED context chip
+(kind · target ⌄), 96px navtabs with the 2px signal-ink underline, sunken
+EmptyZone with the quiet grid (screen 01, no sidebar), 18px titles, 20px step
+boxes, GO/secondary/ghost buttons, the 3px-bar callout, the PREVIEW side card on
+the field sheet (screen 03), and the 56px collapsed bar (screen 11: LED +
+wordmark + mono context line · ⌘K / ↵ paste / esc collapse). Verified in a real
+browser against the Figma renders via a headless-Chrome screenshot harness
+(`test/preview-v6.html`, local-only).
 
 ## 10. QA gates (carried + new)
 

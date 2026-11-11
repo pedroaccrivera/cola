@@ -16,7 +16,7 @@
 
   var DEFAULT_H = 320;
   var MIN_H = 200;
-  var COLLAPSED_H = 42;
+  var COLLAPSED_H = 56;
   var MIN_W = 300;
   var MAX_W = 900;
   var COLLAPSED_W = 44;
@@ -128,6 +128,11 @@
     { id: 'library', label: 'Library' },
     { id: 'activity', label: 'Activity' }
   ];
+
+  // the V6 LED glyph (context chip + Ready badge): outlined box with a signal-ink dot
+  var LED_SVG = '<svg class="cola-chipled" width="15" height="10" viewBox="0 0 15 10" aria-hidden="true">' +
+    '<rect x="1" y="1" width="13" height="8" rx="2" fill="none" stroke="currentColor" stroke-opacity=".45"/>' +
+    '<circle cx="7.5" cy="5" r="2" fill="currentColor"/></svg>';
 
   var Dock = {
     el: null,
@@ -1666,55 +1671,39 @@
     render() {
       if (!this.el) return;
       var ctx = this.ctxData;
-      var lane = this.laneSummary('module', this.lanes.module);
       var run = this.run;
 
-      // collapsed bar: context quick actions + run chip
-      var pl = this.primaryLabels();
-      var canPaste = this.ctxData.kind === 'listgrid'
+      // collapsed bar (screen 11): LED + wordmark + mono context line · ⌘K / paste / collapse
+      var canPaste = ctx.kind === 'listgrid'
         ? !!(this.bulkScan || this.bulkState)
         : !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
-      var isPage = this.ctxData.kind === 'page';
-      var barSel = this.pageSel || { props: true, modules: true };
       var bar =
         '<div class="cola-dock__bar">' +
+          '<span class="cola-led ' + (run ? 'cola-led--run' : 'cola-led--ink') + '"></span>' +
           '<span class="cola-dock__brandx"><span class="cola-wordmark">cola</span></span>' +
-          '<span class="cola-ctxchip"><span class="cola-ctxchip__dot"></span>' + esc(ctx.label) + '</span>' +
-          '<span class="cola-bar__acts">' +
-            '<button class="cola-btn cola-btn--sm" data-cola-action="primary-copy">' + esc(pl.copy) + '</button>' +
-            '<button class="cola-btn cola-btn--sm cola-btn--primary" data-cola-action="primary-paste"' + (canPaste ? '' : ' disabled') + '>' + esc(pl.paste) + '</button>' +
-            (isPage
-              ? '<button class="cola-iconbtn" data-cola-action="bar-paste-menu" title="Paste page options" aria-label="Paste page options">' + ic(this.barPasteMenu ? 'caretDown' : 'caretUp', 'ic--sm') + '</button>'
-              : '') +
-          '</span>' +
-          (isPage && this.barPasteMenu
-            ? '<span class="cola-bar__menu">' +
-                '<button class="cola-opt' + (barSel.props ? ' on' : '') + '" data-cola-action="page-opt" data-cola-opt="props">Properties</button>' +
-                '<button class="cola-opt' + (barSel.modules ? ' on' : '') + '" data-cola-action="page-opt" data-cola-opt="modules">Modules</button>' +
-                '<button class="cola-btn cola-btn--sm cola-btn--primary" data-cola-action="paste-page">Paste</button>' +
-              '</span>'
-            : '') +
+          '<span class="cola-bar__mono">' + esc(this.barContextLine()) + '</span>' +
           (run
             ? '<button class="cola-bar__run" data-cola-action="expand" title="Expand for run controls" aria-label="Expand for run controls">' +
-                '<span class="cola-led cola-led--run"></span>' +
                 '<span class="cola-bar__track"><i style="width:' + (run.total ? Math.round(run.done / run.total * 100) : 8) + '%"></i></span>' +
-                '<span class="cola-bar__runlabel">' + esc(run.label) + (run.total ? ' ' + run.done + '/' + run.total : '') + '</span>' +
+                '<span class="cola-bar__runlabel">' + esc(run.done || 0) + (run.total ? '/' + run.total : '') + '</span>' +
               '</button>'
             : '') +
           '<span class="cola-grow"></span>' +
-          '<button class="cola-iconbtn" data-cola-action="expand" title="Expand dock" aria-label="Expand dock">' + ic('caretDown') + '</button>' +
+          '<button class="cola-kbdbtn" data-cola-action="palette" title="Command palette (⌘K)" aria-label="Command palette">⌘K</button>' +
+          '<button class="cola-bar__hint" data-cola-action="primary-paste" title="Paste here"' + (canPaste ? '' : ' disabled') + '>↵ paste</button>' +
+          '<button class="cola-bar__hint cola-bar__hint--dim" data-cola-action="collapse" title="Collapse dock">esc collapse</button>' +
         '</div>';
 
-      // V6 masthead: wordmark (with cursor), context chip, palette + window controls
+      // V6 masthead (screens 01–03): wordmark + LED context chip + ⌘K (+ quiet window controls)
       var mast =
         '<div class="cola-mast">' +
           '<span class="cola-mast__brand"><span class="cola-wordmark">cola</span></span>' +
-          '<span class="cola-ctxchip"><span class="cola-ctxchip__dot"></span>' + esc(ctx.label) + '</span>' +
+          this.ctxChipHTML() +
           '<span class="cola-grow"></span>' +
           '<button class="cola-kbdbtn" data-cola-action="palette" title="Command palette (⌘K)" aria-label="Command palette">⌘K</button>' +
-          '<button class="cola-iconbtn" data-cola-action="dock-mode" title="' + (this.state.mode === 'right' ? 'Dock to bottom' : 'Dock to side') + '" aria-label="Toggle dock position">' + ic(this.state.mode === 'right' ? 'splitHorizontal' : 'sidebarSimple', 'ic--sm') + '</button>' +
-          '<button class="cola-iconbtn" data-cola-action="detach" title="Detach to a window" aria-label="Detach to a window">' + ic('squareOut', 'ic--sm') + '</button>' +
-          '<button class="cola-iconbtn" data-cola-action="collapse" title="Collapse dock" aria-label="Collapse dock">' + ic('caretDown') + '</button>' +
+          '<button class="cola-iconbtn cola-iconbtn--ghost" data-cola-action="dock-mode" title="' + (this.state.mode === 'right' ? 'Dock to bottom' : 'Dock to side') + '" aria-label="Toggle dock position">' + ic(this.state.mode === 'right' ? 'splitHorizontal' : 'sidebarSimple', 'ic--sm') + '</button>' +
+          '<button class="cola-iconbtn cola-iconbtn--ghost" data-cola-action="detach" title="Detach to a window" aria-label="Detach to a window">' + ic('squareOut', 'ic--sm') + '</button>' +
+          '<button class="cola-iconbtn cola-iconbtn--ghost" data-cola-action="collapse" title="Collapse dock" aria-label="Collapse dock">' + ic('caretDown', 'ic--sm') + '</button>' +
         '</div>';
 
       // ribbon: the 3 destinations
@@ -1727,17 +1716,34 @@
 
       var body = this.renderDestinationBody();
 
-      var destLabel = (NAV.filter(function (n) { return n.id === this.state.destination; }, this)[0] || {}).label || 'Now';
-      var status =
-        '<div class="cola-dock__status">' +
-          '<span class="w">Cola v' + esc(this.version || '') + '</span><span class="sep">·</span>' +
-          '<span class="acc">' + esc(destLabel) + '</span><span class="sep">·</span>' +
-          '<span class="cola-dock__status-bound">bound: this tab</span>' +
-          '<span class="cola-grow"></span>' +
-          (lane ? '<span class="ok">' + ic('checkCircle', 'ic--sm') + 'module ready</span>' : '<span>module lane empty</span>') +
-        '</div>';
+      this.el.innerHTML = bar + '<div class="cola-dock__body"><div class="cola-dock__grip"></div>' + mast + ribbon + body + this.renderRunShelf() + '</div><div class="cola-dock__grip-x"></div>' + this.renderPalette();
+    },
 
-      this.el.innerHTML = bar + '<div class="cola-dock__body"><div class="cola-dock__grip"></div>' + mast + ribbon + body + this.renderRunShelf() + status + '</div><div class="cola-dock__grip-x"></div>' + this.renderPalette();
+    // mono context line for the collapsed bar (screen 11)
+    barContextLine() {
+      var parts = [(this.ctxData && this.ctxData.label) || 'Unknown page'];
+      var target = this.ctxTargetLabel();
+      if (target) parts.push(target);
+      if (this.run) parts.push(this.run.label + (this.run.total ? ' ' + this.run.done + '/' + this.run.total : ''));
+      else if (this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding) parts.push('payload ready');
+      return parts.join(' · ');
+    },
+    ctxTargetLabel() {
+      var s = this.lanes.module && this.laneSummary('module', this.lanes.module);
+      if (s) return s.title;
+      if (this.lanes.page) return this.lanes.page.label || 'Page';
+      if (this.lanes.person) return this.lanes.person.name || 'Person';
+      if (this.lanes.branding) return 'Branding';
+      return '';
+    },
+    // LED context chip (screens 01–03): kind · target ⌄
+    ctxChipHTML() {
+      var target = this.ctxTargetLabel();
+      return '<span class="cola-ctxchip">' + LED_SVG +
+        '<span class="cola-ctxchip__kind">' + esc((this.ctxData && this.ctxData.label) || 'Unknown page') + '</span>' +
+        (target ? '<span class="cola-ctxchip__sep">·</span><span class="cola-ctxchip__target">' + esc(target) + '</span>' : '') +
+        '<svg class="cola-chipcaret" width="8" height="5" viewBox="0 0 8 5" aria-hidden="true"><path d="M0 0h8L4 5z" fill="currentColor"/></svg>' +
+      '</span>';
     },
 
     // persistent run shelf (P4): 3 states — running, done (last receipt), idle (hidden)
@@ -1901,15 +1907,23 @@
     // Now view (screens 01/02/03): context-routed payload → field sheet → paste.
     renderNow() {
       var kind = this.nowKind();
-      var body;
+      var body, side = '';
       if (kind === 'module') {
-        if (this.state.nowView === 'fieldsheet' && this.lanes.module) body = this.renderNowFieldSheet();
-        else body = this.renderNowMain();
+        if (!this.lanes.module) {
+          body = '<div class="cola-now__main">' + this.renderNowEmpty() + '</div>'; // screen 01: full-width well, no sidebar
+        } else if (this.state.nowView === 'fieldsheet') {
+          body = this.renderNowFieldSheet();
+          side = this.renderNowPreviewSide() || this.renderNowModuleSide();
+        } else {
+          body = this.renderNowMain();
+          side = this.renderNowModuleSide();
+        }
       } else {
-        // P1 bridge: non-module contexts keep their existing panel until P2 lands.
+        // non-module contexts keep their existing panel until P2 lands.
         body = '<div class="cola-now__main">' + this.renderPanelFor(kind) + '</div>';
+        side = this.renderNowContextSide(kind);
       }
-      return '<div class="cola-now">' + body + this.renderNowSide(kind) + '</div>';
+      return '<div class="cola-now">' + body + (side ? '<aside class="cola-now__side">' + side + '</aside>' : '') + '</div>';
     },
 
     nowKind() {
@@ -1940,19 +1954,16 @@
 
     renderContextPanel() { return this.renderPanelFor((this.ctxData && this.ctxData.kind) || 'unknown'); },
 
-    // screen 01 · Now — Empty
+    // screen 01 · Now — Empty: sunken well + quiet grid + centered mark
     renderNowEmpty() {
       return '<div class="cola-now__main">' +
-        '<div class="cola-now__empty">' +
-          '<div class="cola-eyebrow"><span class="cola-eyebrow__tick"></span>NOW <span class="cola-eyebrow__sep">//</span> NO PAYLOAD</div>' +
-          '<div class="cola-now__empty-body">' +
-            '<div class="cola-empty-mark"><span class="cola-wordmark cola-wordmark--lg">cola</span></div>' +
+        '<div class="cola-emptyzone">' +
+          '<div class="cola-legend"><span class="cola-legend__tick"></span><span class="cola-legend__t">NOW // NO PAYLOAD</span></div>' +
+          '<div class="cola-now__mid">' +
+            '<span class="cola-mark"><span class="cola-mark__w">cola</span><span class="cola-mark__cursor"></span></span>' +
             '<h2 class="cola-now__empty-title">Nothing copied yet.</h2>' +
             '<p class="cola-now__empty-sub">Copy a module from any page — Cola holds one payload at a time.</p>' +
-            '<div class="cola-keyhints">' +
-              '<span class="cola-keyhint"><span class="cola-kbd cola-kbd--ghost">⌘F</span> search the library</span>' +
-              '<span class="cola-keyhint"><span class="cola-kbd cola-kbd--ghost">⏎</span> paste here</span>' +
-            '</div>' +
+            '<p class="cola-keyhints">⌘F&nbsp;&nbsp;search the library&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;↵&nbsp;&nbsp;paste here</p>' +
           '</div>' +
         '</div>' +
       '</div>';
@@ -1961,7 +1972,7 @@
     // screen 02 · Now — Payload ready
     renderNowMain() {
       var snap = this.lanes.module;
-      if (!snap) return this.renderNowEmpty();
+      if (!snap) return '';
       var summary = this.laneSummary('module', snap);
       var groups = this.moduleGroups(snap) || [];
       var sel = this.selectedGroups();
@@ -1972,25 +1983,28 @@
       var chips = groups.map(function (g) {
         var on = sel.indexOf(g.id) >= 0;
         return '<button class="cola-chip' + (on ? ' on' : '') + '" data-cola-action="group" data-cola-group="' + g.id + '">' +
-          esc(g.label) + '<span class="cola-chip__n">' + g.count + '</span></button>';
+          '<span class="cola-chip__t">' + esc(g.label) + '</span><span class="cola-chip__n">' + g.count + '</span></button>';
       }).join('');
       var meta = 'module · captured ' + esc((snap.copiedAt || snap.capturedAt || 'just now'));
       var steps =
         '<div class="cola-steps">' +
-          '<div class="cola-step on"><span class="cola-step__k">1</span><span class="cola-step__t">Copy</span><span class="cola-step__s">Payload captured</span></div>' +
-          '<div class="cola-step is-now"><span class="cola-step__k">2</span><span class="cola-step__t">Review</span><span class="cola-step__s">' + selCount + ' of ' + total + ' fields</span></div>' +
-          '<div class="cola-step"><span class="cola-step__k">3</span><span class="cola-step__t">Apply</span><span class="cola-step__s">Restore point ready</span></div>' +
+          '<div class="cola-step"><span class="cola-stepbox cola-stepbox--done">' + ic('check', 'ic--sm') + '</span>' +
+            '<span class="cola-steptext"><span class="cola-step__t">Copy</span><span class="cola-step__s">Payload captured</span></span></div>' +
+          '<div class="cola-step"><span class="cola-stepbox cola-stepbox--now"><i></i></span>' +
+            '<span class="cola-steptext"><span class="cola-step__t">Review</span><span class="cola-step__s">' + selCount + ' of ' + total + ' fields</span></span></div>' +
+          '<div class="cola-step"><span class="cola-stepbox cola-stepbox--up">3</span>' +
+            '<span class="cola-steptext"><span class="cola-step__t">Apply</span><span class="cola-step__s">Restore point ready</span></span></div>' +
         '</div>';
       return '<div class="cola-now__main">' +
-        '<div class="cola-card cola-card--payload">' +
-          '<div class="cola-eyebrow"><span class="cola-eyebrow__tick"></span>PAYLOAD <span class="cola-eyebrow__sep">//</span> ' + total + ' FIELDS</div>' +
+        '<div class="cola-card">' +
+          '<div class="cola-legend"><span class="cola-legend__tick"></span><span class="cola-legend__t">PAYLOAD // ' + total + ' FIELDS</span></div>' +
           '<div class="cola-now__titlerow">' +
             '<h2 class="cola-now__title">' + esc(summary.title) + '</h2>' +
-            '<span class="cola-badge cola-badge--ready"><span class="cola-badge__dot"></span>Ready</span>' +
+            '<span class="cola-badge">' + LED_SVG + 'Ready</span>' +
           '</div>' +
           '<div class="cola-now__meta">' + meta + '</div>' +
           '<div class="cola-rule"></div>' +
-          '<div class="cola-fieldlbl">FIELD GROUPS</div>' +
+          '<div class="cola-fieldlbl">Field groups</div>' +
           '<div class="cola-chips">' + chips + '</div>' +
           '<div class="cola-selrow">' +
             '<span class="cola-selrow__count">' + selCount + ' of ' + total + ' fields selected</span>' +
@@ -2014,29 +2028,40 @@
       if (!total) total = selCount;
       var rows = groups.map(function (g) {
         var on = sel.indexOf(g.id) >= 0;
-        return '<button class="cola-check ' + (on ? 'on' : '') + '" data-cola-action="group" data-cola-group="' + g.id + '">' +
-          '<span class="cola-check__box">' + ic('check', 'ic--sm') + '</span>' +
-          '<span class="cola-check__t"><span class="cola-check__n">' + esc(g.label) + '</span></span>' +
-          '<span class="cola-check__n2">' + g.count + ' fields</span>' +
+        return '<button class="cola-grouprow' + (on ? ' on' : '') + '" data-cola-action="group" data-cola-group="' + g.id + '">' +
+          '<span class="cola-checkbox' + (on ? ' on' : '') + '">' + ic('check', 'ic--sm') + '</span>' +
+          '<span class="cola-grouprow__t">' + esc(g.label) + '</span>' +
+          '<span class="cola-grouprow__spacer"></span>' +
+          '<span class="cola-grouprow__n">' + g.count + (g.count === 1 ? ' field' : ' fields') + '</span>' +
         '</button>';
       }).join('');
-      var preview = this.nowPreviewLines(snap, groups, sel);
       return '<div class="cola-now__main">' +
-        '<div class="cola-card cola-card--payload">' +
-          '<div class="cola-eyebrow"><span class="cola-eyebrow__tick"></span>CHOOSE FIELD GROUPS</div>' +
+        '<div class="cola-card">' +
+          '<div class="cola-legend"><span class="cola-legend__tick"></span><span class="cola-legend__t">CHOOSE FIELD GROUPS</span></div>' +
           '<h2 class="cola-now__title">' + esc(summary.title) + ' · field groups</h2>' +
           '<p class="cola-now__lede">Uncheck a group to leave those fields behind.</p>' +
-          '<div class="cola-checks cola-checks--sheet">' + rows + '</div>' +
-          '<div class="cola-selrow">' +
+          '<div class="cola-grouprows">' + rows + '</div>' +
+          '<div class="cola-gap4"></div>' +
+          '<div class="cola-rule"></div>' +
+          '<div class="cola-sheetfoot">' +
             '<span class="cola-selrow__count">' + selCount + ' of ' + total + ' fields</span>' +
             '<span class="cola-selrow__spacer"></span>' +
-            '<span class="cola-selrow__skip">restore point ready · RP-' + esc(String(snap.propCount || 0) + '842') + '</span>' +
+            '<span class="cola-selrow__skip">restore point ready · reversible</span>' +
           '</div>' +
         '</div>' +
-        (preview ? '<div class="cola-card cola-card--preview">' +
-          '<div class="cola-eyebrow"><span class="cola-eyebrow__tick"></span>PREVIEW <span class="cola-eyebrow__sep">//</span> ' + selCount + ' FIELDS</div>' +
-          '<div class="cola-diff">' + preview + '</div>' +
-        '</div>' : '') +
+      '</div>';
+    },
+
+    // screen 03 · the PREVIEW side card (well + GO paste + back)
+    renderNowPreviewSide() {
+      var snap = this.lanes.module;
+      var preview = this.nowPreviewLines(snap, this.moduleGroups(snap) || [], this.selectedGroups());
+      if (!preview) return '';
+      return '<div class="cola-card">' +
+        '<div class="cola-legend"><span class="cola-legend__tick"></span><span class="cola-legend__t">PREVIEW // ' + this.selectedCount() + ' FIELDS</span></div>' +
+        '<div class="cola-previewwell">' + preview + '</div>' +
+        '<button class="cola-btn--go" data-cola-action="paste-module">Paste ' + this.selectedCount() + ' fields<span class="cola-go-kbd">↵</span></button>' +
+        '<button class="cola-btn--ghostbtn" data-cola-action="now-back">Back to payload</button>' +
       '</div>';
     },
 
@@ -2073,22 +2098,19 @@
       var snap = this.lanes.module;
       var canPaste = !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
       var inSheet = this.state.nowView === 'fieldsheet' && !!snap;
-      return '<aside class="cola-now__side">' +
-        '<div class="cola-card cola-card--actions">' +
-          '<div class="cola-eyebrow"><span class="cola-eyebrow__tick"></span>ACTIONS</div>' +
-          '<button class="cola-btn cola-btn--primary cola-btn--block" data-cola-action="' + (inSheet ? 'paste-module' : 'primary-paste') + '"' + (canPaste ? '' : ' disabled') + '>' +
-            (inSheet ? 'Paste ' + this.selectedCount() + ' fields' : 'Paste here') + '<span class="cola-kbd cola-kbd--signal">⏎</span></button>' +
+      return '<div class="cola-card">' +
+          '<div class="cola-legend"><span class="cola-legend__tick"></span><span class="cola-legend__t">ACTIONS</span></div>' +
+          '<button class="cola-btn--go" data-cola-action="' + (inSheet ? 'paste-module' : 'primary-paste') + '"' + (canPaste ? '' : ' disabled') + '>' +
+            (inSheet ? 'Paste ' + this.selectedCount() + ' fields' : 'Paste here') + '<span class="cola-go-kbd">↵</span></button>' +
           (snap
             ? (inSheet
-                ? '<button class="cola-btn cola-btn--block" data-cola-action="now-back">Back to payload</button>'
-                : '<button class="cola-btn cola-btn--block" data-cola-action="now-groups">Choose field groups</button>' +
-                  '<button class="cola-btn cola-btn--ghost cola-btn--block" data-cola-action="now-discard">Discard</button>')
+                ? '<button class="cola-btn--sec" data-cola-action="now-back">Back to payload</button>'
+                : '<button class="cola-btn--sec" data-cola-action="now-groups">Choose field groups</button>' +
+                  '<button class="cola-btn--ghostbtn" data-cola-action="now-discard">Discard</button>')
             : '') +
-          '<div class="cola-rule"></div>' +
-          '<div class="cola-callout cola-callout--info">' + esc(this.nowPasteHint()) + '</div>' +
-          (snap ? '<div class="cola-now__rp">restore point RP-' + esc(String(snap.propCount || 0) + '842') + ' · reversible</div>' : '') +
-        '</div>' +
-      '</aside>';
+          '<div class="cola-callout"><span class="cola-callout__bar"></span>' + esc(this.nowPasteHint()) + '</div>' +
+          (snap ? '<div class="cola-now__rp">restore point · reversible</div>' : '') +
+        '</div>';
     },
 
     nowKindLabel(kind) {
@@ -2112,17 +2134,15 @@
         return '<div class="cola-kv"><span class="cola-kv__k">' + esc(l.name) + '</span><span class="cola-kv__v">' +
           (s ? esc(s.sub) : 'Empty') + '</span></div>';
       }, this).join('');
-      return '<aside class="cola-now__side">' +
-        '<div class="cola-card cola-card--actions">' +
-          '<div class="cola-eyebrow"><span class="cola-eyebrow__tick"></span>TARGET</div>' +
-          '<div class="cola-now__title" style="font-size:15px">' + esc(this.nowKindLabel(kind)) + '</div>' +
+      return '<div class="cola-card">' +
+          '<div class="cola-legend"><span class="cola-legend__tick"></span><span class="cola-legend__t">TARGET</span></div>' +
+          '<h2 class="cola-now__title" style="font-size:15px">' + esc(this.nowKindLabel(kind)) + '</h2>' +
           '<div class="cola-now__meta">' + esc((this.ctxData && this.ctxData.label) || kind) + '</div>' +
           '<div class="cola-rule"></div>' +
           rows +
           '<div class="cola-rule"></div>' +
-          '<div class="cola-callout cola-callout--info">' + esc(this.nowContextHint(kind)) + '</div>' +
-        '</div>' +
-      '</aside>';
+          '<div class="cola-callout"><span class="cola-callout__bar"></span>' + esc(this.nowContextHint(kind)) + '</div>' +
+        '</div>';
     },
 
     nowContextHint(kind) {

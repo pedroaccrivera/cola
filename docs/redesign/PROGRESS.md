@@ -37,6 +37,7 @@ backstop; a paste shader overlay while a run is in flight. Tokens from doc `14` 
 | P3 | `0.15.12` | Library vault (history/presets/data) + ⌘K command palette |
 | P4 | `0.15.13` | run shelf 3 states + Activity ledger (undo, timeline, diff, integrity) |
 | P5 | `0.15.14` | parity walk, QA matrix, release |
+| Fidelity pass | `0.15.15` | shell rebuilt to the exact Figma specs (screens 01/02/03/11 via get_design_context); verified with a headless-Chrome screenshot harness |
 
 **Verification.** `node --check` on touched scripts; **9/9 harnesses green**
 (`v6-shell-smoke` covers shell → Now empty/payload/field sheet → palette →
