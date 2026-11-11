@@ -220,7 +220,8 @@ boxes, GO/secondary/ghost buttons, the 3px-bar callout, the PREVIEW side card on
 the field sheet (screen 03), and the 56px collapsed bar (screen 11: LED +
 wordmark + mono context line · ⌘K / ↵ paste / esc collapse). Verified in a real
 browser against the Figma renders via a headless-Chrome screenshot harness
-(`test/preview-v6.html`, local-only).
+(`test/preview-v6.html`, local-only). **App icon** (`0.15.16`): the toolbar and
+store icons now use the chosen UI.V6 mark (`c|`, node 141:15) rendered at 16/48/128.
 
 ## 10. QA gates (carried + new)
 
