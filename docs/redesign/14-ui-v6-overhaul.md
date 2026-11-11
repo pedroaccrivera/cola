@@ -234,7 +234,15 @@ paste-includes grouprows with All/None seg, module rows, paste-gate/dry-run V6
 cards, paste report with locate/dismiss/restore; sidebar ACTIONS roll (Paste page
 GO, Copy page, Copy contents, Dry run, Export/Import, Clear) — legacy panel
 retired from Now; `copyPage` stamps `_meta`. Smoke asserts all views with the
-context stub (`isPageEditPage`/`isBrandingPage` flip).
+context stub (`isPageEditPage`/`isBrandingPage` flip). **F5 — people V6 view**
+(`0.15.27`) ✓: dedicated Now·people view (F3 pattern) — legend `PEOPLE // N
+FIELDS · M IMAGES`, snapshot card (name/department/fields/images), department
+person list (name · load), department copy/paste progress via run shelf callout,
+paste report (N DONE · M ERRORS) as grouprows; sidebar ACTIONS roll (Paste
+person GO with field count, Copy person here, Download images ZIP, Copy
+department, Department ZIP, Paste department, Export/Import) — legacy panel
+retired from Now. Smoke asserts all views including the people block with the
+`isPersonListPage` stub.
 
 ## 10. QA gates (carried + new)
 

@@ -2190,6 +2190,10 @@
         // F4: dedicated V6 page view (legacy panel retired from Now)
         body = this.renderNowPage();
         side = this.renderPageSide();
+      } else if (kind === 'person' || kind === 'personlist') {
+        // F5: dedicated V6 people view (legacy panel retired from Now)
+        body = this.renderNowPeople();
+        side = this.renderPeopleSide();
       } else if (kind === 'branding') {
         // F3: dedicated V6 branding view (legacy panel retired from Now)
         body = this.renderNowBranding();
@@ -3006,6 +3010,113 @@
       return '<div class="cola-now__main">' + eyebrow + title + summary +
         '<div class="cola-now__row"><div class="cola-now__card-h">PANELS</div>' + toggles + '</div>' + checks + report +
       '</div>';
+    },
+
+    // ---------- Now: people view (F5) ----------
+    renderNowPeople() {
+      var snap = this.lanes.person;
+      var bulk = this.personBulk;
+      var paste = this.personPaste;
+      var bulkActive = !!(bulk && bulk.queue && !bulk.finished);
+      var pasteActive = !!(paste && paste.queue && !paste.finished);
+      var persons = (bulk && bulk.persons)
+        ? Object.keys(bulk.persons).map(function (id) { return { id: id, name: (bulk.persons[id] && bulk.persons[id].name) || id }; })
+        : [];
+      var me = this;
+      var meta_ = (snap && snap._meta) || {};
+      var fieldsCount = (snap && snap.counts && snap.counts.fields) || 0;
+      var imagesCount = (snap && snap.counts && snap.counts.images) || 0;
+
+      if (!snap && !persons.length) return this.renderNowEmpty('person');
+
+      var eyebrow = '<div class="cola-legend"><span class="cola-legend__tick"></span><span class="cola-legend__t">PEOPLE // ' +
+        (snap ? fieldsCount + ' FIELDS' + (imagesCount ? ' · ' + imagesCount + ' IMAGES' : '') : 'NO SNAPSHOT') + '</span></div>';
+      var title = '<div class="cola-now__title">' + esc(snap ? (snap.name || 'Person') : 'Department') + '</div>' +
+        '<div class="cola-now__meta">person · captured ' + esc(this.relTime(meta_.capturedAt)) +
+        (meta_.host ? ' · ' + esc(meta_.host) + (meta_.path ? '/' + esc(meta_.path).replace(/^\/+/, '') : '') : '') + '</div>';
+
+      var summary = snap
+        ? '<div class="cola-now__card">' +
+            '<div class="cola-now__card-h">SNAPSHOT</div>' +
+            '<div class="cola-kv"><span class="cola-kv__k">Name</span><span class="cola-kv__v">' + esc(snap.name || '—') + '</span></div>' +
+            '<div class="cola-kv"><span class="cola-kv__k">Department</span><span class="cola-kv__v">' + esc((snap.department && snap.department.text) || '—') + '</span></div>' +
+            '<div class="cola-kv"><span class="cola-kv__k">Fields</span><span class="cola-kv__v">' + fieldsCount + '</span></div>' +
+            '<div class="cola-kv"><span class="cola-kv__k">Images</span><span class="cola-kv__v">' + imagesCount + '</span></div>' +
+          '</div>'
+        : '<div class="cola-callout"><span class="cola-callout__bar"></span>' + esc(this.nowPasteHint()) + '</div>';
+
+      // ---- department: copied persons list ----
+      var personRows = persons.length ? '<div class="cola-grouprows">' + persons.map(function (p) {
+        return '<button class="cola-grouprow" data-cola-action="person-load" data-cola-id="' + esc(p.id) + '">' +
+          '<span class="cola-checkbox"></span>' +
+          '<span class="cola-grouprow__t">' + esc(p.name) + '</span>' +
+          '<span class="cola-grouprow__spacer"></span>' +
+          '<span class="cola-grouprow__n">load</span></button>';
+      }).join('') + '</div>' : '<div class="cola-muted">No persons copied yet.</div>';
+      var bulkTotal = persons.length || (bulk && bulk.total) || 0;
+      var deptCard = '<div class="cola-now__row"><div class="cola-now__card-h">DEPARTMENT // ' + bulkTotal + ' PERSONS</div></div>' +
+        (bulkActive
+          ? '<div class="cola-callout"><span class="cola-callout__bar"></span>Copy running — progress on the run shelf.</div>'
+          : '') +
+        personRows;
+
+      // ---- paste department report ----
+      var pasteDone = (paste && paste.done) || [];
+      var pasteErrors = (paste && paste.errors) ? Object.keys(paste.errors) : [];
+      var report = '';
+      if (pasteDone.length || pasteErrors.length) {
+        var rows = pasteDone.slice(-5).map(function (d) {
+          return '<div class="cola-grouprow"><span class="cola-grouprow__t">' + esc(d.name || d.key) + '</span>' +
+            '<span class="cola-grouprow__spacer"></span>' +
+            '<span class="cola-grouprow__n">' + (d.applied || 0) + ' fields</span></div>';
+        }).join('');
+        report = '<div class="cola-now__card">' +
+          '<div class="cola-now__card-h">PASTE REPORT // ' + pasteDone.length + ' DONE' + (pasteErrors.length ? ' · ' + pasteErrors.length + ' ERRORS' : '') + '</div>' +
+          '<div class="cola-grouprows">' + rows + '</div>' +
+        '</div>';
+      }
+
+      var runNote = (bulkActive || pasteActive)
+        ? '<div class="cola-callout"><span class="cola-callout__bar"></span>Department run active — Pause/Resume on the run shelf.</div>'
+        : '';
+
+      return '<div class="cola-now__main">' + eyebrow + title + summary + runNote + deptCard + report +
+      '</div>';
+    },
+
+    renderPeopleSide() {
+      var snap = this.lanes.person;
+      var bulk = this.personBulk;
+      var paste = this.personPaste;
+      var bulkActive = !!(bulk && bulk.queue && !bulk.finished);
+      var pasteActive = !!(paste && paste.queue && !paste.finished);
+      // the sidebar is the roll of ACTIONS — never things to be copied
+      var go = '<button class="cola-btn--go" data-cola-action="paste-person"' + (snap ? '' : ' disabled') + '>' +
+        'Paste person' + (snap && snap.counts && snap.counts.fields ? ' ' + snap.counts.fields + ' fields' : '') +
+        '<span class="cola-go-kbd">↵</span></button>';
+      return '<div class="cola-card">' +
+          '<div class="cola-now__card-h">ACTIONS</div>' +
+          go +
+          '<button class="cola-btn--sec" data-cola-action="copy-person"' + (snap ? ' disabled' : '') + '>Copy person here</button>' +
+          '<button class="cola-btn--ghostbtn" data-cola-action="person-zip"' + (snap ? '' : ' disabled') + '>Download images ZIP</button>' +
+          '<div style="height:8px"></div>' +
+          '<div class="cola-now__card-h">DEPARTMENT</div>' +
+          (bulkActive
+            ? '<div class="cola-callout"><span class="cola-callout__bar"></span>Copy running — Pause/Resume on the run shelf.</div>'
+            : '<button class="cola-btn--sec" data-cola-action="copy-department">Copy department</button>' +
+              '<button class="cola-btn--ghostbtn" data-cola-action="dept-zip">Department ZIP</button>') +
+          (pasteActive
+            ? '<div class="cola-callout"><span class="cola-callout__bar"></span>Paste running — Pause/Resume on the run shelf.</div>'
+            : '<button class="cola-btn--sec" data-cola-action="paste-department"' + (persons_count() ? '' : ' disabled') + '>Paste department</button>') +
+          '<button class="cola-btn--ghostbtn" data-cola-action="person-export">Export JSON</button>' +
+          '<button class="cola-btn--ghostbtn" data-cola-action="person-import">Import JSON</button>' +
+          '<input type="file" accept=".json" data-cola-person-import-file style="display:none" />' +
+          '<div class="cola-callout"><span class="cola-callout__bar"></span>' + esc(this.nowContextHint('person')) + '</div>' +
+        '</div>';
+
+      function persons_count() {
+        return bulk && bulk.persons && Object.keys(bulk.persons).length;
+      }
     },
 
     renderBrandingSide() {
