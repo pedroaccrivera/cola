@@ -1,6 +1,6 @@
 {
   "name": "clone-module",
-  "version": "0.15.20",
+  "version": "0.15.21",
   "description": "**Cola** is a lightweight Chrome extension that clones Q4 CMS module configurations and captures/builds FAQ lists. The name is a double entendre: copy/paste and the school/college cheat sheet.",
   "main": "index.js",
   "scripts": {

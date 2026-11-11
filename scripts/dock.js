@@ -2208,11 +2208,14 @@
 
     renderNowModuleSide() {
       var snap = this.lanes.module;
+      var canPaste = !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
       var inSheet = this.state.nowView === 'fieldsheet' && !!snap;
-      // the primary Paste action lives in the pinned rail (top of the body) —
-      // no duplicate GO here
+      // the sidebar is the FULL action roll (primary GO + summary + context);
+      // the pinned rail at the top is the always-visible shortcut
       return '<div class="cola-card">' +
           '<div class="cola-legend"><span class="cola-legend__tick"></span><span class="cola-legend__t">ACTIONS</span></div>' +
+          '<button class="cola-btn--go" data-cola-action="' + (inSheet ? 'paste-module' : 'primary-paste') + '"' + (canPaste ? '' : ' disabled') + '>' +
+            (inSheet ? 'Paste ' + this.selectedCount() + ' fields' : 'Paste here') + '<span class="cola-go-kbd">↵</span></button>' +
           (snap
             ? (inSheet
                 ? '<button class="cola-btn--sec" data-cola-action="now-back">Back to payload</button>'
