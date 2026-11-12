@@ -137,7 +137,7 @@
 
   var Dock = {
     el: null,
-    state: { collapsed: false, height: DEFAULT_H, width: 400, tab: 'modules', destination: 'now', nowView: 'payload', theme: 'dark', groups: null, mode: 'bottom', prevMode: 'bottom', paletteOpen: false, paletteQuery: '', paletteIndex: 0, ctxMenuOpen: false },
+    state: { collapsed: false, height: DEFAULT_H, width: 400, tab: 'modules', destination: 'now', nowView: 'payload', theme: 'dark', groups: null, mode: 'bottom', prevMode: 'bottom', paletteOpen: false, paletteQuery: '', paletteIndex: 0, ctxMenuOpen: false, libQuery: '' },
     ctxData: { kind: 'unknown', label: 'Unknown page' },
     lanes: { module: null, page: null, person: null, branding: null },
     history: [],
@@ -1516,6 +1516,25 @@
     async libClearHistory() { await storageSet({ [KEYS.history]: [] }); this.toast('History cleared.', 'success'); await this.refresh(); },
     async libClearPresets() { await storageSet({ [KEYS.presets]: [] }); this.toast('Presets cleared.', 'success'); await this.refresh(); },
     async libClearBulk() { await storageSet({ [KEYS.bulkLast]: null, [KEYS.bulkScan]: null }); this.toast('Bulk state cleared.', 'success'); await this.refresh(); },
+    // F8 palette backstops (doc 14 §7): New scan discards the current scan and
+    // starts over; Import JSON jumps to the vault and opens the file picker;
+    // Load preset is a jump — presets are chosen in the Library.
+    async bulkNewScan() {
+      try { await this.bulkCancelScan(); } catch (_) {}
+      this.bulkScan = null;
+      await this.bulkScanStart();
+    },
+    openLibraryImport() {
+      this.state.destination = 'library';
+      this.saveState();
+      this.render();
+      var f = this.el && this.el.querySelector('[data-cola-library-import-file]');
+      if (f) { try { f.click(); } catch (_) {} }
+    },
+    gotoLibraryPresets() {
+      this.setDestination('library');
+      this.toast('Pick a preset in the Library.', 'info');
+    },
     libExportAll() {
       this.downloadText('cola-library-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify({
         exportedAt: new Date().toISOString(), module: this.lanes.module, page: this.lanes.page, person: this.lanes.person,
@@ -1702,6 +1721,7 @@
         else if (a === 'palette') this.togglePalette();
         else if (a === 'palette-run') this.paletteRun(t.getAttribute('data-cola-cmd'));
         else if (a === 'palette-close') { if (!e.target.closest || !e.target.closest('.cola-palette__box')) this.closePalette(); }
+        else if (a === 'lib-search-clear') this.clearLibrarySearch();
         else if (a === 'now-groups') this.setNowView('fieldsheet');
         else if (a === 'now-back') this.setNowView('payload');
         else if (a === 'now-discard') this.clearClipboard();
@@ -1862,6 +1882,7 @@
       // ⌘K command palette (doc 14 §14 #3: dock-scoped — never while typing in a CMS field)
       d.addEventListener('input', (e) => {
         if (e.target && e.target.matches && e.target.matches('[data-cola-palette-input]')) this.paletteInput(e.target.value);
+        else if (e.target && e.target.matches && e.target.matches('[data-cola-lib-search]')) this.libSearchInput(e.target.value);
       });
       document.addEventListener('keydown', (e) => {
         if (!this.el) return;
@@ -1871,6 +1892,12 @@
         var editable = !!(t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName || '')));
         if (mod && key === 'k') {
           if (!editable || this.el.contains(t)) { e.preventDefault(); this.togglePalette(); }
+          return;
+        }
+        // ⌘F library search (F8): the empty-state keyhint becomes real — dock-
+        // scoped like ⌘K; inside a CMS field the browser's own find still wins.
+        if (mod && key === 'f') {
+          if (!editable || this.el.contains(t)) { e.preventDefault(); this.openLibrarySearch(); }
           return;
         }
         if (key === 'escape' && this.state.ctxMenuOpen) { e.preventDefault(); this.closeCtxMenu(); return; }
@@ -2102,10 +2129,14 @@
       cmds.push({ id: 'copy', label: pl.copy, kbd: '⌘C', enabled: canCopy, run: function () { self.primaryCopy(); } });
       cmds.push({ id: 'paste', label: pl.paste, kbd: '⏎', enabled: canPaste, run: function () { self.primaryPaste(); } });
       if (this.lanes.module) cmds.push({ id: 'groups', label: 'Choose field groups', run: function () { self.setNowView('fieldsheet'); } });
-      if (k === 'page') cmds.push({ id: 'dry-run', label: 'Dry run', run: function () { self.pageDryRun(); } });
+      if (k === 'page') {
+        cmds.push({ id: 'dry-run', label: 'Dry run', run: function () { self.pageDryRun(); } });
+        cmds.push({ id: 'page-crawl', label: 'Page crawl', run: function () { self.copyContents(); } });
+      }
       if (k === 'listgrid') {
         cmds.push({ id: 'scan', label: 'Scan list', run: function () { self.bulkScanStart(); } });
         cmds.push({ id: 'inactivate', label: 'Inactivate', enabled: !!(this.bulkScan), run: function () { self.bulkInactivate(); } });
+        cmds.push({ id: 'new-scan', label: 'New scan', run: function () { self.bulkNewScan(); } });
       }
       if (k === 'faqlist' || k === 'faqedit' || k === 'faqnew' || k === 'faqquestion') {
         cmds.push({ id: 'faq-build', label: 'Build FAQ', run: function () { self.faqBuildStart(); } });
@@ -2114,6 +2145,8 @@
       cmds.push({ id: 'open-library', label: 'Open Library', kbd: 'G L', run: function () { self.setDestination('library'); } });
       cmds.push({ id: 'open-activity', label: 'Open Activity', kbd: 'G A', run: function () { self.setDestination('activity'); } });
       cmds.push({ id: 'export', label: 'Export JSON', run: function () { self.exportJson(); } });
+      cmds.push({ id: 'import-json', label: 'Import JSON', run: function () { self.openLibraryImport(); } });
+      cmds.push({ id: 'load-preset', label: 'Load preset', run: function () { self.gotoLibraryPresets(); } });
       cmds.push({ id: 'theme', label: 'Toggle theme', run: function () { self.toggleTheme(); } });
       cmds.push({ id: 'popout', label: 'Pop out', run: function () { self.detach(); } });
       cmds.push({ id: 'collapse', label: 'Collapse', kbd: 'esc', run: function () { self.setCollapsed(true); } });
@@ -4385,6 +4418,24 @@
       var undo = '<button class="cola-btn ' + (rp ? 'cola-btn--primary' : '') + ' cola-btn--block" data-cola-action="audit-undo"' + (rp ? '' : ' disabled') + '>' +
         ic('arrowClockwise', 'ic--sm') + (rp ? 'Undo: ' + esc(rp.target || 'last paste') : 'Nothing to undo') + '</button>';
 
+      // F8: honest undo scope (doc 12) — restore points cover module/person pastes
+      var undoNote = '<div class="cola-callout"><span class="cola-callout__bar"></span>Undo restores <b>module</b> and <b>person</b> pastes from restore points. Page and branding pastes offer locate / dismiss / restore in their report cards; bulk and FAQ runs are not undoable.</div>';
+
+      // F8: engine-run receipts (page/branding paste, bulk, FAQ) collected in the ledger
+      var receipts = [];
+      if (this.bulkLast) receipts.push({ label: 'Bulk inactivate', detail: (this.bulkLast.inactivated || 0) + ' of ' + (this.bulkLast.total || 0) + ' inactivated' });
+      var plr = this.lanes.page && this.lanes.page.lastPaste;
+      if (plr) receipts.push({ label: 'Page paste', detail: ((plr.appliedCount || plr.applied) || 0) + ' fields' + ((plr.missed && plr.missed.length) ? ' · ' + plr.missed.length + ' skipped' : '') });
+      var blr = this.lanes.branding && this.lanes.branding.lastPaste;
+      if (blr) receipts.push({ label: 'Branding paste', detail: ((blr.appliedCount || blr.applied) || 0) + ' fields' + ((blr.missed && blr.missed.length) ? ' · ' + blr.missed.length + ' skipped' : '') });
+      if (this.faqLast) receipts.push({ label: 'FAQ build', detail: (this.faqLast.lists || 0) + ' of ' + (this.faqLast.total || 0) + ' list(s) · ' + (this.faqLast.added || 0) + ' added' + (this.faqLast.errors ? ' · ' + this.faqLast.errors + ' error(s)' : '') });
+      var receiptRows = receipts.length
+        ? receipts.map(function (r) {
+            return '<div class="cola-row"><span class="cola-grow"><span class="cola-row__t">' + esc(r.label) + '</span><br>' +
+              '<span class="cola-row__s">' + esc(r.detail) + '</span></span><span class="cola-pill">receipt</span></div>';
+          }).join('')
+        : '<div class="cola-muted">No run receipts yet.</div>';
+
       var rows = log.length
         ? log.map(function (e) {
             var when = new Date(e.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -4403,6 +4454,9 @@
           '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">Session &amp; safety</span></div>' +
           sessionCard +
           undo +
+          undoNote +
+          '<div class="cola-col__head"><span class="cola-col__lbl">Receipts</span></div>' +
+          receiptRows +
           '<div class="cola-col__head"><span class="cola-col__lbl">Timeline</span><span class="cola-col__toggles">' +
             '<button class="cola-minibtn" data-cola-action="audit-export-json">JSON</button>' +
             '<button class="cola-minibtn" data-cola-action="audit-export-csv">CSV</button>' +
@@ -4450,26 +4504,60 @@
       '</section>';
     },
 
-    renderLibraryTab() {
+    // ---------- ⌘F library search (F8): filters the vault's records ----------
+    openLibrarySearch() {
+      this.state.destination = 'library';
+      this.state.libQuery = '';
+      this.saveState();
+      this.render();
+      var inp = this.el && this.el.querySelector('[data-cola-lib-search]');
+      if (inp) { try { inp.focus(); inp.select(); } catch (_) {} }
+    },
+    clearLibrarySearch() {
+      this.state.libQuery = '';
+      this.render();
+      var inp = this.el && this.el.querySelector('[data-cola-lib-search]');
+      if (inp) { try { inp.focus(); } catch (_) {} }
+    },
+    libSearchInput(v) {
+      this.state.libQuery = String(v || '');
+      // full render (not a partial like the palette list): the search row's
+      // clear button and the results must stay in sync from one code path
+      this.render();
+      var inp = this.el && this.el.querySelector('[data-cola-lib-search]');
+      if (inp) {
+        try { inp.focus(); var n = inp.value.length; inp.setSelectionRange(n, n); } catch (_) {}
+      }
+    },
+    libMatch(s, q) { return String(s || '').toLowerCase().indexOf(q) >= 0; },
+    libResultsHTML() {
+      var q = String(this.state.libQuery || '').trim().toLowerCase();
       var lanes = [
         { k: 'module', name: 'Module', snap: this.lanes.module },
         { k: 'page', name: 'Page', snap: this.lanes.page },
         { k: 'person', name: 'Person', snap: this.lanes.person },
         { k: 'branding', name: 'Branding', snap: this.lanes.branding }
       ];
-      var rows = lanes.map(function (l) {
+      var laneHits = lanes.map(function (l) {
         var s = this.laneSummary(l.k, l.snap);
-        return '<div class="cola-row"><span class="cola-grow"><span class="cola-row__t">' + esc(l.name) + '</span><br>' +
+        return { l: l, s: s, hit: !q || this.libMatch(l.name, q) || this.libMatch(s && (s.title + ' ' + s.sub), q) };
+      }, this).filter(function (x) { return x.hit; });
+      var laneRows = laneHits.map(function (x) {
+        var s = x.s;
+        return '<div class="cola-row"><span class="cola-grow"><span class="cola-row__t">' + esc(x.l.name) + '</span><br>' +
           '<span class="cola-row__s">' + esc(s ? s.title + ' · ' + s.sub : 'empty') + '</span></span>' +
           '<span class="cola-pill ' + (s ? 'cola-pill--ready' : 'cola-pill--empty') + '">' + (s ? 'Ready' : 'Empty') + '</span>' +
           '<span class="cola-row__acts">' +
-            (s ? '<button class="cola-btn cola-btn--sm" data-cola-action="lib-export-one" data-cola-lane="' + l.k + '">Export</button>' : '') +
-            (s ? '<button class="cola-btn cola-btn--danger cola-btn--sm" data-cola-action="lib-clear-one" data-cola-lane="' + l.k + '">Clear</button>' : '') +
+            (s ? '<button class="cola-btn cola-btn--sm" data-cola-action="lib-export-one" data-cola-lane="' + x.l.k + '">Export</button>' : '') +
+            (s ? '<button class="cola-btn cola-btn--danger cola-btn--sm" data-cola-action="lib-clear-one" data-cola-lane="' + x.l.k + '">Clear</button>' : '') +
           '</span></div>';
-      }, this).join('');
-      var hist = (this.history || []).length;
-      var pres = (this.presets || []).length;
-      var histRows = (this.history || []).slice(0, 10).map(function (item, i) {
+      }).join('');
+      var histAll = (this.history || []).slice(0, 10);
+      var hist = histAll.filter(function (item) {
+        return !q || this.libMatch(item.title, q) || this.libMatch(item.copiedAt, q) || this.libMatch(item.propCount, q);
+      }, this);
+      var histRows = hist.map(function (item) {
+        var i = histAll.indexOf(item);
         return '<div class="cola-row"><span class="cola-grow"><span class="cola-row__t">' + esc(item.title || 'Module') + '</span><br>' +
           '<span class="cola-row__s">' + esc((item.propCount || 0) + ' props · ' + (item.copiedAt || '')) + '</span></span>' +
           '<span class="cola-row__acts">' +
@@ -4478,26 +4566,52 @@
             '<button class="cola-iconbtn" data-cola-action="history-delete" data-cola-index="' + i + '" aria-label="Delete">' + ic('x', 'ic--sm') + '</button>' +
           '</span></div>';
       }).join('');
-      var presetRows = (this.presets || []).map(function (item, i) {
+      var pres = (this.presets || []).filter(function (item) { return !q || this.libMatch(item.name, q); }, this);
+      var presetRows = pres.map(function (item, i) {
+        var idx = (this.presets || []).indexOf(item);
         return '<div class="cola-row"><span class="cola-grow"><span class="cola-row__t">' + esc(item.name) + '</span><br>' +
           '<span class="cola-row__s">' + esc((item.data && item.data.propCount) || 0) + ' props</span></span>' +
           '<span class="cola-row__acts">' +
-            '<button class="cola-btn cola-btn--sm" data-cola-action="preset-load" data-cola-index="' + i + '">Load</button>' +
-            '<button class="cola-iconbtn" data-cola-action="preset-delete" data-cola-index="' + i + '" aria-label="Delete">' + ic('x', 'ic--sm') + '</button>' +
+            '<button class="cola-btn cola-btn--sm" data-cola-action="preset-load" data-cola-index="' + idx + '">Load</button>' +
+            '<button class="cola-iconbtn" data-cola-action="preset-delete" data-cola-index="' + idx + '" aria-label="Delete">' + ic('x', 'ic--sm') + '</button>' +
           '</span></div>';
-      }).join('');
+      }, this).join('');
+      var bulkHit = !q || this.libMatch('bulk state last run inactivated list', q) || (this.bulkLast && this.libMatch(this.bulkLast.inactivated + ' ' + this.bulkLast.total, q));
+      var anyHit = laneRows.length || hist.length || pres.length || bulkHit;
+      if (q && !anyHit) {
+        return '<div class="cola-lib__empty">No matches for “' + esc(this.state.libQuery.trim()) + '”.</div>';
+      }
+      var histCount = (this.history || []).length;
+      var presCount = (this.presets || []).length;
+      return (laneRows.length
+          ? '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">Snapshots</span></div>' + laneRows
+          : (q ? '' : '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">Snapshots</span></div>')) +
+        (hist.length || !q
+          ? '<div class="cola-col__head"><span class="cola-col__lbl">History</span>' + (histCount && !q ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="clear-history">Clear</button>' : '') + '</div>' +
+            (histRows || (q ? '' : '<div class="cola-muted">No copies yet.</div>'))
+          : '') +
+        (pres.length || !q
+          ? '<div class="cola-col__head"><span class="cola-col__lbl">Presets</span>' + (presCount && !q ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="lib-clear-presets">Clear</button>' : '') + '</div>' +
+            (presetRows || (q ? '' : '<div class="cola-muted">No presets yet.</div>')) +
+            (q ? '' : '<div class="cola-inputrow"><input class="cola-input" type="text" placeholder="Save as preset..." data-cola-preset-input /><button class="cola-btn cola-btn--sm" data-cola-action="preset-save">Save</button></div>')
+          : '') +
+        (bulkHit
+          ? '<div class="cola-col__head"><span class="cola-col__lbl">Bulk state</span>' + ((this.bulkLast || this.bulkScan) && !q ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="lib-clear-bulk">Clear</button>' : '') + '</div>' +
+            '<div class="cola-muted">' + (this.bulkLast ? ('Last run: ' + (this.bulkLast.inactivated || 0) + ' of ' + (this.bulkLast.total || 0) + ' inactivated.') : 'No bulk runs recorded.') + '</div>'
+          : '');
+    },
+
+    renderLibraryTab() {
+      var q = String(this.state.libQuery || '');
       return '<section class="cola-col" aria-label="Library">' +
         '<div class="cola-col__head"><span class="cola-col__lbl">' + ic('books', 'ic--sm') + 'Library</span><span class="cola-muted">data &amp; diagnostics</span></div>' +
+        '<div class="cola-libsearch">' +
+          '<input class="cola-input" type="text" placeholder="Search the vault…" value="' + esc(q) + '" data-cola-lib-search aria-label="Search the library" />' +
+          (q ? '<button class="cola-iconbtn" data-cola-action="lib-search-clear" aria-label="Clear search">' + ic('x', 'ic--sm') + '</button>' : '') +
+          '<span class="cola-kbd">⌘F</span>' +
+        '</div>' +
         '<div class="cola-col__scroll">' +
-          '<div class="cola-col__head" style="padding-top:0"><span class="cola-col__lbl">Snapshots</span></div>' +
-          rows +
-          '<div class="cola-col__head"><span class="cola-col__lbl">History</span>' + (hist ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="clear-history">Clear</button>' : '') + '</div>' +
-          (hist ? histRows : '<div class="cola-muted">No copies yet.</div>') +
-          '<div class="cola-col__head"><span class="cola-col__lbl">Presets</span>' + (pres ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="lib-clear-presets">Clear</button>' : '') + '</div>' +
-          (pres ? presetRows : '<div class="cola-muted">No presets yet.</div>') +
-          '<div class="cola-inputrow"><input class="cola-input" type="text" placeholder="Save as preset..." data-cola-preset-input /><button class="cola-btn cola-btn--sm" data-cola-action="preset-save">Save</button></div>' +
-          '<div class="cola-col__head"><span class="cola-col__lbl">Bulk state</span>' + ((this.bulkLast || this.bulkScan) ? '<button class="cola-btn cola-btn--ghost cola-btn--sm" data-cola-action="lib-clear-bulk">Clear</button>' : '') + '</div>' +
-          '<div class="cola-muted">' + (this.bulkLast ? ('Last run: ' + (this.bulkLast.inactivated || 0) + ' of ' + (this.bulkLast.total || 0) + ' inactivated.') : 'No bulk runs recorded.') + '</div>' +
+          '<div id="cola-lib-results">' + this.libResultsHTML() + '</div>' +
           '<div class="cola-col__head"><span class="cola-col__lbl">Data</span></div>' +
           '<div class="cola-inputrow">' +
             '<button class="cola-btn" style="flex:1;justify-content:center" data-cola-action="lib-export-all">' + ic('download', 'ic--sm') + 'Export all</button>' +

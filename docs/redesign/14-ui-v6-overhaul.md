@@ -284,6 +284,25 @@ shows the real host on raw snapshots too. `faq-dock-smoke` passes UNCHANGED
 the sidebar-only Build GO, mapping/rename wiring and the shelf-pointer run
 language.
 
+**F8 — Library, Activity & palette** (`0.15.31`) ✓: the Library is now a
+searchable vault — `⌘F` (dock-scoped like `⌘K`; the empty-state keyhint is
+real) opens the Library from any destination with a focused
+`Search the vault…` input that filters lanes, history and presets by name and
+summary (original-array indices are preserved so Load/Paste/Delete keep
+working on filtered rows), hides empty sections, shows an honest
+`No matches for "…"` note and a clear button; Data/diagnostics stay below the
+filter. Activity gains a **Receipts** roll (page/branding paste fields +
+skipped, bulk `N of M`, FAQ `lists · added · errors`) and the honest **undo
+coverage note** (restore points cover module and person pastes; page and
+branding pastes offer locate/dismiss/restore in their reports; bulk and FAQ
+runs are not undoable). Palette registry audited against §7 — added the four
+missing commands: **Page crawl** (page context, `copyContents`), **New scan**
+(list grid, discards the current scan then rescans), **Import JSON** (jumps
+to the vault and opens the file picker) and **Load preset** (backstop jump to
+the Library); `G N/L/A` navigation was already in. Smoke covers palette
+parity (context-gated commands), Activity receipts + undo note, and the full
+⌘F cycle: switch → filter → no-match note → clear.
+
 ## 10. QA gates (carried + new)
 
 Per phase, in order (roadmap §4): `node --check` on touched scripts → local suite

@@ -156,7 +156,11 @@ bump, `dist/unpacked` is re-extracted from the fresh zip so the local
   inspector, integrity checklist, JSON/CSV export.
 - Palette: command registry audited against doc `14` §7 list; `G N/L/A`
   navigation; per-context commands.
-- **Accept**: parity checklist re-walk with zero gaps.
+- **Accept**: parity checklist re-walk with zero gaps. → ⌘F search filters the
+  vault end-to-end in `v6-shell-smoke` (switch → filter → no-match → clear);
+  Activity receipts + undo coverage note asserted; palette carries the full
+  §7 set with per-context gating (Page crawl / New scan only on their
+  contexts), `G N/L/A` rows present.
 
 ### F9 — Cleanup + QA matrix + release
 - Retire the legacy renderers (`renderModulesTab/PageTab/PeopleTab/FaqTab/

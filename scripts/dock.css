@@ -531,6 +531,10 @@ html[data-cola-host] .cola-dock__status-bound { display: none !important; }
 }
 .cola-btn--go { background: var(--cola-signal); color: var(--cola-on-signal); border: none; }
 .cola-btn--go:disabled { opacity: .45; cursor: not-allowed; }
+/* F8: library search row (⌘F) */
+.cola-libsearch { display: flex; align-items: center; gap: 6px; flex: none; }
+.cola-libsearch .cola-input { flex: 1; min-width: 0; }
+.cola-lib__empty { color: var(--cola-text-2); font-size: 12px; padding: 14px 2px; text-align: center; }
 .cola-go-kbd {
   display: inline-flex; align-items: center; justify-content: center;
   height: 20px; padding: 0 4px; border-radius: 2px;
