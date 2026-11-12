@@ -4,10 +4,13 @@
 **Plan:** `docs/redesign/` (`README` + `01-format-decision` … `08-selective-injection-and-dry-run`).
 **Branch:** `feat/dev-dock-0.13` (branched from `design/sidepanel-redesign`).
 
-> **Current state:** `main` @ v0.15.9; the **UI.V6 overhaul branch**
-> (`feat/ui-v6-0.16`) has shipped P0–P5 as sequential patch bumps **`0.15.10` →
-> `0.15.14`** (one `+0.0.1` per phase). Planned milestones are indexed in
-> [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md).
+> **Current state:** `main` @ v0.17.0. The **UI.V6 overhaul branch**
+> (`feat/ui-v6-0.16`) shipped P0–P5 as sequential patch bumps **`0.15.10` →
+> `0.15.14`**, completed by the F1–F9 series (`0.15.15` → `0.15.32`) plus the
+> post-series fixes `0.15.33`/`0.15.34`. The feature minors that follow are
+> indexed in [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md):
+> **`0.17.0` Bulk is shipped** (date order + re-activate); `0.18.0` (Audit undo)
+> and `0.19.0` (FAQ v2) are planned.
 >
 > **Version note:** the history jumps from 0.15.6 to 0.15.9. The 0.15.7 and
 > 0.15.8 builds were intermediate releases folded into 0.15.9 (the branding
@@ -945,6 +948,56 @@ errors.
 
 ---
 
+## 0.17.0 — Bulk: unambiguous date order + re-activate the last run (doc `11`)
+
+**Problem.** Two gaps in the newest Bulk feature set. (1) `parseListDate` assumed
+`MM/DD/YYYY`, so a day-first list (`19/08/2026`) parsed to `null` and its rows
+were **silently** excluded from the run and counted as `noDate` — the only
+remaining path that could make a run skip items the operator expected to
+inactivate. (2) "Reversible" was only true by hand: no inverse run existed
+because the exact item list was never stored, which also blocked the Audit undo
+planned for 0.18.0.
+
+**Design.** Part A resolves the numeric **order** instead of assuming it: the
+scan samples the date column, `a > 12` proves day-first and `b > 12` proves
+month-first, one-sided evidence wins, a genuine tie is `ambiguous`, no evidence
+is `unknown`. The resolved format is stamped on the scan and inherited by the
+run, so counts and the run can never disagree; a changed pref needs a new scan.
+An ambiguous list **refuses a filtered scan** with an actionable error rather
+than guessing, and the UI offers `Auto` / `MM/DD/YYYY` / `DD/MM/YYYY`. Part B
+records the exact item list on the last-run summary (`items`, capped at 2,000)
+and adds `startReactivate` — its own state key and phase names so it can never be
+confused with an inactivate run — which walks only those items using the new
+inverse MAIN action `setActiveClick(true)` (`inactivateClick` kept as a wrapper).
+Part C fixed the stale README "FAB controls" copy; the optional Last 7/30/90-day
+presets landed too.
+
+**Delivered.** `scripts/bulk-inactivate.js` → v0.12.0 (`parseDateParts`,
+`detectDateFormat`, `resolveDateFormat`, `sampleDateColumn`, `parseListDate(text,
+format)`, `dateFilterLabel(filter, format)`, `buildReactItems`,
+`normalizeReactItems`, `nextReactItem`, `startReactivate`, the reactivate state
+machine, `navigateTo` test seam); `scripts/content-main.js` `setActiveClick` +
+`q4cloner:set-active`; `scripts/content.js` `BULK_REACTIVATE_*`;
+`popout/panel.js` proxies; `scripts/dock.js` format selector, scan-order note,
+presets, stale rules, re-activate confirmation + shelf routing, and the missing
+`bulkLast`/`bulkReact*` keys in the storage-change refresh list.
+
+**Verification.** `node --check` on every touched script; **10/10 local
+harnesses green**, including the new `test/bulk-reactivate.js` (pure helpers plus
+a jsdom E2E that walks a fake list/item flow across page loads: already-active,
+saved, deleted → unactionable, Save that always fails → 2 attempts; asserts the
+report, the released state key and the real database change) and the extended
+`bulk-date-filter` (35 checks) and `bulk-dock-smoke` (format round-trip + stale,
+DD/MM rendering, presets, re-activate confirmation passing the exact list, shelf
+controls). `npm run release` → `cola-0.17.0.zip`.
+
+**Honest limits.** Auto samples the **current page** only; a later page with a
+different order is a data inconsistency and shows up as `noDate`, never as a
+silent reinterpretation. Re-activate walks only the recorded items (no pager
+sweep) and is unavailable for truncated (>2,000) or pre-0.17.0 summaries. The
+verify phase inspects only the recorded items visible on the current page. Audit
+undo for bulk is **not** in this release — 0.18.0 consumes this `items` list.
+
 ## Planned milestones — `0.16.0` → `0.19.0` (0.16.0 starting; doc `14`)
 
 Index and sequencing: [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md). Remaining V6 work is planned in [`15-ui-v6-completion-plan.md`](15-ui-v6-completion-plan.md).
@@ -952,7 +1005,7 @@ Index and sequencing: [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md). Rema
 | Milestone | Spec | Theme |
 |---|---|---|
 | `0.16.0` | [`14-ui-v6-overhaul.md`](14-ui-v6-overhaul.md) | UI.V6 overhaul — shipped as the sequential patches `0.15.10`–`0.15.14`, completed by `0.15.15`–`0.15.34` (see the UI.V6 section above) |
-| `0.17.0` | [`11-bulk-0.17.0.md`](11-bulk-0.17.0.md) | Unambiguous date order (`MM/DD` vs `DD/MM`) + re-activate the last Bulk run |
+| `0.17.0` | [`11-bulk-0.17.0.md`](11-bulk-0.17.0.md) | Unambiguous date order (`MM/DD` vs `DD/MM`) + re-activate the last Bulk run — **shipped** (see the 0.17.0 section above) |
 | `0.18.0` | [`12-audit-0.18.0.md`](12-audit-0.18.0.md) | Audit undo for branding/bulk/page + contrast & orphan checks |
 | `0.19.0` | [`13-faq-v2-0.19.0.md`](13-faq-v2-0.19.0.md) | FAQ image upload (spike-gated), CMS language field, publish research |
 
@@ -966,8 +1019,9 @@ palette parity (`0.15.31`), F9 legacy render-layer retirement + dead-CSS prune
 + QA matrix (`0.15.32`), then the post-series fixes `0.15.33` (FAQ origin
 detection on lite/origin pages + page-scoped function pins) and `0.15.34`
 (page scans / `expandAll()` ignore the dock's own UI). Final tag
-`v0.15.34`. The remaining feature minors
-(`0.17.0`–`0.19.0`) have no code yet.
+`v0.15.34`. The remaining feature minors: **`0.17.0` Bulk is shipped** (see its
+section above); `0.18.0` (Audit undo) and `0.19.0` (FAQ v2, spike-gated) have no
+code yet.
 
 ## Post-series fix — `0.15.33` — FAQ origin detection + page-scoped pins
 

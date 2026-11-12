@@ -334,39 +334,44 @@
     // (javascript: href, same CSP story as deleteClick before it).
     // Ref: press-release.html — checkbox `input#_ctrl0_ctl19_chkActive`
     // plus Save `a[onclick="workflowSubmit(); save(); ..."]`.
-    inactivateClick: function () {
+    // v0.12.0: generalized to `setActiveClick(active)` so the same path both
+    // inactivates (false) and re-activates (true); `inactivateClick` is a
+    // thin wrapper and its response shape is unchanged.
+    setActiveClick: function (active) {
       try {
         const chk = document.querySelector('input[type="checkbox"][id*="chkActive"]');
         if (!chk) return { ok: false, reason: 'Active checkbox not found' };
-        let alreadyInactive = false;
-        if (!chk.checked) {
-          alreadyInactive = true;
-        } else {
-          try { chk.click(); } catch (_) { chk.checked = false; }
+        const want = active !== false;
+        let already = (chk.checked === want);
+        if (!already) {
+          try { chk.click(); } catch (_) { chk.checked = want; }
           try { chk.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
-          if (chk.checked) {
-            // The click toggled it back on (or did nothing) — force off.
-            try { chk.checked = false; } catch (_) {}
+          if (chk.checked !== want) {
+            // The click toggled it back (or did nothing) — force the state.
+            try { chk.checked = want; } catch (_) {}
             try { chk.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
           }
-          if (chk.checked) return { ok: false, reason: 'could not uncheck Active' };
+          if (chk.checked !== want) return { ok: false, reason: 'could not ' + (want ? 'check' : 'uncheck') + ' Active' };
         }
-        // Save even when already unchecked: a previous round may have
-        // unchecked without persisting (no reload), so re-saving is the
-        // retry path. On save failure, restore the check so the caller's
-        // checkbox verification can't mistake a local-only uncheck for done.
+        // Save even when already in the target state: a previous round may have
+        // toggled without persisting (no reload), so re-saving is the retry
+        // path. On save failure, restore the previous check so the caller's
+        // checkbox verification can't mistake a local-only toggle for done.
         const saveRes = window.__Q4ClonerMain.clickSaveButton();
         if (!saveRes || !saveRes.ok) {
-          if (!alreadyInactive) {
-            try { chk.checked = true; } catch (_) {}
+          if (!already) {
+            try { chk.checked = !want; } catch (_) {}
             try { chk.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
           }
-          return { ok: false, reason: 'unchecked but ' + ((saveRes && saveRes.reason) || 'Save failed') };
+          return { ok: false, reason: (want ? 'checked' : 'unchecked') + ' but ' + ((saveRes && saveRes.reason) || 'Save failed') };
         }
-        return { ok: true, alreadyInactive: alreadyInactive };
+        return { ok: true, already: already, alreadyInactive: !want && already };
       } catch (e) {
         return { ok: false, reason: String((e && e.message) || e) };
       }
+    },
+    inactivateClick: function () {
+      return window.__Q4ClonerMain.setActiveClick(false);
     }
   };
 
@@ -403,6 +408,9 @@
     } else if (e.data.type === 'q4cloner:inactivate:request') {
       const result = window.__Q4ClonerMain.inactivateClick();
       window.postMessage({ type: 'q4cloner:inactivate:response', id: e.data.id, result }, '*');
+    } else if (e.data.type === 'q4cloner:set-active:request') {
+      const result = window.__Q4ClonerMain.setActiveClick(e.data.active !== false);
+      window.postMessage({ type: 'q4cloner:set-active:response', id: e.data.id, result }, '*');
     }
   });
 })();

@@ -1,11 +1,11 @@
-# Cola (v0.15.34)
+# Cola (v0.17.0)
 
 **Cola** is a lightweight Google Chrome Extension (Manifest V3) built to clone and duplicate full module configurations in the Q4 CMS (Evergreen and Legacy) across pages, sections, and client projects with a single click.
 
 > **The name:** *cola* is a double entendre — copying/pasting, and the school/college cheat sheet. Both are shortcuts: clone the full configuration instead of rebuilding it by hand.
 
 > **UI (v0.15.x):** the primary surface is the **bottom DevDock** injected into the CMS page
-> (eight tabs: Modules, Page, People, FAQ, Branding, Bulk, Audit, Library), plus a
+> (UI.V6: **Now / Library / Activity** destinations plus a ⌘K palette), plus a
 > **detached cockpit** window (toolbar icon or the dock's detach button). The old 380×520
 > popup and the floating FAB were retired. See `docs/redesign/` for the plan and
 > `docs/redesign/PROGRESS.md` for the phase-by-phase log.
@@ -60,8 +60,10 @@ Follow these steps to load the extension in Developer Mode:
 - Paste with Properties ✓ / Modules ✓ checkboxes: applies properties, **saves the page** (so the pasted properties are persisted before the modules run reloads it), inactivates existing destination modules, provisions each module 2-step (top-3 → Save → full → Save) returning via the Section tab, saving the mother page between creations. Closest-match selects, wrong-page abort, full trace. Properties-only paste stays manual Save.
 
 ### 7. Bulk Inactivate List Items
-- Scan a CMS list grid on the current page or across all pages (page-scope selector, this-page default; all-pages keeps the directed pager walk with guaranteed termination), then inactivate every pending item: unchecks each item's Active box and clicks Save per item, verifying the checkbox on the reloaded item page. Cancel/Resume anytime, FAB controls, last-run report. Reversible — items can be re-activated.
+- Scan a CMS list grid on the current page or across all pages (page-scope selector, this-page default; all-pages keeps the directed pager walk with guaranteed termination), then inactivate every pending item: unchecks each item's Active box and clicks Save per item, verifying the checkbox on the reloaded item page. Cancel/Resume anytime, dock controls, last-run report. Reversible — the last run records its exact item list, so one click re-activates them all.
 - **Date-range filter** (v0.15.9): restrict a run to items **Before X**, **Between X and Y**, or **After Z** (bounds inclusive; All is the default). The date column is auto-detected from the list header (`Report Date`, `Data`…) and can be overridden. The filter is snapshotted on the scan, so the pending count and the run only touch in-range items; rows without a parseable date are excluded and reported.
+- **Date order** (v0.17.0): the scan samples the date column and resolves **MM/DD vs DD/MM** from unambiguous values (a day or month above 12), so a day-first list no longer parses as `noDate`. The resolved order is shown on the scan and every date is rendered in it; a list whose values are all ambiguous (≤12) refuses a filtered scan with an actionable error instead of guessing, and the **Date format** selector (`Auto` / `MM/DD/YYYY` / `DD/MM/YYYY`) forces it. Optional **Last 7 / 30 / 90 days** presets fill the range in one click.
+- **Re-activate** (v0.17.0): the finished run stores its exact item list (capped at 2,000), so the last-run card offers **Re-activate N item(s)** behind a confirmation. Already-active items are skipped, items deleted since the run are reported, Save failures are retried twice, and Cancel/Resume work across postbacks and from the detached window. Runs that predate this version (no recorded list) simply hide the action.
 - **"Test" junk filter** (v0.15.9, **on by default**): skips colleagues' throwaway test items — a row whose **name contains a "Test" word** and whose **author is neither the current CMS user nor a system account** (`system`/`magneto`, the company crawler). Your own, system and magneto test items are kept. Name/author columns are auto-detected from the header; uncheck the box in the Bulk tab to include everything.
 
 ### 8. FAQ Cloner (v0.15.2)
@@ -69,7 +71,7 @@ Follow these steps to load the extension in Developer Mode:
 - **Captures are scoped by origin.** The source is the normalized hostname (`file://` pages use their decoded path), so an FAQ captured on one project never mixes with lists from another. Re-capturing the same origin merges into that origin (several pages, lists and picks are fine); capturing a *new* origin archives the active source and asks for confirmation before switching. Archived sources keep their own groups and selection, and a saved origin switches back instantly.
 - **Source selector.** The FAQ tab and the build tab show the active source (host + URL) with a dropdown of every archived origin. Only the active source is displayed and built; switching restores that origin's groups and per-group selection. Sources can be removed individually, and previous/next switching is one click.
 - **Migration is safe.** Captures saved by 0.14.x are split by the origin embedded in picker hints. If a legacy capture mixes an auto-detected group with a picker group from another origin, it is flagged **mixed**, the build refuses it, and the dock offers **Clear & recapture** instead of silently building the wrong project.
-- **Open it anywhere:** the toolbar icon opens the dock in the active tab even on a non-Q4 origin site (the FAQ bundle is injected on demand); it only falls back to the detached window when the page cannot be injected (e.g. `chrome://` pages). On origin pages the dock opens directly on the **FAQ** tab.
+- **Open it anywhere:** the toolbar icon opens the dock in the active tab even on a non-Q4 origin site (the FAQ bundle is injected on demand); it only falls back to the detached window when the page cannot be injected (e.g. `chrome://` pages). On origin pages the dock opens on **Now** with the capture view (v0.15.33: the page is detected as FAQ origin, and a manual function pin is scoped to the page it was set on).
 - Answers keep the **original source HTML**, cleaned of scripts/styles/iframes/forms, ids/classes/data-*/on*/style attributes; relative links, images and posters are absolutized against the source page. Empty answers are skipped and reported.
 - **Build** on the destination **Faq List** page: select the groups, rename each list, and optionally map a group to an existing list (default: normalized name match, with a full-grid pager walk). The run creates or opens each list, adds only the **missing** questions (multiset diff by normalized title), sets the answer through RadEditor, and finishes with a Save. Nothing is submitted or published: new lists stay **In Progress**.
 - The run survives every WebForms postback (state + phase live in `chrome.storage`, owned by one tab), can be cancelled/resumed/taken over from the dock, and reports the final summary in the FAQ tab. A blocking overlay mirrors progress with a Cancel button; the detached cockpit drives the same run through the message proxy.
@@ -102,13 +104,13 @@ Follow these steps to load the extension in Developer Mode:
 
 ## 🗺️ Roadmap
 
-The current release is **0.15.34**. The next four milestones are planned but
+The current release is **0.17.0**. The next three milestones are planned but
 not implemented:
 
 | Milestone | Theme |
 |---|---|
-| `0.16.0` | UI.V6 overhaul: total dock reskin (3 destinations, ⌘K palette, run shelf) |
-| `0.17.0` | Bulk: unambiguous date order (`MM/DD` vs `DD/MM`) + re-activate the last run |
+| `0.16.0` | UI.V6 overhaul: total dock reskin (3 destinations, ⌘K palette, run shelf) — **shipped** as `0.15.10`–`0.15.34` |
+| `0.17.0` | Bulk: unambiguous date order (`MM/DD` vs `DD/MM`) + re-activate the last run — **shipped** |
 | `0.18.0` | Audit: undo for branding, bulk and page clone + contrast/orphan checks |
 | `0.19.0` | FAQ v2: image upload (spike-gated), CMS language field, publish research |
 

@@ -181,6 +181,11 @@
       return { total: (r && r.total) || 0 };
     },
     cancelInactState: async function () { await send('BULK_INACTIVATE_CANCEL'); },
+    startReactivate: async function (owner, items) {
+      var r = ok(await send('BULK_REACTIVATE_START', { owner: owner, items: items || [] }), 'Re-activate failed.');
+      return { total: (r && r.total) || 0 };
+    },
+    cancelReactState: async function () { await send('BULK_REACTIVATE_CANCEL'); },
     hideOverlay: function () {}
   };
 

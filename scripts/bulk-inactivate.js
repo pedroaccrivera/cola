@@ -30,26 +30,41 @@
  * user (span#Q4UserAdmin / `Q4WebUserInfo.UserName`) nor the system accounts
  * `system` / `magneto` is not pending, so colleagues' throwaway test items are
  * skipped by default. Name/author columns are detected from the header.
+ * v0.12.0 (0.17.0): (A) date ORDER is resolved instead of assumed — the scan
+ * samples the date column, decides MM/DD vs DD/MM from unambiguous values
+ * (>12), and stores the resolved format on the scan (pref
+ * `q4_bulk_date_format` = 'auto'|'mdy'|'dmy' overrides). An ambiguous list
+ * (every value ≤12) refuses a filtered scan with an actionable error instead of
+ * silently excluding rows. (B) re-activate the last run — `q4_bulk_inact_last`
+ * stores the exact item list (`items`, capped) and `startReactivate` walks it
+ * with the inverse MAIN action (`setActiveClick(true)`).
  *
  * Storage keys (own namespace):
  *   q4_bulk_scope          - pref 'single'|'all' (absent = 'single')
  *   q4_bulk_date_filter    - pref { mode, from:'YYYY-MM-DD', to } (absent = all)
  *   q4_bulk_date_col       - pref { index, label } override (absent = auto)
+ *   q4_bulk_date_format    - pref 'auto'|'mdy'|'dmy' (absent = 'auto')
  *   q4_bulk_junk_filter    - pref bool (absent = true; skip others' "Test" rows)
  *   q4_bulk_inact_scan     - { listUrl, pages:{<n>:{pending,inactivated,noDate,junk}}, visited:[n],
  *                        totals:{pending,inactivated,noDate,junk}, done, startedAt, updatedAt, trace[],
- *                        scope, scopePage, headers, dateCol, dateFilter,
- *                        nameCol, authorCol, junkFilter, currentUser }
- *   q4_bulk_inact_state    - inactivate run (incl. scope/scopePage, dateCol, dateFilter, nameCol, authorCol, junkFilter, currentUser)
- *   q4_bulk_inact_last     - last run summary { at, inactivated, errors, unactionable, noDate, junk, total, scope, scopePage, dateRange, dateCol }
+ *                        scope, scopePage, headers, dateCol, dateFilter, dateFormat, dateFormatSource,
+ *                        dateFormatEvidence, nameCol, authorCol, junkFilter, currentUser }
+ *   q4_bulk_inact_state    - inactivate run (incl. scope/scopePage, dateCol, dateFilter, dateFormat,
+ *                        nameCol, authorCol, junkFilter, currentUser, itemMeta)
+ *   q4_bulk_inact_last     - last run summary { at, inactivated, errors, unactionable, noDate, junk,
+ *                        total, scope, scopePage, dateRange, dateCol, dateFormat, items, itemsTruncated }
+ *   q4_bulk_react_state    - re-activate run { listUrl, phase:'reactivate'|'verify', items:[{itemId,name,href}],
+ *                        done:[id], skip:[id], errors:{}, attempts:{}, current, total, startedAt, updatedAt, trace }
+ *   q4_bulk_react_last     - re-activate summary { at, reactivated, errors, unactionable, total, items }
  */
 (function () {
   if (typeof window !== 'undefined' && window.Q4BulkInact) return;
 
-  var VERSION = '0.11.3';
+  var VERSION = '0.12.0';
   var SCAN_KEY = 'q4_bulk_inact_scan';
   var DATE_FILTER_KEY = 'q4_bulk_date_filter';
   var DATE_COL_KEY = 'q4_bulk_date_col';
+  var DATE_FORMAT_KEY = 'q4_bulk_date_format';
   var JUNK_FILTER_KEY = 'q4_bulk_junk_filter';
   var SYSTEM_AUTHORS = ['system', 'magneto'];
 
@@ -205,7 +220,7 @@
       var tds = tr.children;
       if (cols.date && cols.date.index != null && tds && tds[cols.date.index]) {
         out.dateRaw = norm(tds[cols.date.index].textContent).slice(0, 40);
-        out.dateMs = parseListDate(out.dateRaw);
+        out.dateMs = parseListDate(out.dateRaw, cols.dateFormat);
       }
       if (cols.name && cols.name.index != null && tds && tds[cols.name.index]) {
         out.name = norm(tds[cols.name.index].textContent).slice(0, 120);
@@ -221,7 +236,7 @@
   /** Column descriptor bundle for scan/state (missing entries are null). */
   function colsOf(src) {
     src = src || {};
-    return { date: src.dateCol || null, name: src.nameCol || null, author: src.authorCol || null };
+    return { date: src.dateCol || null, name: src.nameCol || null, author: src.authorCol || null, dateFormat: src.dateFormat || null };
   }
 
   // ---------- date filter (v0.11.2, pure helpers below) ----------
@@ -277,23 +292,109 @@
   }
 
   /** 'MM/DD/YYYY' (list format) or ISO 'YYYY-MM-DD' → local midnight ms, else null. */
-  function parseListDate(text) {
+  function buildLocalMs(year, month, day) {
+    var dt = new Date(year, month - 1, day);
+    if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) return null;
+    return dt.getTime();
+  }
+
+  /**
+   * Split a date cell WITHOUT deciding which slash component is the day.
+   * → { a, b, year, iso:false } for `a/b/YYYY`, or { iso:true, ms } for ISO.
+   * null when the text is not a date.
+   */
+  function parseDateParts(text) {
     var s = norm(text);
     if (!s) return null;
-    // Trailing time/zone tolerated ("08/19/2026 9:00 AM" → 08/19/2026).
     var m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\b/);
-    if (m) {
-      var mo = parseInt(m[1], 10), d = parseInt(m[2], 10), y = parseInt(m[3], 10);
-      var dt = new Date(y, mo - 1, d);
-      if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
-      return dt.getTime();
-    }
+    if (m) return { a: parseInt(m[1], 10), b: parseInt(m[2], 10), year: parseInt(m[3], 10), iso: false };
     m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
     if (m) {
-      var dt2 = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
-      return isNaN(dt2.getTime()) ? null : dt2.getTime();
+      var ms = buildLocalMs(parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10));
+      return ms == null ? null : { iso: true, ms: ms };
     }
     return null;
+  }
+
+  /**
+   * v0.12.0: resolve the numeric order of the list's date column.
+   * `a > 12` proves day-first (the first number cannot be a month); `b > 12`
+   * proves month-first. Evidence on one side wins; a tie with evidence on both
+   * sides is 'ambiguous'; no evidence at all is 'unknown'.
+   */
+  function detectDateFormat(samples) {
+    var ev = { mdy: 0, dmy: 0, unknown: 0, ambiguous: 0 };
+    (samples || []).forEach(function (s) {
+      var p = parseDateParts(s);
+      if (!p || p.iso) { ev.unknown++; return; }
+      if (p.a > 12) ev.dmy++;
+      else if (p.b > 12) ev.mdy++;
+      else ev.ambiguous++;
+    });
+    var format;
+    if (ev.mdy > ev.dmy) format = 'mdy';
+    else if (ev.dmy > ev.mdy) format = 'dmy';
+    else if (ev.mdy === 0 && ev.dmy === 0) format = 'unknown';
+    else format = 'ambiguous';
+    return { format: format, evidence: ev };
+  }
+
+  function normalizeDateFormat(raw) {
+    return (raw === 'mdy' || raw === 'dmy') ? raw : 'auto';
+  }
+
+  /**
+   * Resolve the effective format for a scan.
+   *  - pref 'mdy'/'dmy' wins unconditionally (source 'override').
+   *  - pref 'auto': the detected format wins; 'ambiguous' throws when `strict`
+   *    (a filtered scan must not guess), otherwise falls back to 'mdy' with
+   *    `ambiguous:true` so the UI can say it assumed MM/DD; 'unknown' falls
+   *    back to 'mdy'.
+   */
+  function resolveDateFormat(samples, pref, strict) {
+    var p = normalizeDateFormat(pref);
+    var det = detectDateFormat(samples);
+    if (p === 'mdy' || p === 'dmy') return { format: p, source: 'override', evidence: det.evidence };
+    if (det.format === 'mdy' || det.format === 'dmy') {
+      return { format: det.format, source: 'auto', evidence: det.evidence };
+    }
+    if (det.format === 'ambiguous' && strict) {
+      var err = new Error('This list mixes day-first and month-first dates. Choose the date format (MM/DD/YYYY or DD/MM/YYYY) and scan again.');
+      err.code = 'BULK_DATE_FORMAT_AMBIGUOUS';
+      err.evidence = det.evidence;
+      throw err;
+    }
+    return { format: 'mdy', source: 'auto', evidence: det.evidence, ambiguous: det.format === 'ambiguous', unknown: det.format === 'unknown' };
+  }
+
+  /** Raw date cells of the current page's data rows (skips empty cells). */
+  function sampleDateColumn(table, dateCol, limit) {
+    var out = [];
+    if (!table || !dateCol || dateCol.index == null) return out;
+    var rows = gridRows(table);
+    var cap = limit || 50;
+    for (var i = 0; i < rows.length && out.length < cap; i++) {
+      var tds = rows[i].children;
+      if (!tds || !tds[dateCol.index]) continue;
+      var raw = norm(tds[dateCol.index].textContent);
+      if (raw) out.push(raw);
+    }
+    return out;
+  }
+
+  /**
+   * `format` ('mdy'|'dmy') decides slash order and is REQUIRED to be honest;
+   * omitting it keeps the historical month-first behavior for old callers.
+   * ISO is always unambiguous.
+   */
+  function parseListDate(text, format) {
+    var parts = parseDateParts(text);
+    if (!parts) return null;
+    if (parts.iso) return parts.ms;
+    var dmy = (format === 'dmy');
+    var mo = dmy ? parts.b : parts.a;
+    var d = dmy ? parts.a : parts.b;
+    return buildLocalMs(parts.year, mo, d);
   }
 
   /** 'YYYY-MM-DD' (from <input type="date">) → local midnight ms, else null. */
@@ -332,7 +433,7 @@
   }
 
   /** Short human label for the active filter, or '' when 'all'. */
-  function dateFilterLabel(filter) {
+  function dateFilterLabel(filter, format) {
     var f = normalizeDateFilter(filter);
     if (f.mode === 'all') return '';
     function pad2(n) { return (n < 10 ? '0' : '') + n; }
@@ -340,7 +441,10 @@
       var ms = parseFilterDate(v);
       if (ms == null) return v || '?';
       var d = new Date(ms);
-      return pad2(d.getMonth() + 1) + '/' + pad2(d.getDate()) + '/' + d.getFullYear();
+      var mo = pad2(d.getMonth() + 1), day = pad2(d.getDate());
+      // v0.12.0: render in the list's own order (DD/MM when detected).
+      return (format === 'dmy') ? (day + '/' + mo + '/' + d.getFullYear())
+        : (mo + '/' + day + '/' + d.getFullYear());
     }
     if (f.mode === 'before') return 'before ' + pt(f.from);
     if (f.mode === 'after') return 'after ' + pt(f.to);
@@ -693,11 +797,13 @@
     // v0.11.0: page scope pref ('single' = this page, default; 'all').
     // v0.11.2: date column (override → auto) + date filter snapshot.
     // v0.11.3: name/author columns + "Test" junk filter snapshot.
+    // v0.12.0: date ORDER pref + sampling → resolved format on the scan.
     return Promise.all([
       getStore('q4_bulk_scope'),
       getStore(DATE_FILTER_KEY),
       getStore(DATE_COL_KEY),
-      getStore(JUNK_FILTER_KEY)
+      getStore(JUNK_FILTER_KEY),
+      getStore(DATE_FORMAT_KEY)
     ]).then(function (vals) {
       var scope = (vals[0] === 'all') ? 'all' : 'single';
       var filter = normalizeDateFilter(vals[1]);
@@ -706,6 +812,11 @@
         throw new Error('This list has no date column to filter by. Clear the date filter or scan a dated list.');
       }
       var junkFilter = normalizeJunkFilter(vals[3]);
+      var dateFormatPref = normalizeDateFormat(vals[4]);
+      // A filtered scan must not guess the order; an unfiltered scan may fall
+      // back to MM/DD with a note (dates are not used for counting then).
+      var samples = dateCol ? sampleDateColumn(found.table, dateCol) : [];
+      var resolved = dateCol ? resolveDateFormat(samples, dateFormatPref, isDateFilterActive(filter)) : null;
       var nameCol = detectNameColumn(found.table);
       var authorCol = detectAuthorColumn(found.table);
       var currentUser = currentUserName();
@@ -715,6 +826,11 @@
         done: false, startedAt: new Date().toISOString(), updatedAt: null, trace: [],
         scope: scope, scopePage: scopePage,
         headers: headerCols(found.table), dateCol: dateCol, dateFilter: filter,
+        dateFormat: resolved ? resolved.format : null,
+        dateFormatPref: dateFormatPref,
+        dateFormatSource: resolved ? resolved.source : null,
+        dateFormatEvidence: resolved ? resolved.evidence : null,
+        dateFormatNote: resolved && resolved.ambiguous ? 'ambiguous' : (resolved && resolved.unknown ? 'unknown' : null),
         nameCol: nameCol, authorCol: authorCol, junkFilter: junkFilter, currentUser: currentUser
       };
       try { scan.listUrl = window.location.href; } catch (_) {}
@@ -722,7 +838,8 @@
       return setStore(SCAN_KEY, scan).then(function () {
         trace(scan, 'scan started (scope=' + scope + (scope === 'single' ? ', page ' + scopePage : '') +
           (dateCol ? ', date=' + dateCol.label : ', no date column') +
-          (isDateFilterActive(filter) ? ', filter=' + dateFilterLabel(filter) : '') +
+          (dateCol ? ', order=' + (resolved.source === 'override' ? 'forced ' : 'detected ') + resolved.format.toUpperCase() : '') +
+          (isDateFilterActive(filter) ? ', filter=' + dateFilterLabel(filter, resolved && resolved.format) : '') +
           (junkFilter ? ', junk=on' + (authorCol ? ' (' + authorCol.label + ')' : ' (no author column)') + (currentUser ? ' as ' + currentUser : '') : ', junk=off') + ')');
         return setStore(SCAN_KEY, scan).then(function () { return scan; });
       });
@@ -762,7 +879,7 @@
     summarizeScan(scan);
     trace(scan, 'page ' + page + ': ' + pending + ' pending, ' + inactivated + ' inactivated' +
       (noDate ? ', ' + noDate + ' no date' : '') + (junk ? ', ' + junk + ' junk' : '') +
-      (active ? ' [filter: ' + dateFilterLabel(filter) + ']' : ''));
+      (active ? ' [filter: ' + dateFilterLabel(filter, scan.dateFormat) + ']' : ''));
     return { scan: scan, pager: pager, page: page };
   }
 
@@ -956,11 +1073,24 @@
     });
   }
 
+  /**
+   * Navigation seam: the CMS flow is full postbacks, so runs navigate by
+   * assigning location.href. A test harness may install `__q4bulkNavigate`
+   * (with `__Q4BULK_TEST__`) to swap "pages" without a real browser.
+   */
+  function navigateTo(url) {
+    if (!url) return false;
+    if (typeof window !== 'undefined' && window.__Q4BULK_TEST__ && typeof window.__q4bulkNavigate === 'function') {
+      try { window.__q4bulkNavigate(url); return true; } catch (_) {}
+    }
+    try { window.location.href = url; return true; } catch (_) { return false; }
+  }
+
   function goList(st) {
     var url = st.listUrl || (function () { try { return window.location.href; } catch (_) { return ''; } })();
     if (!url) return false;
     try { console.log('[cola:bulk-inactivate][go] → list'); } catch (_) {}
-    setTimeout(function () { try { window.location.href = url; } catch (_) {} }, 400);
+    setTimeout(function () { navigateTo(url); }, 400);
     return true;
   }
 
@@ -976,6 +1106,7 @@
       var scopePage = scan.scopePage;
       var dateFilter = normalizeDateFilter(scan.dateFilter);
       var dateCol = scan.dateCol || null;
+      var dateFormat = scan.dateFormat || 'mdy';
       var dateActive = isDateFilterActive(dateFilter);
       var junkFilter = normalizeJunkFilter(scan.junkFilter);
       var nameCol = scan.nameCol || null;
@@ -991,7 +1122,7 @@
         }
         var census = pendingRows({
           done: [], skip: [],
-          dateCol: dateCol, dateFilter: dateFilter,
+          dateCol: dateCol, dateFilter: dateFilter, dateFormat: dateFormat,
           nameCol: nameCol, authorCol: authorCol, junkFilter: junkFilter, currentUser: currentUser
         });
         if (census.error) throw new Error(census.error);
@@ -1008,13 +1139,14 @@
         total: total, startedAt: new Date().toISOString(),
         updatedAt: null, trace: [],
         scope: scope, scopePage: scopePage, awaitingReload: null,
-        dateCol: dateCol, dateFilter: dateFilter,
-        nameCol: nameCol, authorCol: authorCol, junkFilter: junkFilter, currentUser: currentUser
+        dateCol: dateCol, dateFilter: dateFilter, dateFormat: dateFormat,
+        nameCol: nameCol, authorCol: authorCol, junkFilter: junkFilter, currentUser: currentUser,
+        itemMeta: {}
       };
       try { st.listUrl = window.location.href; } catch (_) {}
       tabBindRun(DEL_KEY, st, owner);
       trace(st, 'inactivate started: ' + st.total + ' pending' + (scope === 'single' ? ' (scope=single, page ' + scopePage + ')' : ' (scope=all)') +
-        (dateActive ? ' [filter: ' + dateFilterLabel(dateFilter) + (dateCol ? ' on ' + dateCol.label : '') + ']' : '') +
+        (dateActive ? ' [filter: ' + dateFilterLabel(dateFilter, dateFormat) + (dateCol ? ' on ' + dateCol.label : '') + ']' : '') +
         (junkFilter ? ' [junk filter on' + (authorCol ? ' on ' + authorCol.label : '') + ']' : ''));
       return setStore(DEL_KEY, st).then(function () { return st; });
     });
@@ -1107,10 +1239,12 @@
       if (pr.rows.length) {
         var first = pr.rows[0];
         st2.current = { itemId: first.itemId, href: first.editHref };
+        st2.itemMeta = st2.itemMeta || {};
+        st2.itemMeta[first.itemId] = { name: first.title || first.name || '', href: first.editHref || '' };
         st2.lastPendingPage = curPage;
         trace(st2, 'inactivating: ' + (first.title || first.itemId));
         return setStore(DEL_KEY, st2).then(function () {
-          setTimeout(function () { try { window.location.href = first.editHref; } catch (_) {} }, 400);
+          setTimeout(function () { navigateTo(first.editHref); }, 400);
           return { resumed: true, navigated: true };
         });
       }
@@ -1300,6 +1434,8 @@
       cur = st.current = { itemId: urlItem, href: '' };
       trace(st, 'adopted open item ' + urlItem);
     }
+    st.itemMeta = st.itemMeta || {};
+    if (!st.itemMeta[cur.itemId]) st.itemMeta[cur.itemId] = { name: '', href: cur.href || '' };
     if ((st.done || []).indexOf(cur.itemId) >= 0) return backToList(st);
     if ((st.skip || []).indexOf(cur.itemId) >= 0) return backToList(st);
     showOverlay('Inactivating items. Please wait…', inactProgress(st) + ' — checking Active…');
@@ -1481,7 +1617,9 @@
 
   function finalizeInactivate(st) {
     var filter = normalizeDateFilter(st.dateFilter);
-    var filterNote = isDateFilterActive(filter) ? ' [filter: ' + dateFilterLabel(filter) + ']' : '';
+    var fmt = st.dateFormat || null;
+    var filterNote = isDateFilterActive(filter) ? ' [filter: ' + dateFilterLabel(filter, fmt) + ']' : '';
+    var built = buildReactItems(st.done, st.itemMeta);
     var summary = {
       at: new Date().toISOString(),
       inactivated: (st.done || []).length,
@@ -1492,8 +1630,12 @@
       total: st.total || (st.done || []).length,
       scope: st.scope || 'all',
       scopePage: (st.scope === 'single') ? st.scopePage : null,
-      dateRange: isDateFilterActive(filter) ? dateFilterLabel(filter) : null,
-      dateCol: (st.dateCol && st.dateCol.label) || null
+      dateRange: isDateFilterActive(filter) ? dateFilterLabel(filter, fmt) : null,
+      dateCol: (st.dateCol && st.dateCol.label) || null,
+      dateFormat: fmt,
+      // v0.12.0: the exact item list, so the run can be re-activated.
+      items: built.items,
+      itemsTruncated: built.truncated
     };
     var where = summary.scope === 'single' && summary.scopePage != null ? ' (page ' + summary.scopePage + ')' : '';
     trace(st, 'inactivate finished: ' + summary.inactivated + '/' + summary.total + ' inactivated' + where + filterNote + ', ' +
@@ -1514,6 +1656,337 @@
       return { resumed: true, finished: true, summary: summary };
     });
   }
+
+  // ---------- re-activate the last run (v0.12.0) ----------
+  // q4_bulk_react_state: { listUrl, phase:'reactivate'|'verify',
+  //   items:[{itemId,name,href}], done:[itemId], skip:[itemId], errors:{},
+  //   attempts:{}, current:{itemId,href}, total, startedAt, updatedAt, trace[],
+  //   awaitingReload:{item,boot} }
+  var REACT_KEY = 'q4_bulk_react_state';
+  var REACT_LAST_KEY = 'q4_bulk_react_last';
+  var MAX_REACT_ATTEMPTS = 2;
+  var MAX_LAST_ITEMS = 2000;
+
+  function getReactState() { return getStore(REACT_KEY); }
+  function cancelReactState() { tabReleaseRun(REACT_KEY); return setStore(REACT_KEY, null); }
+
+  /** The exact done list, capped, with names/hrefs from `itemMeta`. */
+  function buildReactItems(done, itemMeta, cap) {
+    var limit = cap || MAX_LAST_ITEMS;
+    var out = [], seen = {}, truncated = false;
+    (done || []).forEach(function (id) {
+      if (id == null || id === '') return;
+      var key = String(id);
+      if (seen[key]) return;
+      seen[key] = 1;
+      if (out.length >= limit) { truncated = true; return; }
+      var meta = (itemMeta && itemMeta[key]) || {};
+      out.push({ itemId: key, name: meta.name || '', href: meta.href || '' });
+    });
+    return { items: out, truncated: truncated };
+  }
+
+  /** Accepts [{itemId,name,href}], ['id'], or a summary object with `items`. */
+  function normalizeReactItems(raw) {
+    var list = Array.isArray(raw) ? raw : ((raw && raw.items) || []);
+    var out = [], seen = {};
+    list.forEach(function (it) {
+      var id = (it && typeof it === 'object') ? it.itemId : it;
+      if (id == null || id === '') return;
+      var key = String(id);
+      if (seen[key]) return;
+      seen[key] = 1;
+      out.push({
+        itemId: key,
+        name: (it && typeof it === 'object' && it.name) || '',
+        href: (it && typeof it === 'object' && it.href) || ''
+      });
+    });
+    return out;
+  }
+
+  /** Next recorded item still to process, or null when the list is exhausted. */
+  function nextReactItem(st) {
+    var items = (st && st.items) || [];
+    for (var i = 0; i < items.length; i++) {
+      var id = items[i].itemId;
+      if ((st.done || []).indexOf(id) >= 0) continue;
+      if ((st.skip || []).indexOf(id) >= 0) continue;
+      return items[i];
+    }
+    return null;
+  }
+
+  /** The recorded href, or the row's edit link when the item is on this page. */
+  function resolveItemHref(st, item) {
+    if (item && item.href) return item.href;
+    var found = findListGrid();
+    if (!found.table) return null;
+    var rows = gridRows(found.table);
+    for (var i = 0; i < rows.length; i++) {
+      var info = rowInfo(rows[i], null);
+      if (info.itemId === item.itemId) return info.editHref;
+    }
+    return null;
+  }
+
+  function reactProgress(st) {
+    return 'Item ' + ((st.done || []).length + (st.skip || []).length + 1) + ' of ' + (st.total || '?') +
+      ' • ' + (st.done || []).length + ' re-activated' +
+      (Object.keys(st.errors || {}).length ? ' • ' + Object.keys(st.errors).length + ' failed' : '');
+  }
+
+  function recordReactError(st, itemId, reason) {
+    st.errors[itemId] = reason;
+    if ((st.skip || []).indexOf(itemId) < 0) st.skip.push(itemId);
+    trace(st, 'FAILED ' + itemId + ': ' + reason);
+  }
+
+  function callMainSetActive(active, timeoutMs) {
+    return new Promise(function (resolve) {
+      var id = Math.random().toString(36).slice(2);
+      var done = false;
+      function handler(e) {
+        if (!e.data || e.data.type !== 'q4cloner:set-active:response' || e.data.id !== id) return;
+        done = true;
+        try { window.removeEventListener('message', handler); } catch (_) {}
+        try { clearTimeout(timer); } catch (_) {}
+        resolve(e.data.result || null);
+      }
+      try { window.addEventListener('message', handler); } catch (_) {}
+      var timer = setTimeout(function () {
+        if (!done) {
+          try { window.removeEventListener('message', handler); } catch (_) {}
+          resolve(null);
+        }
+      }, timeoutMs || 3000);
+      try {
+        window.postMessage({ type: 'q4cloner:set-active:request', id: id, active: active !== false }, '*');
+      } catch (_) {
+        try { clearTimeout(timer); } catch (_) {}
+        try { window.removeEventListener('message', handler); } catch (_) {}
+        resolve(null);
+      }
+    });
+  }
+
+  function startReactivate(owner, items) {
+    if (!isListPage()) throw new Error('Open the list page first.');
+    var list = normalizeReactItems(items);
+    if (!list.length) throw new Error('No items to re-activate.');
+    if (list.length > MAX_LAST_ITEMS) throw new Error('Too many items to re-activate (' + list.length + '); the recorded list is capped at ' + MAX_LAST_ITEMS + '.');
+    var st = {
+      listUrl: '', phase: 'reactivate',
+      items: list, done: [], skip: [], errors: {}, attempts: {}, current: null,
+      unactionable: 0, total: list.length,
+      startedAt: new Date().toISOString(), updatedAt: null, trace: [], awaitingReload: null
+    };
+    try { st.listUrl = window.location.href; } catch (_) {}
+    tabBindRun(REACT_KEY, st, owner);
+    trace(st, 'reactivate started: ' + list.length + ' item(s)');
+    return setStore(REACT_KEY, st).then(function () { return st; });
+  }
+
+  function doReactivateResume(st) {
+    if (isItemPage()) return doReactivateOnItem(st);
+    if (isListPage()) return doReactivateOnList(st);
+    trace(st, 'paused: landed on a non-list, non-item page — run held, nothing lost');
+    toast('Re-activate paused: unexpected page. Go back to the list and press Resume (or Cancel).', 'warn');
+    return Promise.resolve({ resumed: false, reason: 'neither list nor item page' });
+  }
+
+  function backToListReact(st) {
+    goList(st);
+    return Promise.resolve({ resumed: true, navigated: true });
+  }
+
+  function doReactivateOnList(st) {
+    showOverlay('Re-activating items. Please wait…', reactProgress(st));
+    return confirmReturnedReact(st).then(function (st2) {
+      var next = nextReactItem(st2);
+      if (!next) return beginReactVerify(st2, 'all items processed');
+      var href = resolveItemHref(st2, next);
+      if (!href) {
+        st2.unactionable = (st2.unactionable || 0) + 1;
+        recordReactError(st2, next.itemId, 'item not found on the list');
+        trace(st2, 'unactionable: ' + (next.name || next.itemId));
+        return setStore(REACT_KEY, st2).then(function () { return doReactivateResume(st2); });
+      }
+      st2.current = { itemId: next.itemId, href: href };
+      trace(st2, 're-activating: ' + (next.name || next.itemId));
+      return setStore(REACT_KEY, st2).then(function () {
+        setTimeout(function () { navigateTo(href); }, 400);
+        return { resumed: true, navigated: true };
+      });
+    });
+  }
+
+  /**
+   * Mirror of confirmReturnedItem: after returning to the list, an unresolved
+   * current pointer means the item page did not prove success — the row will
+   * show up again and the attempts cap keeps the loop finite.
+   */
+  function confirmReturnedReact(st) {
+    var cur = st.current;
+    if (!cur || !cur.itemId) return Promise.resolve(st);
+    if ((st.done || []).indexOf(cur.itemId) >= 0 || (st.skip || []).indexOf(cur.itemId) >= 0) {
+      st.current = null;
+      return setStore(REACT_KEY, st).then(function () { return st; });
+    }
+    var att = st.attempts[cur.itemId] || 0;
+    if (att >= MAX_REACT_ATTEMPTS) {
+      // Keep the more specific error from the item page when there is one.
+      if (!st.errors[cur.itemId]) recordReactError(st, cur.itemId, 'left item unresolved after ' + att + ' attempts');
+    } else {
+      trace(st, 'returned with item unresolved, will retry: ' + cur.itemId);
+    }
+    st.current = null;
+    return setStore(REACT_KEY, st).then(function () { return st; });
+  }
+
+  function doReactivateOnItem(st) {
+    var urlItem = null;
+    try { urlItem = parseItemId(window.location.href); } catch (_) {}
+    var cur = st.current;
+    if (!cur || cur.itemId !== urlItem) {
+      if (!urlItem) {
+        trace(st, 'item page without ItemID — back to list');
+        return backToListReact(st);
+      }
+      cur = st.current = { itemId: urlItem, href: '' };
+      trace(st, 'adopted open item ' + urlItem);
+    }
+    if ((st.done || []).indexOf(cur.itemId) >= 0) return backToListReact(st);
+    if ((st.skip || []).indexOf(cur.itemId) >= 0) return backToListReact(st);
+    showOverlay('Re-activating items. Please wait…', reactProgress(st) + ' — checking Active…');
+    var chk = findActiveCheckbox();
+    if (!chk) {
+      return setStore(REACT_KEY, st).then(function () {
+        recordReactError(st, cur.itemId, 'Active checkbox not found');
+        st.current = null;
+        st.awaitingReload = null;
+        return setStore(REACT_KEY, st).then(function () { return backToListReact(st); });
+      });
+    }
+    if (chk.checked) {
+      // Already active on this render → nothing to do (counts as re-activated).
+      st.done.push(cur.itemId);
+      st.current = null;
+      st.awaitingReload = null;
+      trace(st, 'verified active: ' + cur.itemId + ' (' + st.done.length + '/' + (st.total || '?') + ')');
+      return setStore(REACT_KEY, st).then(function () { return backToListReact(st); });
+    }
+    var att = (st.attempts[cur.itemId] || 0) + 1;
+    st.attempts[cur.itemId] = att;
+    if (att > MAX_REACT_ATTEMPTS) {
+      return setStore(REACT_KEY, st).then(function () {
+        recordReactError(st, cur.itemId, 'still inactive after ' + MAX_REACT_ATTEMPTS + ' saves');
+        st.current = null;
+        st.awaitingReload = null;
+        return setStore(REACT_KEY, st).then(function () { return backToListReact(st); });
+      });
+    }
+    trace(st, 'reactivate click #' + att + ' for ' + cur.itemId);
+    st.awaitingReload = { item: cur.itemId, boot: BOOT_ID };
+    return setStore(REACT_KEY, st).then(function () {
+      return callMainSetActive(true);
+    }).then(function (res) {
+      if (!res || !res.ok) {
+        return setStore(REACT_KEY, st).then(function () {
+          trace(st, 'reactivate click failed (' + ((res && res.reason) || 'no MAIN response') + '), retrying');
+          return doReactivateOnItem(st);
+        });
+      }
+      showOverlay('Re-activating items. Please wait…', reactProgress(st) + ' — saving…');
+      return awaitReload(15000).then(function (reloaded) {
+        if (!reloaded) {
+          trace(st, 'no reload after reactivate click (attempt ' + st.attempts[cur.itemId] + ') — back to list');
+          return setStore(REACT_KEY, st).then(function () { return backToListReact(st); });
+        }
+        return { resumed: true, waiting: true }; // resume verifies on the reloaded item
+      });
+    });
+  }
+
+  function beginReactVerify(st, why) {
+    st.phase = 'verify';
+    trace(st, 'verify phase (' + why + ')');
+    return setStore(REACT_KEY, st).then(function () { return doReactVerifyResume(st); });
+  }
+
+  /**
+   * Light verify: only the recorded items are inspected, and only those visible
+   * on the current page (no pager sweep). A visible row that is still inactive
+   * sends the run back for another attempt; anything else finalizes.
+   */
+  function doReactVerifyResume(st) {
+    if (!isListPage()) {
+      if (isItemPage()) return backToListReact(st);
+      trace(st, 'paused: verify needs the list page — run held, nothing lost');
+      toast('Re-activate paused: unexpected page. Go back to the list and press Resume (or Cancel).', 'warn');
+      return Promise.resolve({ resumed: false, reason: 'neither list nor item page' });
+    }
+    showOverlay('Verifying re-activations. Please wait…',
+      (st.done || []).length + '/' + (st.total || '?') + ' re-activated • ' +
+      Object.keys(st.errors || {}).length + ' failed');
+    var found = findListGrid();
+    if (!found.table) {
+      trace(st, 'verify: grid gone');
+      return setStore(REACT_KEY, st).then(function () { throw new Error(found.error || 'List grid gone.'); });
+    }
+    var byId = {};
+    gridRows(found.table).forEach(function (tr) {
+      var info = rowInfo(tr, null);
+      if (info.itemId) byId[info.itemId] = info;
+    });
+    var straggler = null;
+    (st.items || []).forEach(function (it) {
+      if (straggler) return;
+      if ((st.done || []).indexOf(it.itemId) >= 0) return;
+      if ((st.skip || []).indexOf(it.itemId) >= 0) return;
+      var info = byId[it.itemId];
+      if (!info) return; // not on this page — cannot verify here
+      if ((st.attempts[it.itemId] || 0) >= MAX_REACT_ATTEMPTS) {
+        recordReactError(st, it.itemId, 'still inactive after verify');
+        return;
+      }
+      straggler = it;
+    });
+    if (straggler) {
+      trace(st, 'verify found a straggler on this page: ' + straggler.itemId + ' — jumping back');
+      st.phase = 'reactivate';
+      st.current = { itemId: straggler.itemId, href: resolveItemHref(st, straggler) || '' };
+      return setStore(REACT_KEY, st).then(function () { return doReactivateResume(st); });
+    }
+    return finalizeReactivate(st);
+  }
+
+  function finalizeReactivate(st) {
+    var summary = {
+      at: new Date().toISOString(),
+      reactivated: (st.done || []).length,
+      errors: st.errors || {},
+      unactionable: st.unactionable || 0,
+      total: st.total || (st.items || []).length,
+      items: st.items || []
+    };
+    trace(st, 'reactivate finished: ' + summary.reactivated + '/' + summary.total + ' re-activated, ' +
+      Object.keys(summary.errors).length + ' failed, ' + summary.unactionable + ' unactionable');
+    return setStore(REACT_LAST_KEY, summary).then(function () {
+      tabReleaseRun(REACT_KEY);
+      return setStore(REACT_KEY, null);
+    }).then(function () {
+      var errCount = Object.keys(summary.errors).length;
+      var extra = (errCount ? ', ' + errCount + ' failed' : '') +
+        (summary.unactionable ? ', ' + summary.unactionable + ' not found' : '') + ' (see popup).';
+      var noisy = errCount || summary.unactionable;
+      completeOverlay(noisy ? 'Re-activate finished — review report' : 'All items re-activated!',
+        summary.reactivated + ' of ' + summary.total + ' re-activated' + (noisy ? extra : '.'));
+      toast(summary.reactivated + ' items re-activated' + (noisy ? ' (' + (errCount + summary.unactionable) + ' to review)' : '') + '!', noisy ? 'warn' : 'success');
+      return { resumed: true, finished: true, summary: summary };
+    });
+  }
+
   var resumeRunning = false;
   function resumeBulk() {
     if (resumeRunning) return Promise.resolve({ resumed: false, reason: 'already running' });
@@ -1528,14 +2001,25 @@
         if (st.phase === 'verify') return doVerifyResume(st).then(done, function (e) { resumeRunning = false; throw e; });
         return done({ resumed: false, reason: 'unknown phase' });
       }
-      return getScan().then(function (scan) {
-        if (scan && !scan.done) {
-          // v0.12.4 tab binding: only the owner tab walks the pager.
-          if (!tabOwnsRun(SCAN_KEY, scan)) return done({ resumed: false, reason: 'not owner tab' });
-          trace(scan, 'resume scan @ ' + (function () { try { return window.location.href.slice(0, 100); } catch (_) { return '?'; } })());
-          return setStore(SCAN_KEY, scan).then(function () { return scanStep(); }).then(done, function (e) { resumeRunning = false; throw e; });
+      return getReactState().then(function (rs) {
+        if (rs && rs.phase) {
+          // v0.12.0: the re-activate run is its own state machine/key, so it can
+          // never be mistaken for an inactivate run.
+          if (!tabOwnsRun(REACT_KEY, rs)) return done({ resumed: false, reason: 'not owner tab' });
+          trace(rs, 'resume reactivate phase=' + rs.phase + ' @ ' + (function () { try { return window.location.href.slice(0, 100); } catch (_) { return '?'; } })());
+          if (rs.phase === 'reactivate') return doReactivateResume(rs).then(done, function (e) { resumeRunning = false; throw e; });
+          if (rs.phase === 'verify') return doReactVerifyResume(rs).then(done, function (e) { resumeRunning = false; throw e; });
+          return done({ resumed: false, reason: 'unknown phase' });
         }
-        return done({ resumed: false });
+        return getScan().then(function (scan) {
+          if (scan && !scan.done) {
+            // v0.12.4 tab binding: only the owner tab walks the pager.
+            if (!tabOwnsRun(SCAN_KEY, scan)) return done({ resumed: false, reason: 'not owner tab' });
+            trace(scan, 'resume scan @ ' + (function () { try { return window.location.href.slice(0, 100); } catch (_) { return '?'; } })());
+            return setStore(SCAN_KEY, scan).then(function () { return scanStep(); }).then(done, function (e) { resumeRunning = false; throw e; });
+          }
+          return done({ resumed: false });
+        });
       });
     }, function (e) { resumeRunning = false; throw e; });
   }
@@ -1556,6 +2040,11 @@
       detectDateColumn: detectDateColumn,
       resolveDateColumn: resolveDateColumn,
       parseListDate: parseListDate,
+      parseDateParts: parseDateParts,
+      detectDateFormat: detectDateFormat,
+      normalizeDateFormat: normalizeDateFormat,
+      resolveDateFormat: resolveDateFormat,
+      sampleDateColumn: sampleDateColumn,
       dateInRange: dateInRange,
       normalizeDateFilter: normalizeDateFilter,
       dateFilterLabel: dateFilterLabel,
@@ -1574,6 +2063,12 @@
       startInactivate: startInactivate,
       getInactState: getInactState,
       cancelInactState: cancelInactState,
+      buildReactItems: buildReactItems,
+      normalizeReactItems: normalizeReactItems,
+      nextReactItem: nextReactItem,
+      startReactivate: startReactivate,
+      getReactState: getReactState,
+      cancelReactState: cancelReactState,
       showOverlay: showOverlay,
       hideOverlay: hideOverlay,
       completeOverlay: completeOverlay
@@ -1592,6 +2087,11 @@
       detectDateColumn: detectDateColumn,
       resolveDateColumn: resolveDateColumn,
       parseListDate: parseListDate,
+      parseDateParts: parseDateParts,
+      detectDateFormat: detectDateFormat,
+      normalizeDateFormat: normalizeDateFormat,
+      resolveDateFormat: resolveDateFormat,
+      sampleDateColumn: sampleDateColumn,
       parseFilterDate: parseFilterDate,
       dateInRange: dateInRange,
       normalizeDateFilter: normalizeDateFilter,
@@ -1601,7 +2101,10 @@
       isJunkName: isJunkName,
       sameUser: sameUser,
       isJunkRow: isJunkRow,
-      normalizeJunkFilter: normalizeJunkFilter
+      normalizeJunkFilter: normalizeJunkFilter,
+      buildReactItems: buildReactItems,
+      normalizeReactItems: normalizeReactItems,
+      nextReactItem: nextReactItem
     };
   }
 

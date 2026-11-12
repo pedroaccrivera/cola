@@ -124,12 +124,78 @@ current CMS user nor a system account**. System accounts are `system` and
 - Like the date filter, the pref is snapshotted on the scan and inherited by the
   run; changing it needs a new Scan.
 
+## Companion (v0.12.0 / 0.17.0): date ORDER + re-activate
+
+### A — Unambiguous date order
+
+The parser used to assume `MM/DD/YYYY`; a day-first list (`19/08/2026`) parsed to
+`null` and its rows were silently excluded as `noDate`.
+
+- Pref `q4_bulk_date_format` = `'auto' | 'mdy' | 'dmy'` (absent = `'auto'`).
+- Pure helpers: `parseDateParts` (splits `a/b/YYYY` without deciding the order),
+  `detectDateFormat` (`a > 12` proves day-first, `b > 12` proves month-first;
+  one-sided evidence wins, a tie with evidence on both sides is `ambiguous`, no
+  evidence at all is `unknown`), `resolveDateFormat(samples, pref, strict)` and
+  `parseListDate(text, format)` (the format argument decides slash order; ISO is
+  always unambiguous; omitting it keeps the historical month-first behavior).
+- Sampling: at `startScan`, up to 50 non-empty date cells of the **current page**.
+  The resolved format is stored on the scan (`dateFormat`, `dateFormatSource`,
+  `dateFormatEvidence`, `dateFormatNote`) and inherited by the run — a changed
+  pref makes the scan stale, exactly like a changed filter.
+- An **ambiguous** list refuses a *filtered* scan with an actionable error
+  ("choose the date format and scan again"); an unfiltered scan falls back to
+  MM/DD and says so. `dateFilterLabel(filter, format)` renders in the list's
+  order, and so does every date in the Bulk view.
+- UI: a **Date format** selector (`Auto (detected: …)` / `MM/DD/YYYY` /
+  `DD/MM/YYYY`), a `Scan order: …` note, a stale warning, and optional
+  **Last 7 / 30 / 90 days** presets that fill the range as `between`.
+- Honest limit: the order is resolved from the current page; a later page with a
+  different order is a data inconsistency and surfaces as `noDate`, never as a
+  silent reinterpretation.
+
+### B — Re-activate the last run
+
+`finalizeInactivate` now stores the exact item list on the summary
+(`items: [{ itemId, name, href }]`, capped at 2,000 with `itemsTruncated`), and
+`startReactivate(owner, items)` walks it with the inverse MAIN action.
+
+- New keys: `q4_bulk_react_state` (the run; `phase: 'reactivate' | 'verify'`) and
+  `q4_bulk_react_last` (the summary). A reactivate run can never be mistaken for
+  an inactivate run — separate key, separate phase names, separate summary.
+- `content-main.js` gained `setActiveClick(active)` + the
+  `q4cloner:set-active` message; `inactivateClick()` is now a wrapper
+  (`setActiveClick(false)`) so existing callers and the response shape are
+  unchanged. On Save failure the previous checkbox state is restored.
+- Only the recorded items are visited (no pager sweep). Already-active items are
+  skipped, items deleted since the run are reported as unactionable, and Save
+  failures are retried twice (`MAX_REACT_ATTEMPTS`) before being reported.
+  Cancel/Resume work across postbacks and from the detached host
+  (`BULK_REACTIVATE_*`).
+- UI: the last-run card (and the ACTIONS sidebar) offer
+  **Re-activate N item(s)** behind a confirmation that names the count and warns
+  that deleted items will be skipped; a truncated list disables the action, and
+  summaries written before this version hide it ("predates re-activate").
+  Progress rides the standard run shelf.
+- 0.18.0 will turn the inactivate summary into a restore point (`domain: 'bulk'`,
+  `items`) so `undoLast()` can call the same `startReactivate`.
+
 ## Verification
 
-- `test/bulk-date-filter.js` — node tests for `parseListDate`, `dateInRange`
-  (bounds), `detectDateColumn`, and the junk helpers (`isJunkName`,
-  `isJunkRow`, `detectNameColumn`, `detectAuthorColumn`, `normalizeJunkFilter`).
-- `test/bulk-dock-smoke.js` — renders the Bulk tab: the junk checkbox is
-  pre-checked, shows the columns + user, and toggling it persists
-  `q4_bulk_junk_filter: false` and flags the scan as stale.
+- `test/bulk-date-filter.js` — node tests for `parseListDate`, `parseDateParts`,
+  `detectDateFormat`, `resolveDateFormat`, `sampleDateColumn`, `dateInRange`
+  (bounds), `dateFilterLabel` (both orders), `detectDateColumn`, and the junk
+  helpers (`isJunkName`, `isJunkRow`, `detectNameColumn`, `detectAuthorColumn`,
+  `normalizeJunkFilter`).
+- `test/bulk-reactivate.js` — pure helpers (`buildReactItems` dedupe/cap,
+  `normalizeReactItems`, `nextReactItem`) plus a jsdom E2E that walks a fake
+  list/item flow across "page loads": already-active item, saved item, deleted
+  item (unactionable), Save that always fails (2 attempts); asserts the report,
+  the released state key and the real database change. Guard/shape checks cover
+  `startReactivate` (list page required, empty/oversized rejected) and
+  `cancelReactState`.
+- `test/bulk-dock-smoke.js` — renders the Bulk tab: the format selector
+  round-trips to storage and flags the scan stale; a day-first scan renders every
+  date as DD/MM; the presets fill a 7-day `between` range; an old summary hides
+  the re-activate action, a recorded one opens the confirmation and calls the
+  engine with the exact list; an active run rides the shelf with Cancel/Resume.
 - Existing bulk machinery untouched; `npm run release` packs the new files.

@@ -1,7 +1,9 @@
 # 11 — Bulk 0.17.0: unambiguous date order + re-activate
 
-Status: **planned, not started.** Parent: [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md).
-Baseline: `scripts/bulk-inactivate.js` v0.11.3, Cola 0.15.9.
+Status: **shipped** as `0.17.0` (2026). Parent: [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md).
+Baseline was `scripts/bulk-inactivate.js` v0.11.3, Cola 0.15.9; the engine is now
+v0.12.0. Part C's documentation fixes landed too, plus the optional date presets
+(Last 7 / 30 / 90 days). Acceptance below is ticked as delivered.
 
 > **Language policy:** Cola is English-only. This milestone adds no
 > non-English UI, translated content, browser-language detection, or
@@ -121,12 +123,12 @@ re-renders; the existing stale-detection compares `dateFormat` too.
 
 ### 2.6 Acceptance
 
-- [ ] A day-first list scanned with `Auto` detects `dmy` and the pending
+- [x] A day-first list scanned with `Auto` detects `dmy` and the pending
       count matches the manual count.
-- [ ] An ambiguous list with `Auto` refuses the scan with an actionable
+- [x] An ambiguous list with `Auto` refuses the scan with an actionable
       message; the override unblocks it.
-- [ ] No path parses a slash date without a resolved format.
-- [ ] Changing the format after a scan shows the "run Scan again" banner.
+- [x] No path parses a slash date without a resolved format.
+- [x] Changing the format after a scan shows the "run Scan again" banner.
 
 ---
 
@@ -220,12 +222,12 @@ a restore point (`domain:'bulk'`, `items`) so `undoLast()` can call
 
 ### 3.7 Acceptance
 
-- [ ] A completed inactivate run stores the exact item list (within the cap)
+- [x] A completed inactivate run stores the exact item list (within the cap)
       and the Bulk tab offers re-activate.
-- [ ] Re-activate restores only those items; already-active items are skipped,
+- [x] Re-activate restores only those items; already-active items are skipped,
       deleted items are reported, Save failures are retried twice.
-- [ ] Cancel/resume works across postbacks and from the detached host.
-- [ ] Old `q4_bulk_inact_last` summaries still render and simply hide the
+- [x] Cancel/resume works across postbacks and from the detached host.
+- [x] Old `q4_bulk_inact_last` summaries still render and simply hide the
       action.
 
 ---
@@ -276,10 +278,10 @@ These are documentation/consistency fixes, not features:
 
 ## 7. Definition of done
 
-- [ ] All acceptance boxes in Parts A and B.
-- [ ] New harness passes, existing eight harnesses pass.
-- [ ] `node --check` on every touched script.
-- [ ] `npm run release` builds `cola-0.17.0.zip`; manifest reports `0.17.0`.
-- [ ] README/PROGRESS/docs updated; tag `v0.17.0` pushed.
-- [ ] The date format limitation is documented honestly (auto samples the
+- [x] All acceptance boxes in Parts A and B.
+- [x] New harness passes, existing harnesses pass (10/10).
+- [x] `node --check` on every touched script.
+- [x] `npm run release` builds `cola-0.17.0.zip`; manifest reports `0.17.0`.
+- [x] README/PROGRESS/docs updated; tag `v0.17.0` pushed.
+- [x] The date format limitation is documented honestly (auto samples the
       current page; mixed data is reported, not guessed).

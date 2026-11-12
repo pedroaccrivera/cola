@@ -42,7 +42,10 @@
     bulkScope: 'q4_bulk_scope',
     bulkDateFilter: 'q4_bulk_date_filter',
     bulkDateCol: 'q4_bulk_date_col',
+    bulkDateFormat: 'q4_bulk_date_format',
     bulkJunkFilter: 'q4_bulk_junk_filter',
+    bulkReact: 'q4_bulk_react_state',
+    bulkReactLast: 'q4_bulk_react_last',
     auditLog: 'q4_audit_log',
     restorePoints: 'q4_restore_points',
     personBulk: 'q4_person_bulk',
@@ -155,7 +158,11 @@
     bulkScope: 'single',
     bulkDateFilter: null,
     bulkDateCol: null,
+    bulkDateFormat: 'auto',
     bulkJunkFilter: null,
+    bulkReact: null,
+    bulkReactLast: null,
+    bulkReactConfirm: false,
     auditLog: [],
     restorePoints: [],
     auditSelected: null,
@@ -284,7 +291,7 @@
     },
 
     async refresh() {
-      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste, KEYS.brandingSel, KEYS.bulkScan, KEYS.bulkState, KEYS.bulkLast, KEYS.bulkScope, KEYS.bulkDateFilter, KEYS.bulkDateCol, KEYS.bulkJunkFilter, KEYS.auditLog, KEYS.restorePoints, KEYS.state,
+      var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste, KEYS.brandingSel, KEYS.bulkScan, KEYS.bulkState, KEYS.bulkLast, KEYS.bulkScope, KEYS.bulkDateFilter, KEYS.bulkDateCol, KEYS.bulkDateFormat, KEYS.bulkJunkFilter, KEYS.bulkReact, KEYS.bulkReactLast, KEYS.auditLog, KEYS.restorePoints, KEYS.state,
         KEYS.faqSnapshot, KEYS.faqSelection, KEYS.faqRun, KEYS.faqLast, KEYS.ctxOverride];
       var r = await storageGet(keys);
       this.lanes.module = r[KEYS.module] || null;
@@ -311,7 +318,10 @@
       this.bulkScope = (r[KEYS.bulkScope] === 'all') ? 'all' : 'single';
       this.bulkDateFilter = r[KEYS.bulkDateFilter] || null;
       this.bulkDateCol = r[KEYS.bulkDateCol] || null;
+      this.bulkDateFormat = (r[KEYS.bulkDateFormat] === 'mdy' || r[KEYS.bulkDateFormat] === 'dmy') ? r[KEYS.bulkDateFormat] : 'auto';
       this.bulkJunkFilter = (r[KEYS.bulkJunkFilter] === false) ? false : true;
+      this.bulkReact = r[KEYS.bulkReact] || null;
+      this.bulkReactLast = r[KEYS.bulkReactLast] || null;
       this.auditLog = r[KEYS.auditLog] || [];
       this.restorePoints = r[KEYS.restorePoints] || [];
       this.faqSnapshot = r[KEYS.faqSnapshot] || null;
@@ -350,7 +360,7 @@
     },
 
     async computeRun() {
-      var r = await storageGet([KEYS.crawl, KEYS.pagePaste, KEYS.bulkScan, KEYS.bulkState, KEYS.personBulk, KEYS.personPaste, KEYS.faqRun]);
+      var r = await storageGet([KEYS.crawl, KEYS.pagePaste, KEYS.bulkScan, KEYS.bulkState, KEYS.personBulk, KEYS.personPaste, KEYS.faqRun, KEYS.bulkReact]);
       function doneLen(s) { return (s && (s.done && s.done.length)) || 0; }
       function total(s) { return (s && (s.total || (s.queue && s.queue.length) || (s.createQueue && s.createQueue.length))) || 0; }
       var s;
@@ -360,6 +370,8 @@
       if (s && s.phase) return { engine: 'page-paste', label: s.phase === 'mother-save' ? 'Saving page properties' : (s.phase === 'create' ? 'Provisioning modules' : 'Pasting page modules'), phase: 'running', done: doneLen(s), total: total(s) };
       s = r[KEYS.bulkState];
       if (s && s.phase) return { engine: 'bulk-inact', label: s.phase === 'verify' ? 'Verifying inactivation' : 'Inactivating list items', phase: 'running', done: doneLen(s), total: total(s) };
+      s = r[KEYS.bulkReact];
+      if (s && s.phase) return { engine: 'bulk-react', label: s.phase === 'verify' ? 'Verifying re-activations' : 'Re-activating list items', phase: 'running', done: (s.done || []).length, total: s.total || 0 };
       s = r[KEYS.bulkScan];
       if (s && !s.done) return { engine: 'bulk-scan', label: 'Scanning list', phase: 'running', done: (s.visited && s.visited.length) || 0, total: null };
       s = r[KEYS.personPaste];
@@ -1056,6 +1068,7 @@
         else if (run.engine === 'page-paste' && window.Q4Page) await window.Q4Page.cancelPasteState();
         else if (run.engine === 'bulk-scan' && window.Q4BulkInact) await window.Q4BulkInact.cancelScan();
         else if (run.engine === 'bulk-inact' && window.Q4BulkInact) await window.Q4BulkInact.cancelInactState();
+        else if (run.engine === 'bulk-react' && window.Q4BulkInact) await window.Q4BulkInact.cancelReactState();
         else if (run.engine === 'dept-copy' && window.Q4Person) await window.Q4Person.cancelBulk();
         else if (run.engine === 'dept-paste' && window.Q4Person) await window.Q4Person.cancelBulkPaste();
         else if (run.engine === 'faq' && window.Q4Faq) await window.Q4Faq.cancelRun();
@@ -1069,7 +1082,7 @@
       try {
         if (run.engine === 'crawl') await window.Q4Cloner.maybeResumePageCrawl();
         else if (run.engine === 'page-paste') await window.Q4Cloner.maybeResumePagePaste();
-        else if ((run.engine === 'bulk-scan' || run.engine === 'bulk-inact') && window.Q4BulkInact) await window.Q4BulkInact.resumeBulk();
+        else if ((run.engine === 'bulk-scan' || run.engine === 'bulk-inact' || run.engine === 'bulk-react') && window.Q4BulkInact) await window.Q4BulkInact.resumeBulk();
         else if (run.engine === 'dept-copy') await window.Q4Cloner.maybeResumePersonBulk();
         else if (run.engine === 'dept-paste') await window.Q4Cloner.maybeResumePersonBulkPaste();
         else if (run.engine === 'faq' && window.Q4Faq) await window.Q4Faq.resumeRun();
@@ -1369,6 +1382,51 @@
       this.bulkJunkFilter = !!on;
       await storageSet({ [KEYS.bulkJunkFilter]: this.bulkJunkFilter });
       this.render();
+    },
+    // v0.12.0: date ORDER pref ('auto' | 'mdy' | 'dmy'). Needs a new scan.
+    async bulkSetDateFormat(value) {
+      this.bulkDateFormat = (value === 'mdy' || value === 'dmy') ? value : 'auto';
+      await storageSet({ [KEYS.bulkDateFormat]: this.bulkDateFormat });
+      this.render();
+    },
+    // Optional presets (doc 11 §4): fill the range as "between" over N days.
+    async bulkSetDatePreset(days) {
+      var n = parseInt(days, 10);
+      if (!(n > 0)) return;
+      function iso(d) {
+        function p2(x) { return (x < 10 ? '0' : '') + x; }
+        return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+      }
+      var to = new Date();
+      var from = new Date(to.getTime() - n * 86400000);
+      var f = { mode: 'between', from: iso(from), to: iso(to) };
+      this.bulkDateFilter = f;
+      await storageSet({ [KEYS.bulkDateFilter]: f });
+      this.toast('Date range: last ' + n + ' days.', 'success');
+      this.render();
+    },
+    async bulkReactivateStart() {
+      this.bulkReactConfirm = false;
+      var items = (this.bulkLast && this.bulkLast.items) || [];
+      try {
+        if (!window.Q4BulkInact) throw new Error('Bulk module not loaded. Reload the page.');
+        if (!items.length) throw new Error('This run has no recorded item list.');
+        var st = await window.Q4BulkInact.startReactivate(null, items);
+        this.toast('Re-activating ' + (st.total || 0) + ' items… the tab will navigate.', 'success');
+        await this.recordAudit({ action: 'reactivate', target: 'List (' + items.length + ' recorded items)', summary: (st.total || 0) + ' items', ok: true });
+        await this.refresh();
+        try {
+          var p = window.Q4BulkInact.resumeBulk();
+          if (p && p.catch) p.catch(function (e) { try { Q4Cloner.showToast('Re-activate failed: ' + ((e && e.message) || e), 'warn'); } catch (_) {} });
+        } catch (e) { this.toast('Re-activate failed: ' + ((e && e.message) || e), 'warn'); }
+      } catch (e) { this.toast('Re-activate failed: ' + ((e && e.message) || e), 'warn'); }
+    },
+    async bulkCancelReactivate() {
+      try {
+        if (window.Q4BulkInact) { await window.Q4BulkInact.cancelReactState(); try { window.Q4BulkInact.hideOverlay(); } catch (_) {} }
+        this.toast('Re-activate cancelled. Items already re-activated stay active.', 'success');
+        await this.refresh();
+      } catch (e) { this.toast('Cancel failed.', 'warn'); }
     },
     async bulkScanStart() {
       try {
@@ -1846,6 +1904,11 @@
         else if (a === 'bulk-scope') this.bulkSetScope(t.getAttribute('data-cola-scope'));
         else if (a === 'bulk-date-mode') this.bulkSetDateMode(t.getAttribute('data-cola-date-mode'));
         else if (a === 'bulk-junk-toggle') this.bulkSetJunkFilter(!(this.bulkJunkFilter !== false));
+        else if (a === 'bulk-date-preset') this.bulkSetDatePreset(t.getAttribute('data-cola-days'));
+        else if (a === 'bulk-react-start') this.bulkReactivateStart();
+        else if (a === 'bulk-react-confirm') { this.bulkReactConfirm = true; this.render(); }
+        else if (a === 'bulk-react-confirm-cancel') { this.bulkReactConfirm = false; this.render(); }
+        else if (a === 'bulk-react-cancel') this.bulkCancelReactivate();
         else if (a === 'bulk-scan') this.bulkScanStart();
         else if (a === 'bulk-scan-cancel') this.bulkCancelScan();
         else if (a === 'bulk-resume') this.bulkResume();
@@ -1880,6 +1943,7 @@
         else if (e.target.matches('[data-cola-faq-source]')) this.faqSwitchSource(e.target.value);
         else if (e.target.matches('[data-cola-date]')) this.bulkSetDatePart(e.target.getAttribute('data-cola-date'), e.target.value);
         else if (e.target.matches('[data-cola-date-col]')) this.bulkSetDateCol(e.target.value);
+        else if (e.target.matches('[data-cola-date-format]')) this.bulkSetDateFormat(e.target.value);
       });
       // resize grip (delegated: render() rebuilds the innerHTML on every refresh,
       // so a listener bound to the grip element itself would be lost)
@@ -2137,7 +2201,7 @@
     renderRunShelf() {
       var run = this.run;
       if (run) {
-        var supported = ['crawl', 'page-paste', 'bulk-scan', 'bulk-inact', 'dept-copy', 'dept-paste', 'faq'].indexOf(run.engine) >= 0;
+        var supported = ['crawl', 'page-paste', 'bulk-scan', 'bulk-inact', 'bulk-react', 'dept-copy', 'dept-paste', 'faq'].indexOf(run.engine) >= 0;
         var pct = run.total ? Math.round(run.done / run.total * 100) : 8;
         return '<div class="cola-shelf" role="progressbar" aria-valuemin="0" aria-valuemax="' + (run.total || 0) + '" aria-valuenow="' + (run.done || 0) + '" aria-label="' + esc(run.label) + '">' +
           '<span class="cola-led cola-led--run"></span>' +
@@ -2194,6 +2258,9 @@
         cmds.push({ id: 'scan', label: 'Scan list', run: function () { self.bulkScanStart(); } });
         cmds.push({ id: 'inactivate', label: 'Inactivate', enabled: !!(this.bulkScan), run: function () { self.bulkInactivate(); } });
         cmds.push({ id: 'new-scan', label: 'New scan', run: function () { self.bulkNewScan(); } });
+        if (this.bulkLast && this.bulkLast.items && this.bulkLast.items.length) {
+          cmds.push({ id: 'reactivate', label: 'Re-activate last run (' + this.bulkLast.items.length + ')', run: function () { self.bulkReactivateStart(); } });
+        }
       }
       if (k === 'faqlist' || k === 'faqedit' || k === 'faqnew' || k === 'faqquestion') {
         cmds.push({ id: 'faq-build', label: 'Build FAQ', run: function () { self.faqBuildStart(); } });
@@ -2941,10 +3008,17 @@
       var dateColLabel = (scan && scan.dateCol && scan.dateCol.label) || null;
       var overrideLabel = (this.bulkDateCol && this.bulkDateCol.label) || '';
       var noDateInfo = (scan && scan.done && (totals.noDate || 0)) ? (', ' + totals.noDate + ' without a date') : '';
+      // v0.12.0: the scan's resolved date ORDER drives every rendered date.
+      var scanFormat = (scan && scan.dateFormat) || null;
+      var formatPref = this.bulkDateFormat || 'auto';
+      var effFormat = (formatPref === 'mdy' || formatPref === 'dmy') ? formatPref : (scanFormat || 'mdy');
       function fmtInput(v) {
         var m2 = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-        return m2 ? (m2[2] + '/' + m2[3] + '/' + m2[1]) : (v || '?');
+        if (!m2) return (v || '?');
+        return (effFormat === 'dmy') ? (m2[3] + '/' + m2[2] + '/' + m2[1]) : (m2[2] + '/' + m2[3] + '/' + m2[1]);
       }
+      // A changed pref makes the scan stale (its resolved order is baked in).
+      var formatStale = scanDone && (formatPref !== 'auto') && (formatPref !== scanFormat);
       var dateRangeText = !dateActive ? ''
         : dateMode === 'before' ? ('before ' + fmtInput(dateF.from))
           : dateMode === 'after' ? ('after ' + fmtInput(dateF.to))
@@ -2986,6 +3060,14 @@
       var scanCard = '<div class="cola-now__card"><div class="cola-now__card-h">Scan</div>' + scanStatus + '</div>';
 
       // ---- date filter ----
+      var presetBtn = function (days, label) {
+        return '<button class="cola-btn--ghostbtn cola-btn--sm" data-cola-action="bulk-date-preset" data-cola-days="' + days + '">' + label + '</button>';
+      };
+      var formatOptions = [
+        { v: '', label: 'Auto' + (scanFormat === 'dmy' ? ' (detected: DD/MM/YYYY)' : scanFormat === 'mdy' ? ' (detected: MM/DD/YYYY)' : (scanDone && scan && scan.dateFormatNote ? ' (ambiguous — assuming MM/DD/YYYY)' : ' (detect on scan)')) },
+        { v: 'mdy', label: 'MM/DD/YYYY' },
+        { v: 'dmy', label: 'DD/MM/YYYY' }
+      ];
       var dateCard = '<div class="cola-now__card">' +
         '<div class="cola-now__card-h">Date filter // optional · needs a new scan</div>' +
         '<div class="cola-seg">' +
@@ -3004,6 +3086,11 @@
                 : '') +
             '</div>'
           : '') +
+        (dateActive
+          ? '<div class="cola-io" style="gap:6px;margin-top:6px">' +
+              presetBtn(7, 'Last 7 days') + presetBtn(30, 'Last 30 days') + presetBtn(90, 'Last 90 days') +
+            '</div>'
+          : '') +
         (dateHeaders.length
           ? '<label class="cola-muted" style="font-size:11px;display:flex;gap:6px;align-items:center;margin-top:8px">Date column ' +
               '<select class="cola-input" data-cola-date-col>' +
@@ -3013,10 +3100,25 @@
                 }).join('') +
               '</select></label>'
           : '') +
+        (dateHeaders.length
+          ? '<label class="cola-muted" style="font-size:11px;display:flex;gap:6px;align-items:center;margin-top:6px">Date format ' +
+              '<select class="cola-input" data-cola-date-format>' +
+                formatOptions.map(function (o) {
+                  return '<option value="' + o.v + '"' + (formatPref === (o.v || 'auto') ? ' selected' : '') + '>' + esc(o.label) + '</option>';
+                }).join('') +
+              '</select></label>'
+          : '') +
+        (scanDone && scanFormat
+          ? '<div class="cola-now__meta" style="margin-top:6px">Scan order: ' + (scanFormat === 'dmy' ? 'DD/MM/YYYY' : 'MM/DD/YYYY') +
+              (scan.dateFormatSource === 'override' ? ' (forced)' : ' (detected)') + '.</div>'
+          : '') +
         (dateActive && scanDone && dateStale
           ? '<div class="cola-callout"><span class="cola-callout__bar"></span>Date filter changed — run Scan again to apply it (counts below still reflect the last scan).</div>'
           : '') +
-        (dateActive && scanDone && dateColLabel && !dateStale
+        (formatStale
+          ? '<div class="cola-callout"><span class="cola-callout__bar"></span>Date format changed — run Scan again to apply it.</div>'
+          : '') +
+        (dateActive && scanDone && dateColLabel && !dateStale && !formatStale
           ? '<div class="cola-callout"><span class="cola-callout__bar"></span>Only items ' + esc(dateRangeText) + ' (' + esc(dateColLabel) + ') count as pending' + esc(noDateInfo) + '.</div>'
           : '') +
       '</div>';
@@ -3038,19 +3140,50 @@
       '</div>';
 
       // ---- inactivate run / last-run receipt ----
+      var react = this.bulkReact;
+      var reactActive = !!(react && react.phase);
+      var reactLast = this.bulkReactLast;
+      var lastItems = (last && last.items) || [];
       var runCard = '';
-      if (runActive) {
+      if (reactActive) {
+        runCard = '<div class="cola-now__card"><div class="cola-now__card-h">Re-activating</div>' +
+          '<div class="cola-callout"><span class="cola-callout__bar"></span>' + (react.phase === 'verify' ? 'Verifying re-activations' : 'Re-activating list items') + ' — ' + ((react.done || []).length) + ' of ' + (react.total || '?') + (Object.keys(react.errors || {}).length ? ' · ' + Object.keys(react.errors).length + ' failed' : '') + '. Pause/Resume on the run shelf.</div></div>';
+      } else if (runActive) {
         runCard = '<div class="cola-now__card"><div class="cola-now__card-h">Inactivating</div>' +
           '<div class="cola-callout"><span class="cola-callout__bar"></span>' + (st.phase === 'verify' ? 'Verifying inactivation' : 'Inactivating list items') + ' — ' + ((st.done || []).length) + ' of ' + (st.total || '?') + (errCount ? ' · ' + errCount + ' failed' : '') + '. Pause/Resume on the run shelf.</div></div>';
       } else if (last) {
         var errs = Object.keys(last.errors || {}).length;
+        var reactNote = '';
+        if (reactLast) {
+          var rerrs = Object.keys(reactLast.errors || {}).length;
+          reactNote = '<div class="cola-now__meta" style="margin-top:6px">Re-activated ' + (reactLast.reactivated || 0) + ' of ' + (reactLast.total || 0) +
+            (rerrs ? ' · ' + rerrs + ' failed' : '') + (reactLast.unactionable ? ' · ' + reactLast.unactionable + ' not found' : '') + '.</div>';
+        }
+        var reactAction = '';
+        if (lastItems.length) {
+          if (this.bulkReactConfirm) {
+            reactAction = '<div class="cola-callout"><span class="cola-callout__bar"></span>Re-activate <b>' + lastItems.length + '</b> item(s)? Items deleted since the run will be skipped and reported.</div>' +
+              '<div class="cola-io" style="gap:6px">' +
+                '<button class="cola-btn--sec" data-cola-action="bulk-react-start">Re-activate ' + lastItems.length + ' item(s)</button>' +
+                '<button class="cola-btn--ghostbtn" data-cola-action="bulk-react-confirm-cancel">Cancel</button>' +
+              '</div>';
+          } else {
+            reactAction = '<button class="cola-btn--ghostbtn" data-cola-action="bulk-react-confirm">Re-activate ' + lastItems.length + ' item(s)</button>';
+          }
+        } else if (last.itemsTruncated) {
+          reactAction = '<div class="cola-now__meta" style="margin-top:6px">The item list was truncated at ' + (lastItems.length || 2000) + ' — re-activate is unavailable.</div>';
+        } else if (last.total) {
+          reactAction = '<div class="cola-now__meta" style="margin-top:6px">This run predates re-activate (no item list recorded).</div>';
+        }
         runCard = '<div class="cola-now__card"><div class="cola-now__card-h">Last run</div>' +
-          '<div class="cola-ok">' + ic('checkCircle', 'ic--sm') + '<span>' + (last.inactivated || 0) + ' of ' + (last.total || 0) + ' inactivated' + (last.scope === 'single' && last.scopePage != null ? ' (page ' + last.scopePage + ')' : '') + (last.dateRange ? ' · ' + esc(last.dateRange) : '') + (errs ? ' · ' + errs + ' failed' : '') + '.</span></div></div>';
+          '<div class="cola-ok">' + ic('checkCircle', 'ic--sm') + '<span>' + (last.inactivated || 0) + ' of ' + (last.total || 0) + ' inactivated' + (last.scope === 'single' && last.scopePage != null ? ' (page ' + last.scopePage + ')' : '') + (last.dateRange ? ' · ' + esc(last.dateRange) : '') + (errs ? ' · ' + errs + ' failed' : '') + '.</span></div>' +
+          reactNote + reactAction +
+        '</div>';
       } else if (scanDone && pending === 0) {
         runCard = '<div class="cola-now__card"><div class="cola-now__card-h">Inactivate</div><div class="cola-muted">Nothing pending — 0 items to inactivate.</div></div>';
       }
 
-      var warn = '<div class="cola-callout"><span class="cola-callout__bar"></span>Unchecks each item\u2019s Active box and clicks Save. Reversible: items can be re-activated later.</div>';
+      var warn = '<div class="cola-callout"><span class="cola-callout__bar"></span>Unchecks each item\u2019s Active box and clicks Save. Reversible: the last run records its item list so it can be re-activated in one go.</div>';
 
       return '<div class="cola-now__main">' + eyebrow + title + scopeCard + scanCard + dateCard + junkCard + runCard + warn + '</div>';
     },
@@ -3058,10 +3191,13 @@
     renderBulkSide() {
       var scan = this.bulkScan;
       var st = this.bulkState;
+      var react = this.bulkReact;
+      var reactActive = !!(react && react.phase);
       var scanDone = !!(scan && scan.done);
       var scanActive = !!(scan && !scan.done);
       var runActive = !!(st && st.phase);
       var pending = scanDone ? ((scan.totals || {}).pending || 0) : 0;
+      var lastItems = (this.bulkLast && this.bulkLast.items) || [];
       var dateF = Object.assign({ mode: 'all', from: '', to: '' }, this.bulkDateFilter || {});
       function fmtInput(v) {
         var m2 = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -3077,13 +3213,20 @@
         (scanFilter.mode !== dateF.mode || scanFilter.from !== dateF.from || scanFilter.to !== dateF.to);
       // the sidebar is the roll of ACTIONS — scope, filters and receipt live in the main column
       var go = '<button class="cola-btn--go" data-cola-action="bulk-inactivate"' +
-        (scanDone && pending > 0 && !runActive ? '' : ' disabled') + '>' +
+        (scanDone && pending > 0 && !runActive && !reactActive ? '' : ' disabled') + '>' +
         (pending > 0 ? 'Inactivate ' + pending + ' item' + (pending === 1 ? '' : 's') : 'Inactivate') +
         (scan && scan.scope === 'single' && scan.scopePage != null ? ' · page ' + scan.scopePage : '') +
         '<span class="cola-go-kbd">↵</span></button>';
+      var reactGo = '';
+      if (reactActive) {
+        reactGo = '<button class="cola-btn--sec" data-cola-action="bulk-react-cancel">Cancel re-activate</button>';
+      } else if (lastItems.length && !runActive) {
+        reactGo = '<button class="cola-btn--ghostbtn" data-cola-action="bulk-react-confirm">Re-activate ' + lastItems.length + ' item(s)</button>';
+      }
       return '<div class="cola-card">' +
           '<div class="cola-now__card-h">ACTIONS</div>' +
           go +
+          reactGo +
           (scanActive
             ? '<button class="cola-btn--sec" data-cola-action="bulk-scan-cancel">Cancel scan</button>' +
               '<button class="cola-btn--ghostbtn" data-cola-action="bulk-resume">Resume</button>'
@@ -3999,6 +4142,9 @@
           if (area !== 'local') return;
           Object.keys(changes).forEach(function (k) {
             if (k === KEYS.crawl || k === KEYS.pagePaste || k === KEYS.bulkScan || k === KEYS.bulkState ||
+                k === KEYS.bulkLast || k === KEYS.bulkReact || k === KEYS.bulkReactLast ||
+                k === KEYS.bulkScope || k === KEYS.bulkDateFilter || k === KEYS.bulkDateCol ||
+                k === KEYS.bulkDateFormat || k === KEYS.bulkJunkFilter ||
                 k === KEYS.personBulk || k === KEYS.personPaste || k === KEYS.module || k === KEYS.page ||
                 k === KEYS.person || k === KEYS.branding || k === KEYS.history || k === KEYS.presets ||
                 k === KEYS.faqSnapshot || k === KEYS.faqSelection || k === KEYS.faqRun || k === KEYS.faqLast ||

@@ -2362,6 +2362,47 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
         }
       })();
       return true; // async
+    } else if (request.action === 'BULK_REACTIVATE_START') {
+      // v0.12.0: re-activate the recorded items of the last inactivate run.
+      (async () => {
+        try {
+          if (!window.Q4BulkInact) throw new Error('Bulk module not loaded. Reload the page.');
+          const st = await window.Q4BulkInact.startReactivate(request.owner || null, request.items || []);
+          sendResponse({ success: true, total: st.total });
+          // Fire-and-forget: stepping navigates (response already sent).
+          try { await window.Q4BulkInact.resumeBulk(); }
+          catch (stepErr) {
+            try { Q4Cloner.showToast('Re-activate failed: ' + String((stepErr && stepErr.message) || stepErr), 'warn'); } catch (_) {}
+            try { window.Q4BulkInact.hideOverlay(); } catch (_) {}
+          }
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'BULK_REACTIVATE_STATUS') {
+      (async () => {
+        try {
+          if (!window.Q4BulkInact) throw new Error('Bulk module not loaded.');
+          sendResponse({ success: true, state: await window.Q4BulkInact.getReactState() });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
+    } else if (request.action === 'BULK_REACTIVATE_CANCEL') {
+      (async () => {
+        try {
+          if (window.Q4BulkInact) {
+            await window.Q4BulkInact.cancelReactState();
+            try { window.Q4BulkInact.hideOverlay(); } catch (_) {}
+          }
+          sendResponse({ success: true });
+        } catch (e) {
+          sendResponse({ success: false, error: String((e && e.message) || e) });
+        }
+      })();
+      return true; // async
     } else if (request.action === 'BULK_RESUME') {
       // v0.8.5: manual recovery lever — re-run scan/inactivate resume now.
       (async () => {
