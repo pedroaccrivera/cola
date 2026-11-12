@@ -4,15 +4,16 @@
 **Plan:** `docs/redesign/` (`README` + `01-format-decision` … `08-selective-injection-and-dry-run`).
 **Branch:** `feat/dev-dock-0.13` (branched from `design/sidepanel-redesign`).
 
-> **Current state:** `main` @ v0.17.1. The **UI.V6 overhaul branch**
+> **Current state:** `main` @ v0.17.2. The **UI.V6 overhaul branch**
 > (`feat/ui-v6-0.16`) shipped P0–P5 as sequential patch bumps **`0.15.10` →
 > `0.15.14`**, completed by the F1–F9 series (`0.15.15` → `0.15.32`) plus the
 > post-series fixes `0.15.33`/`0.15.34` (FAQ origin detection, page-scoped pins,
 > page scans ignoring the dock UI). The feature minors that follow are indexed in
 > [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md): **`0.17.0` Bulk is
-> shipped** (date order + re-activate) with the follow-up fix `0.17.1` (**Cola
-> shortcuts are `c` chords — the browser keeps ⌘/Ctrl**); `0.18.0` (Audit undo)
-> and `0.19.0` (FAQ v2) are planned.
+> shipped** (date order + re-activate) with the follow-up fixes `0.17.1`–`0.17.2`
+> (**Cola shortcuts are ⇧⇧ chords — the browser keeps ⌘/Ctrl, and the second
+> Shift raises a cheat-sheet toast**); `0.18.0` (Audit undo) and `0.19.0` (FAQ v2)
+> are planned.
 >
 > **Version note:** the history jumps from 0.15.6 to 0.15.9. The 0.15.7 and
 > 0.15.8 builds were intermediate releases folded into 0.15.9 (the branding
@@ -949,6 +950,48 @@ errors.
 - `npm run release` builds `cola-0.15.9.zip`; manifest reports `0.15.9`.
 
 ---
+
+## Post-series fix — `0.17.2` — shortcuts are ⇧⇧ chords (double Shift)
+
+**Problem.** `0.17.1` replaced the browser-hijacking `⌘K`/`⌘F` with a held `c`
+modifier. Holding `c` was still awkward: it collided with the letter itself (a
+`c` tap had to be interpreted as the modifier) and the "hold then tap" model was
+easy to misfire.
+
+**Design.** The modifier is now **both Shifts pressed together** (left + right),
+and the chord keys are mapped by physical `code` so caps/layout cannot break
+them.
+
+| Chord | Action |
+|---|---|
+| `⇧⇧` `K` | command palette |
+| `⇧⇧` `F` | Library search |
+| `⇧⇧` `C` | primary Copy |
+| `⇧⇧` `V` | primary Paste |
+| `⇧⇧` `N` / `L` / `A` | Now / Library / Activity |
+| `esc` | close menu/palette, collapse |
+
+The moment the **second** Shift goes down, a cheat-sheet toast
+(`#q4chord-hint`, `position: fixed` on `document.body` so it is visible while the
+dock is collapsed or docked to the side) lists every chord — one row per key,
+like the command panel — with gated commands dimmed rather than hidden.
+Releasing `⇧⇧` without tapping a chord **opens the command palette**; because the
+palette is an in-dock overlay, a collapsed dock expands first (the requirement is
+"the panel opens even when collapsed", not "without expanding").
+
+Guards: Shift is never intercepted while an editable target has focus (browser,
+CMS or dock fields), so capitals keep working; auto-repeat is ignored; a chord
+fires only when its palette command is enabled (a disabled `⇧⇧V` cannot start a
+paste); a fired chord dismisses the toast and does not also open the palette;
+`esc` and window `blur` dismiss the toast.
+
+**Verification.** `v6-shell-smoke` asserts the toast appears on the second Shift
+with 5 rows whose dimming matches the command gates, that `⇧⇧` alone opens the
+palette (and expands a collapsed dock), that a fired chord does not leave the
+palette open, that the chord is inert while an input has focus, that a repeated
+keydown cannot re-fire, and that ⌘F/⌘K/Ctrl+F are still untouched. **10/10
+harnesses green**; `preview-v6.html?chord=1` renders the toast for screenshots;
+release `0.17.2`.
 
 ## Post-series fix — `0.17.1` — Cola shortcuts are chords (`c` as the modifier)
 

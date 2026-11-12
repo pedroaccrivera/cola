@@ -126,7 +126,7 @@
     { id: 'library', icon: 'books', label: 'Library' }
   ];
 
-  // V6 destinations (doc 14 §7): the 8 surfaces fold into 3, plus the `c`+`k` palette.
+  // V6 destinations (doc 14 §7): the 8 surfaces fold into 3, plus the ⇧⇧ chord set.
   var NAV = [
     { id: 'now', label: 'Now' },
     { id: 'library', label: 'Library' },
@@ -1972,16 +1972,17 @@
         document.addEventListener('mousemove', move);
         document.addEventListener('mouseup', up);
       });
-      // Cola shortcuts are CHORDS — never the browser's own modifiers. Hold `c`
-      // and tap the key: `c`+`k` command palette, `c`+`f` library search,
-      // `c`+`c` copy, `c`+`v` paste. ⌘/Ctrl/Alt stay with the browser/page, and
-      // the whole chord is inert while any input (browser, page or dock) has
-      // focus, so typing a literal "c" is always safe.
-      this._chordHeld = false;
-      this._goPrefix = false;
+      // Cola shortcuts are ⇧⇧ chords — never the browser's modifiers. Press
+      // BOTH Shifts: a toast lists every chord (like the command panel), then
+      // tap the key. Releasing ⇧⇧ without tapping opens the command palette,
+      // even while the dock is collapsed. Nothing happens while an input has
+      // focus, so Shift keeps producing capitals in browser/page fields.
+      this._shiftL = false;
+      this._shiftR = false;
+      this._chordArmed = false;
       var self = this;
       // Only fire a chord when the matching palette command is enabled (a
-      // stray `c`+`v` must never start a destructive paste/inactivate).
+      // stray ⇧⇧V must never start a destructive paste/inactivate).
       function runEnabled(id) {
         var cmds = self.paletteCommands();
         for (var i = 0; i < cmds.length; i++) {
@@ -1992,50 +1993,59 @@
         }
         return false;
       }
+      // Map by physical key (`code`) so the chord is layout/caps independent;
+      // fall back to `key` when a synthetic event carries no code.
+      function chordKey(e) {
+        var c = e.code || '';
+        if (c.indexOf('Key') === 0 && c.length === 6) return c.slice(3).toLowerCase();
+        return (e.key || '').toLowerCase();
+      }
       var CHORD = {
-        k: function () { self.togglePalette(); },
+        k: function () { self.openPalette(); },
         f: function () { self.openLibrarySearch(); },
-        v: function () { return runEnabled('paste'); }
+        c: function () { return runEnabled('copy'); },
+        v: function () { return runEnabled('paste'); },
+        n: function () { self.setDestination('now'); },
+        l: function () { self.setDestination('library'); },
+        a: function () { self.setDestination('activity'); }
       };
+      function shiftSide(e) {
+        if (e.code === 'ShiftLeft' || e.location === 1) return 'l';
+        if (e.code === 'ShiftRight' || e.location === 2) return 'r';
+        return null;
+      }
       d.addEventListener('input', (e) => {
         if (e.target && e.target.matches && e.target.matches('[data-cola-palette-input]')) this.paletteInput(e.target.value);
         else if (e.target && e.target.matches && e.target.matches('[data-cola-lib-search]')) this.libSearchInput(e.target.value);
       });
       document.addEventListener('keydown', (e) => {
         if (!this.el) return;
-        // Auto-repeat while `c` is held must not re-fire the chord (holding the
-        // modifier is the whole point, so the browser repeats it).
+        // Auto-repeat must not re-fire anything (holding ⇧⇧ is the point).
         if (e.repeat) return;
         var key = (e.key || '').toLowerCase();
         var t = e.target;
         var editable = !!(t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName || '')));
-        // A modifier means the user is talking to the browser or the page.
-        if (e.metaKey || e.ctrlKey || e.altKey) {
-          this._chordHeld = false;
-          this._goPrefix = false;
-          return;
-        }
-        if (key === 'escape' && this.state.ctxMenuOpen) { e.preventDefault(); this.closeCtxMenu(); return; }
-        if (key === 'c') {
-          if (!editable) {
-            if (this._chordHeld) { e.preventDefault(); this._chordHeld = false; runEnabled('copy'); }
-            else this._chordHeld = true;
+        // Both Shifts arm the chord. An editable target is never touched:
+        // Shift must keep typing capitals in browser, CMS and dock fields.
+        if (key === 'shift') {
+          if (editable) return;
+          var side = shiftSide(e);
+          if (!side) return;
+          if (side === 'l') this._shiftL = true; else this._shiftR = true;
+          if (this._shiftL && this._shiftR && !this._chordArmed) {
+            this._chordArmed = true;
+            this.showChordHint();
           }
           return;
         }
-        if (this._chordHeld && !editable) {
-          var chord = CHORD[key];
-          // The hold survives a chord, so one `c` can fire several actions;
-          // only the `c`+`c` copy consumes the key.
-          if (chord) { e.preventDefault(); chord(); return; }
+        // A modifier means the user is talking to the browser or the page.
+        if (e.metaKey || e.ctrlKey || e.altKey) { this.dismissChord(); return; }
+        if (key === 'escape' && this.state.ctxMenuOpen) { e.preventDefault(); this.closeCtxMenu(); return; }
+        if (this._chordArmed && !editable) {
+          if (key === 'escape') { this.dismissChord(); return; }
+          var fn = CHORD[chordKey(e)];
+          if (fn) { e.preventDefault(); this.dismissChord(); fn(); return; }
         }
-        // `g` + n/l/a navigates (documented in the palette rows).
-        if (this._goPrefix && !editable) {
-          var dest = { n: 'now', l: 'library', a: 'activity' }[key];
-          this._goPrefix = false;
-          if (dest) { e.preventDefault(); this.setDestination(dest); return; }
-        }
-        if (key === 'g' && !editable && !this._chordHeld) { this._goPrefix = true; return; }
         if (!this.state.paletteOpen) return;
         if (key === 'escape') { e.preventDefault(); this.closePalette(); }
         else if (key === 'arrowdown') { e.preventDefault(); this.paletteMove(1); }
@@ -2047,9 +2057,19 @@
         }
       });
       document.addEventListener('keyup', (e) => {
-        if ((e.key || '').toLowerCase() === 'c') this._chordHeld = false;
+        var key = (e.key || '').toLowerCase();
+        if (key === 'shift') {
+          var side = shiftSide(e);
+          if (side === 'l') this._shiftL = false;
+          else if (side === 'r') this._shiftR = false;
+          else { this._shiftL = false; this._shiftR = false; }
+        } else {
+          return;
+        }
+        // ⇧⇧ alone (no chord tapped) opens the command palette.
+        if (this._chordArmed) { this.dismissChord(); this.openPalette(); }
       });
-      window.addEventListener('blur', () => { this._chordHeld = false; this._goPrefix = false; });
+      window.addEventListener('blur', () => this.dismissChord());
       window.addEventListener('resize', () => { this.setHeight(this.state.height); this.render(); });
     },
 
@@ -2058,7 +2078,7 @@
       var ctx = this.ctxData;
       var run = this.run;
 
-      // collapsed bar (screen 11): LED + wordmark + mono context line · c+K / paste / collapse
+      // collapsed bar (screen 11): LED + wordmark + mono context line · ⇧⇧K / paste / collapse
       var canPaste = this.canPrimaryPaste();
       var canCopy = this.canPrimaryCopy();
       var bar =
@@ -2075,17 +2095,17 @@
           '<span class="cola-grow"></span>' +
           '<button class="cola-bar__hint" data-cola-action="primary-copy" title="Copy here"' + (canCopy ? '' : ' disabled') + '>⧉ copy</button>' +
           '<button class="cola-bar__hint" data-cola-action="primary-paste" title="Paste here"' + (canPaste ? '' : ' disabled') + '>↵ paste</button>' +
-          '<button class="cola-kbdbtn" data-cola-action="palette" title="Command palette (hold c, tap K)" aria-label="Command palette">c K</button>' +
+          '<button class="cola-kbdbtn" data-cola-action="palette" title="Command palette (⇧⇧ then K)" aria-label="Command palette">⇧⇧ K</button>' +
           '<button class="cola-bar__hint cola-bar__hint--dim" data-cola-action="collapse" title="Collapse dock">esc collapse</button>' +
         '</div>';
 
-      // V6 masthead (screens 01–03): wordmark + LED context chip + c+K (+ quiet window controls)
+      // V6 masthead (screens 01–03): wordmark + LED context chip + ⇧⇧K (+ quiet window controls)
       var mast =
         '<div class="cola-mast">' +
           '<span class="cola-mast__brand"><span class="cola-wordmark">cola</span></span>' +
           this.ctxChipHTML() +
           '<span class="cola-grow"></span>' +
-          '<button class="cola-kbdbtn" data-cola-action="palette" title="Command palette (hold c, tap K)" aria-label="Command palette">c K</button>' +
+          '<button class="cola-kbdbtn" data-cola-action="palette" title="Command palette (⇧⇧ then K)" aria-label="Command palette">⇧⇧ K</button>' +
           '<button class="cola-iconbtn cola-iconbtn--ghost" data-cola-action="dock-mode" title="' + (this.state.mode === 'right' ? 'Dock to bottom' : 'Dock to side') + '" aria-label="Toggle dock position">' + ic(this.state.mode === 'right' ? 'splitHorizontal' : 'sidebarSimple', 'ic--sm') + '</button>' +
           '<button class="cola-iconbtn cola-iconbtn--ghost" data-cola-action="detach" title="Detach to a window" aria-label="Detach to a window">' + ic('squareOut', 'ic--sm') + '</button>' +
           '<button class="cola-iconbtn cola-iconbtn--ghost" data-cola-action="collapse" title="Collapse dock" aria-label="Collapse dock">' + ic('caretDown', 'ic--sm') + '</button>' +
@@ -2283,7 +2303,7 @@
       return null;
     },
 
-    // ---------- command palette (`c`+`k`, doc 14 §7) ----------
+    // ---------- command palette (⇧⇧ K, doc 14 §7) ----------
     // Registry of everything the dock can do on this context; the palette is the
     // backstop so no capability becomes unreachable in the 8→3 reorg.
     paletteCommands() {
@@ -2293,8 +2313,8 @@
       var canPaste = this.canPrimaryPaste();
       var canCopy = this.canPrimaryCopy();
       var cmds = [];
-      cmds.push({ id: 'copy', label: pl.copy, kbd: 'c C', enabled: canCopy, run: function () { self.primaryCopy(); } });
-      cmds.push({ id: 'paste', label: pl.paste, kbd: 'c V', enabled: canPaste, run: function () { self.primaryPaste(); } });
+      cmds.push({ id: 'copy', label: pl.copy, kbd: '⇧⇧ C', enabled: canCopy, run: function () { self.primaryCopy(); } });
+      cmds.push({ id: 'paste', label: pl.paste, kbd: '⇧⇧ V', enabled: canPaste, run: function () { self.primaryPaste(); } });
       if (this.lanes.module) cmds.push({ id: 'groups', label: 'Choose field groups', run: function () { self.setNowView('fieldsheet'); } });
       if (k === 'page') {
         cmds.push({ id: 'dry-run', label: 'Dry run', run: function () { self.pageDryRun(); } });
@@ -2311,9 +2331,9 @@
       if (k === 'faqlist' || k === 'faqedit' || k === 'faqnew' || k === 'faqquestion') {
         cmds.push({ id: 'faq-build', label: 'Build FAQ', run: function () { self.faqBuildStart(); } });
       }
-      cmds.push({ id: 'open-now', label: 'Open Now', kbd: 'G N', run: function () { self.setDestination('now'); } });
-      cmds.push({ id: 'open-library', label: 'Open Library', kbd: 'G L', run: function () { self.setDestination('library'); } });
-      cmds.push({ id: 'open-activity', label: 'Open Activity', kbd: 'G A', run: function () { self.setDestination('activity'); } });
+      cmds.push({ id: 'open-now', label: 'Open Now', kbd: '⇧⇧ N', run: function () { self.setDestination('now'); } });
+      cmds.push({ id: 'open-library', label: 'Open Library', kbd: '⇧⇧ L', run: function () { self.setDestination('library'); } });
+      cmds.push({ id: 'open-activity', label: 'Open Activity', kbd: '⇧⇧ A', run: function () { self.setDestination('activity'); } });
       cmds.push({ id: 'export', label: 'Export JSON', run: function () { self.exportJson(); } });
       cmds.push({ id: 'import-json', label: 'Import JSON', run: function () { self.openLibraryImport(); } });
       cmds.push({ id: 'load-preset', label: 'Load preset', run: function () { self.gotoLibraryPresets(); } });
@@ -2355,12 +2375,68 @@
       '</div>';
     },
     openPalette() {
+      // The palette is an overlay inside the dock, so a collapsed dock has no
+      // room for it: expand first (⇧⇧ must open the palette from anywhere).
+      if (this.state.collapsed) this.setCollapsed(false);
       this.state.paletteOpen = true;
       this.state.paletteQuery = '';
       this.state.paletteIndex = 0;
       this.render();
       var inp = this.el && this.el.querySelector('[data-cola-palette-input]');
       if (inp) { try { inp.focus(); } catch (_) {} }
+    },
+    // ---------- ⇧⇧ chord hint (the cheat-sheet toast) ----------
+    // Shown the moment both Shifts are down: one row per chord, dimmed when the
+    // command is disabled. It lives on document.body with fixed positioning so
+    // it is visible even while the dock is collapsed or docked to the side —
+    // hence the hardcoded colors (the --cola-* tokens are scoped to .cola-dock).
+    chordRows() {
+      var pl = this.primaryLabels();
+      var cmds = this.paletteCommands();
+      function on(id) {
+        for (var i = 0; i < cmds.length; i++) if (cmds[i].id === id) return cmds[i].enabled !== false;
+        return false;
+      }
+      return [
+        { k: 'K', label: 'Command palette', on: true },
+        { k: 'F', label: 'Library search', on: true },
+        { k: 'C', label: pl.copy, on: on('copy') },
+        { k: 'V', label: pl.paste, on: on('paste') },
+        { k: 'N / L / A', label: 'Now · Library · Activity', on: true }
+      ];
+    },
+    showChordHint() {
+      try {
+        var host = document.getElementById('q4chord-hint');
+        if (!host) {
+          host = el('div', 'q4chord-hint');
+          host.id = 'q4chord-hint';
+          host.setAttribute('role', 'status');
+          (document.body || document.documentElement).appendChild(host);
+        }
+        host.innerHTML = '<div class="q4chord-hint__head">' +
+            '<span class="q4chord-hint__keys">\u21e7 \u21e7</span>' +
+            '<span class="q4chord-hint__t">Cola commands</span>' +
+            '<span class="q4chord-hint__note">release for the palette</span>' +
+          '</div>' +
+          this.chordRows().map(function (r) {
+            return '<div class="q4chord-hint__row' + (r.on ? '' : ' is-off') + '">' +
+              '<span class="q4chord-hint__k">' + esc(r.k) + '</span>' +
+              '<span class="q4chord-hint__l">' + esc(r.label) + '</span></div>';
+          }).join('');
+      } catch (_) {}
+    },
+    hideChordHint() {
+      try {
+        var host = document.getElementById('q4chord-hint');
+        if (host) host.remove();
+      } catch (_) {}
+    },
+    dismissChord() {
+      this._chordArmed = false;
+      this._shiftL = false;
+      this._shiftR = false;
+      this.hideChordHint();
     },
     closePalette() {
       if (!this.state.paletteOpen) return;
@@ -2487,7 +2563,7 @@
             '<h2 class="cola-now__empty-title">Nothing copied yet.</h2>' +
             '<p class="cola-now__empty-sub">Copy a module from any page — Cola holds one payload at a time.</p>' +
             '<button class="cola-btn--go cola-btn--go-inline" data-cola-action="primary-copy"' + (this.canPrimaryCopy() ? '' : ' disabled') + '>' + esc(pl.copy) + ' here</button>' +
-            '<p class="cola-keyhints">c F&nbsp;&nbsp;search the library&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;c K&nbsp;&nbsp;commands</p>' +
+            '<p class="cola-keyhints">⇧⇧&nbsp;&nbsp;commands &amp; search</p>' +
           '</div>' +
         '</div>' +
       '</div>';
@@ -3999,7 +4075,7 @@
       '</section>';
     },
 
-    // ---------- library search (`c`+`f`, F8): filters the vault's records ----------
+    // ---------- library search (⇧⇧ F, F8): filters the vault's records ----------
     openLibrarySearch() {
       this.state.destination = 'library';
       this.state.libQuery = '';
@@ -4103,7 +4179,7 @@
         '<div class="cola-libsearch">' +
           '<input class="cola-input" type="text" placeholder="Search the vault…" value="' + esc(q) + '" data-cola-lib-search aria-label="Search the library" />' +
           (q ? '<button class="cola-iconbtn" data-cola-action="lib-search-clear" aria-label="Clear search">' + ic('x', 'ic--sm') + '</button>' : '') +
-          '<span class="cola-kbd">c F</span>' +
+          '<span class="cola-kbd">⇧⇧ F</span>' +
         '</div>' +
         '<div class="cola-col__scroll">' +
           '<div id="cola-lib-results">' + this.libResultsHTML() + '</div>' +

@@ -601,7 +601,39 @@ html[data-cola-host] [data-cola-action="collapse"] { display: none !important; }
 .cola-shelf--done { background: var(--cola-sunken); }
 .cola-shelf--done .cola-shelf__label { font-weight: 500; color: var(--cola-text-2); }
 
-/* ⌘K command palette (P3) — overlay centered over the dock */
+/* ⇧⇧ chord cheat-sheet: appended to document.body so it shows while the dock
+   is collapsed or docked to the side — hence hardcoded colors (the --cola-*
+   tokens are scoped to .cola-dock). Mirrors the command-panel rows. */
+.q4chord-hint {
+  position: fixed; left: 16px; bottom: 84px; z-index: 2147483000;
+  min-width: 232px; padding: 10px; border-radius: 12px;
+  background: #14181B; border: 1px solid #353F46;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .55);
+  font: 500 12px/1.4 -apple-system, "Segoe UI", Roboto, system-ui, sans-serif;
+  color: #F2F6F7;
+}
+.q4chord-hint__head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 2px 4px 8px; border-bottom: 1px solid #232B30; margin-bottom: 6px;
+}
+.q4chord-hint__keys {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;
+  font-weight: 700; color: #FFFFFF; background: #4533EE;
+  border-radius: 6px; padding: 2px 7px;
+}
+.q4chord-hint__t { font-weight: 600; letter-spacing: .02em; }
+.q4chord-hint__note { margin-left: auto; font-size: 10px; color: #7E8B94; }
+.q4chord-hint__row { display: flex; align-items: center; gap: 10px; padding: 4px; border-radius: 6px; }
+.q4chord-hint__row.is-off { opacity: .42; }
+.q4chord-hint__k {
+  min-width: 58px; text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+  color: #A9B4BA; background: #1A2024; border: 1px solid #232B30;
+  border-radius: 5px; padding: 2px 6px;
+}
+.q4chord-hint__l { color: #F2F6F7; }
+
+/* command palette (⇧⇧ K) — overlay centered over the dock */
 .cola-palette {
   position: absolute; inset: 0; z-index: 5;
   display: flex; align-items: flex-start; justify-content: center;
