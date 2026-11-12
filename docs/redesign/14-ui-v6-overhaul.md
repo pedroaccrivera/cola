@@ -242,7 +242,15 @@ paste report (N DONE · M ERRORS) as grouprows; sidebar ACTIONS roll (Paste
 person GO with field count, Copy person here, Download images ZIP, Copy
 department, Department ZIP, Paste department, Export/Import) — legacy panel
 retired from Now. Smoke asserts all views including the people block with the
-`isPersonListPage` stub.
+`isPersonListPage` stub. **F6 — bulk V6 view** (`0.15.28`) ✓: dedicated
+Now·listgrid view (F3 pattern) — legend `BULK // N PENDING · range`, scope
+segmented control (This page / All pages, `.cola-seg__btn.on`), scan status card
+(pending/inactive/no-date counts), date filter card (All/Before/Between/After
+seg + date inputs + column override, stale warnings), "Test" junk filter row,
+last-run receipt card; runs point to Pause/Resume on the run shelf. Sidebar
+ACTIONS roll (Inactivate GO count-aware, Scan or Cancel scan/Resume, TARGET ·
+List grid callout). **`bulk-dock-smoke` passes unchanged against the V6 layout**
+— every date/junk assertion survived the re-skin.
 
 ## 10. QA gates (carried + new)
 

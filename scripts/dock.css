@@ -612,6 +612,7 @@ html[data-cola-host] .cola-dock__status-bound { display: none !important; }
   font: inherit; font-size: 11px; padding: 4px 10px; line-height: 14px;
 }
 .cola-seg__btn:hover { background: var(--cola-panel); color: var(--cola-text); }
+.cola-seg__btn.on { background: var(--cola-signal); color: var(--cola-on-signal); }
 
 .cola-previewwell .cola-diffline { display: flex; gap: 8px; font-family: var(--cola-mono); font-size: 11px; line-height: 18px; background: transparent; padding: 0; }
 .cola-previewwell .cola-diffline--add .cola-diffline__s { color: var(--cola-signal-ink); }
