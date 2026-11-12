@@ -371,11 +371,14 @@ html[data-cola-host] .cola-dock__status-bound { display: none !important; }
   color: var(--cola-text); font: inherit; font-size: 12px; line-height: 17px; white-space: nowrap;
 }
 .cola-ctxmenu__item:hover { background: var(--cola-panel-2); }
+.cola-ctxmenu__item.is-on { color: var(--cola-signal-ink); font-weight: 600; background: var(--cola-panel-2); }
 .cola-ctxmenu__item.is-off, .cola-ctxmenu__item:disabled { opacity: .45; cursor: not-allowed; }
+.cola-ctxmenu__sep { height: 1px; background: var(--cola-line); margin: 4px 6px; flex: none; }
 /* inline GO for the empty-state copy CTA */
 .cola-btn--go-inline { width: auto; padding: 0 18px; margin-top: 4px; }
 .cola-ctxchip .cola-chipled { color: var(--cola-signal-ink); flex: none; }
 .cola-ctxchip__kind { color: var(--cola-text-2); }
+.cola-ctxchip__manual { color: var(--cola-amber); font-size: 10px; }
 .cola-ctxchip__sep { color: var(--cola-text-3); }
 .cola-ctxchip__target { color: var(--cola-text); }
 .cola-chipcaret { color: var(--cola-text-3); flex: none; }

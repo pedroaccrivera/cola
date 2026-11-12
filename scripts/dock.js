@@ -31,6 +31,7 @@
     person: 'q4_person_snapshot',
     branding: 'q4_branding_snapshot',
     brandingSel: 'q4_branding_selection',
+    ctxOverride: 'q4_ctx_override',
     history: 'q4_copy_history',
     presets: 'q4_presets',
     crawl: 'q4_page_crawl',
@@ -262,12 +263,13 @@
 
     async refresh() {
       var keys = [KEYS.module, KEYS.page, KEYS.person, KEYS.branding, KEYS.history, KEYS.presets, KEYS.pageSel, KEYS.personBulk, KEYS.personPaste, KEYS.brandingSel, KEYS.bulkScan, KEYS.bulkState, KEYS.bulkLast, KEYS.bulkScope, KEYS.bulkDateFilter, KEYS.bulkDateCol, KEYS.bulkJunkFilter, KEYS.auditLog, KEYS.restorePoints, KEYS.state,
-        KEYS.faqSnapshot, KEYS.faqSelection, KEYS.faqRun, KEYS.faqLast];
+        KEYS.faqSnapshot, KEYS.faqSelection, KEYS.faqRun, KEYS.faqLast, KEYS.ctxOverride];
       var r = await storageGet(keys);
       this.lanes.module = r[KEYS.module] || null;
       this.lanes.page = r[KEYS.page] || null;
       this.lanes.person = r[KEYS.person] || null;
       this.lanes.branding = r[KEYS.branding] || null;
+      this.ctxOverride = r[KEYS.ctxOverride] || null;
       this.history = r[KEYS.history] || [];
       this.presets = r[KEYS.presets] || [];
       this.pageSel = r[KEYS.pageSel] || this.pageSel || null;
@@ -1671,9 +1673,8 @@
         else if (a === 'tab') this.setTab(t.getAttribute('data-cola-tab'));
         else if (a === 'nav') this.setDestination(t.getAttribute('data-cola-nav'));
         else if (a === 'ctx-menu') this.toggleCtxMenu();
-        else if (a === 'ctx-copy') { this.closeCtxMenu(); this.primaryCopy(); }
-        else if (a === 'ctx-paste') { this.closeCtxMenu(); this.primaryPaste(); }
-        else if (a === 'ctx-groups') { this.closeCtxMenu(); this.setNowView('fieldsheet'); }
+        else if (a === 'ctx-switch') { this.closeCtxMenu(); this.setCtxOverride(t.getAttribute('data-cola-kind')); }
+        else if (a === 'ctx-auto') { this.closeCtxMenu(); this.setCtxOverride(null); }
         else if (a === 'ctx-library') { this.closeCtxMenu(); this.setDestination('library'); }
         else if (a === 'ctx-activity') { this.closeCtxMenu(); this.setDestination('activity'); }
         else if (a === 'palette') this.togglePalette();
@@ -1974,11 +1975,13 @@
     // LED context chip (screens 01–03): kind · target ⌄ — the caret is live:
     // clicking opens the context menu (F1).
     ctxChipHTML() {
-      var kind = (this.ctxData && this.ctxData.label) || 'Unknown page';
+      var detectedLabel = (this.ctxData && this.ctxData.label) || 'Unknown page';
+      var kind = this.ctxOverride ? this.nowKindLabel(this.ctxOverride) : detectedLabel;
       var target = this.ctxTarget || '';
       var open = !!this.state.ctxMenuOpen;
-      var chip = '<button class="cola-ctxchip" data-cola-action="ctx-menu" aria-haspopup="menu" aria-expanded="' + open + '" title="Context actions">' + LED_SVG +
+      var chip = '<button class="cola-ctxchip" data-cola-action="ctx-menu" aria-haspopup="menu" aria-expanded="' + open + '" title="Switch function (auto-detect can be wrong)">' + LED_SVG +
         '<span class="cola-ctxchip__kind">' + esc(kind) + '</span>' +
+        (this.ctxOverride ? '<span class="cola-ctxchip__sep">·</span><span class="cola-ctxchip__manual">manual</span>' : '') +
         (target ? '<span class="cola-ctxchip__sep">·</span><span class="cola-ctxchip__target">' + esc(target) + '</span>' : '') +
         '<svg class="cola-chipcaret" width="8" height="5" viewBox="0 0 8 5" aria-hidden="true"><path d="M0 0h8L4 5z" fill="currentColor"/></svg>' +
       '</button>';
@@ -1986,30 +1989,43 @@
       if (open) {
         menu = '<span class="cola-ctxmenu" role="menu">' +
           this.ctxMenuItems().map(function (it) {
-            return '<button class="cola-ctxmenu__item' + (it.enabled === false ? ' is-off' : '') + '" role="menuitem" tabindex="-1"' +
-              ' data-cola-action="' + it.action + '"' + (it.enabled === false ? ' disabled' : '') + '>' + esc(it.label) + '</button>';
+            if (it.sep) return '<span class="cola-ctxmenu__sep"></span>';
+            return '<button class="cola-ctxmenu__item' + (it.enabled === false ? ' is-off' : '') + (it.on ? ' is-on' : '') + '" role="menuitem" tabindex="-1"' +
+              ' data-cola-action="' + it.action + '"' + (it.kind ? ' data-cola-kind="' + it.kind + '"' : '') + (it.enabled === false ? ' disabled' : '') + '>' + esc(it.label) + '</button>';
           }).join('') +
         '</span>';
       }
       return '<span class="cola-ctxwrap">' + chip + menu + '</span>';
     },
 
-    // context menu contents: the same affordances as the palette, filtered by
-    // context (enabled/disabled mirrors primaryLabels/canPaste rules)
+    // context menu contents: the FUNCTION SWITCHER — when auto-detection is
+    // wrong the user pins the function (view) from here; the detected kind is
+    // marked and the active one highlighted. No context actions here (they
+    // live in the action rail and the view sidebar).
     ctxMenuItems() {
-      var k = this.nowKind();
-      var pl = this.primaryLabels();
-      var canPaste = k === 'listgrid'
-        ? !!(this.bulkScan || this.bulkState)
-        : !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
-      var items = [
-        { action: 'ctx-copy', label: pl.copy },
-        { action: 'ctx-paste', label: pl.paste, enabled: canPaste }
-      ];
-      if (this.lanes.module) items.push({ action: 'ctx-groups', label: 'Choose field groups' });
+      var detected = (this.ctxData && this.ctxData.kind) || 'unknown';
+      var active = this.nowKind();
+      var fns = ['module', 'page', 'person', 'branding', 'listgrid', 'faqlist'];
+      var me = this;
+      var items = [];
+      if (this.ctxOverride) items.push({ action: 'ctx-auto', label: 'Auto-detect (' + this.nowKindLabel(detected) + ')' });
+      fns.forEach(function (k) {
+        items.push({
+          action: 'ctx-switch', kind: k,
+          label: me.nowKindLabel(k) + (k === detected ? ' · detected' : ''),
+          on: k === active
+        });
+      });
+      items.push({ sep: true });
       items.push({ action: 'ctx-library', label: 'Open Library' });
       items.push({ action: 'ctx-activity', label: 'Open Activity' });
       return items;
+    },
+    async setCtxOverride(kind) {
+      var ok = ['module', 'page', 'person', 'branding', 'listgrid', 'faqlist'];
+      this.ctxOverride = ok.indexOf(kind) >= 0 ? kind : null;
+      await storageSet({ [KEYS.ctxOverride]: this.ctxOverride });
+      this.render();
     },
     toggleCtxMenu() { this.state.ctxMenuOpen = !this.state.ctxMenuOpen; this.render(); },
     closeCtxMenu() { if (!this.state.ctxMenuOpen) return; this.state.ctxMenuOpen = false; this.render(); },
@@ -2211,6 +2227,9 @@
     },
 
     nowKind() {
+      // manual override wins: the user can pin the function when auto-detection
+      // is wrong (context chip menu). Null → trust the CMS-detected kind.
+      if (this.ctxOverride) return this.ctxOverride;
       var k = (this.ctxData && this.ctxData.kind) || 'unknown';
       return k === 'unknown' ? this.inferNowKind() : k;
     },

@@ -250,7 +250,15 @@ seg + date inputs + column override, stale warnings), "Test" junk filter row,
 last-run receipt card; runs point to Pause/Resume on the run shelf. Sidebar
 ACTIONS roll (Inactivate GO count-aware, Scan or Cancel scan/Resume, TARGET ·
 List grid callout). **`bulk-dock-smoke` passes unchanged against the V6 layout**
-— every date/junk assertion survived the re-skin.
+— every date/junk assertion survived the re-skin. **Context chip = function
+switcher** (`0.15.29`) ✓: the chip menu no longer lists the detected context's
+options (Copy/Paste live in the rail and the view sidebar) — it lists the six
+functions (Module/Page/Person/Branding/List grid/FAQ list) with the detected
+one marked and the active one highlighted, plus Library/Activity navigation.
+Picking one persists `q4_ctx_override`, which `nowKind()` honours (view routing
++ rail/primary actions follow the pinned function); the chip shows the pinned
+function with a `manual` tag and an `Auto-detect (detected label)` row returns
+control to detection. Smoke drives the full switch → pin → auto-reset cycle.
 
 ## 10. QA gates (carried + new)
 
