@@ -190,6 +190,18 @@ bump, `dist/unpacked` is re-extracted from the fresh zip so the local
   enabled with a foreign `faqlist` pin seeded; `v6-shell-smoke` asserts a
   foreign pin and a legacy string pin are dropped. → `0.15.33`.
 
+### Post-series fix — Capture FAQ opened the dock chip
+- Bug: “Capture FAQ” opened the context chip's function menu. The engine's
+  `expandAll()` clicks every `[aria-expanded="false"]` to reveal accordions,
+  and the dock's own context chip matches that selector.
+- Fix: page scans and synthetic expansion skip the extension's own UI
+  (`qaPage`/`qPage` over `#cola-dock-root`, `.cola-dock`, the toast host, the
+  picker overlay and the palette), applied in `expandAll`,
+  `detectOriginGroups` and `detectSectionedGroups`.
+- **Accept**: `faq-capture` asserts `expandAll()` never clicks a dock chip and
+  the dock markup is not detected as FAQ; `faq-dock-smoke` clicks the rail
+  Capture FAQ and asserts the context menu stays closed. → `0.15.34`.
+
 ## 5. Sequencing
 
 F1 + F2 (module core is the daily driver) → F3 (branding, user-reported pain) →

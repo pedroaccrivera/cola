@@ -91,6 +91,22 @@
   function qa(sel, root) {
     try { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); } catch (_) { return []; }
   }
+  // The dock, its palette, the toast host and the picker overlay live in the
+  // SAME page as the origin content. Page scans and synthetic expansion must
+  // never touch the extension's own UI: expandAll() clicking the dock's context
+  // chip (aria-expanded="false") would open its function menu instead of the
+  // page's accordions — and the chip would be captured as FAQ content.
+  var EXT_UI_SEL = '#cola-dock-root, .cola-dock, #q4faq-toast-host, .q4faq-toast-host, .q4faq-pick, .cola-palette';
+  function isExtUi(el) {
+    try { return !!(el && el.closest && el.closest(EXT_UI_SEL)); } catch (_) { return false; }
+  }
+  function qaPage(sel, root) {
+    return qa(sel, root).filter(function (el) { return !isExtUi(el); });
+  }
+  function qPage(sel, root) {
+    var list = qaPage(sel, root);
+    return list.length ? list[0] : null;
+  }
   function byId(id) {
     try { return document.getElementById(id); } catch (_) { return null; }
   }
@@ -686,7 +702,7 @@
     }
 
     // 1. Q4 Evergreen FAQ widget
-    var modules = qa('.evergreen-faq');
+    var modules = qaPage('.evergreen-faq');
     modules.forEach(function (m, i) {
       var items = qa('.evergreen-faq-item', m);
       if (!items.length) return;
@@ -708,7 +724,7 @@
     if (groups.length) return { mode: 'auto', groups: groups, skippedEmpty: skippedEmpty };
 
     // 2. <details> blocks
-    var details = qa('details');
+    var details = qaPage('details');
     if (details.length >= 2) {
       var questions2 = usable(details.map(function (d, j) {
         var summary = d.querySelector('summary');
@@ -729,7 +745,7 @@
     }
 
     // 3. definition lists
-    var dl = q('dl');
+    var dl = qPage('dl');
     if (dl) {
       var dts = qa('dt', dl);
       var dds = qa('dd', dl);
@@ -757,7 +773,7 @@
     }
 
     // 5. aria-expanded toggles with a panel
-    var toggles = qa('[aria-expanded]');
+    var toggles = qaPage('[aria-expanded]');
     if (toggles.length >= 2) {
       var raw4 = [];
       toggles.forEach(function (t, j) {
@@ -786,8 +802,8 @@
   /** Expand collapsed FAQ widgets before capturing. */
   async function expandAll() {
     var changed = 0;
-    qa('details:not([open])').forEach(function (d) { try { d.open = true; changed++; } catch (_) {} });
-    qa('[aria-expanded="false"]').forEach(function (b) {
+    qaPage('details:not([open])').forEach(function (d) { try { d.open = true; changed++; } catch (_) {} });
+    qaPage('[aria-expanded="false"]').forEach(function (b) {
       try { b.click(); changed++; } catch (_) {}
     });
     if (changed) {
@@ -1201,7 +1217,7 @@
    */
   function detectSectionedGroups(pageTitle) {
     var candidates = [];
-    qa('h1,h2,h3,h4,h5,h6,[role="heading"]').forEach(function (h) {
+    qaPage('h1,h2,h3,h4,h5,h6,[role="heading"]').forEach(function (h) {
       var cur = h;
       for (var depth = 0; depth < 4 && cur && cur !== document.body; depth++) {
         var parent = cur.parentElement;

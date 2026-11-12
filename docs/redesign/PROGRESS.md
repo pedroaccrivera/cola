@@ -951,7 +951,7 @@ Index and sequencing: [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md). Rema
 
 | Milestone | Spec | Theme |
 |---|---|---|
-| `0.16.0` | [`14-ui-v6-overhaul.md`](14-ui-v6-overhaul.md) | UI.V6 overhaul — shipped as the sequential patches `0.15.10`–`0.15.14`, completed by `0.15.15`–`0.15.33` (see the UI.V6 section above) |
+| `0.16.0` | [`14-ui-v6-overhaul.md`](14-ui-v6-overhaul.md) | UI.V6 overhaul — shipped as the sequential patches `0.15.10`–`0.15.14`, completed by `0.15.15`–`0.15.34` (see the UI.V6 section above) |
 | `0.17.0` | [`11-bulk-0.17.0.md`](11-bulk-0.17.0.md) | Unambiguous date order (`MM/DD` vs `DD/MM`) + re-activate the last Bulk run |
 | `0.18.0` | [`12-audit-0.18.0.md`](12-audit-0.18.0.md) | Audit undo for branding/bulk/page + contrast & orphan checks |
 | `0.19.0` | [`13-faq-v2-0.19.0.md`](13-faq-v2-0.19.0.md) | FAQ image upload (spike-gated), CMS language field, publish research |
@@ -963,9 +963,10 @@ stamps + action rail, F3 branding view, dot-matrix paste shader, F4 page view,
 F5 people view, F6 bulk view, context chip as the manual function switcher
 (`0.15.29`), F7 FAQ views (`0.15.30`), F8 library search / Activity receipts /
 palette parity (`0.15.31`), F9 legacy render-layer retirement + dead-CSS prune
-+ QA matrix (`0.15.32`), then the post-series fix `0.15.33` (FAQ origin
-detection on lite/origin pages + page-scoped function pins). Final tag
-`v0.15.33`. The remaining feature minors
++ QA matrix (`0.15.32`), then the post-series fixes `0.15.33` (FAQ origin
+detection on lite/origin pages + page-scoped function pins) and `0.15.34`
+(page scans / `expandAll()` ignore the dock's own UI). Final tag
+`v0.15.34`. The remaining feature minors
 (`0.17.0`–`0.19.0`) have no code yet.
 
 ## Post-series fix — `0.15.33` — FAQ origin detection + page-scoped pins
@@ -1000,3 +1001,23 @@ not be captured. Two independent causes:
 `v6-shell-smoke` seeds a foreign pin plus a legacy string pin and asserts both
 are dropped. `preview-v6.html?state=faqorigin` renders the origin capture view
 (headless-Chrome screenshot verified).
+
+## Post-series fix — `0.15.34` — page scans ignore the dock's own UI
+
+**Problem.** Clicking **Capture FAQ** opened the context chip's function menu.
+`faqDetect()` starts with the engine's `expandAll()`, which clicks every
+`[aria-expanded="false"]` on the page to reveal collapsed accordions — and the
+dock's own context chip is exactly such a button, so the capture click toggled
+the chip. The same whole-document scans could also treat dock markup (its
+`h2` titles, an `.evergreen-faq` in a test page) as FAQ content.
+
+**Fix (engine scan scoping).** `faq.js` gained `qaPage`/`qPage`, which filter
+out anything inside the extension's own UI (`#cola-dock-root`, `.cola-dock`,
+the FAQ toast host, the picker overlay, the palette). They now back
+`expandAll()`, `detectOriginGroups()` (evergreen widgets, `<details>`, `<dl>`,
+`aria-expanded` toggles) and `detectSectionedGroups()` heading candidates.
+
+**Verification.** `faq-capture` adds a case with a dock chip + dock markup and
+asserts `expandAll()` never clicks the chip and `detectOriginGroups()` returns
+null; `faq-dock-smoke` clicks the rail Capture FAQ and asserts no context menu
+opens and no chip click fires. All 9 harnesses green; release `0.15.34`.

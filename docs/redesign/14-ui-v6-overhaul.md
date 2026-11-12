@@ -303,6 +303,19 @@ the Library); `G N/L/A` navigation was already in. Smoke covers palette
 parity (context-gated commands), Activity receipts + undo note, and the full
 ⌘F cycle: switch → filter → no-match note → clear.
 
+**Post-series fix — Capture FAQ clicked the dock chip** (`0.15.34`) ✓: the FAQ
+engine's `expandAll()` walks `[aria-expanded="false"]` to reveal collapsed
+accordions, but the dock's own context chip is one of those buttons — so every
+“Capture FAQ” click also toggled the chip's function menu. Page scans and
+synthetic expansion now skip the extension's own UI
+(`#cola-dock-root`/`.cola-dock`/toast host/picker overlay/palette) via
+`qaPage`/`qPage`, applied to `expandAll`, `detectOriginGroups` (evergreen,
+`<details>`, `<dl>`, `aria-expanded`) and `detectSectionedGroups` headings —
+the dock can no longer be expanded or captured as page content. Regression
+coverage: `faq-capture` asserts `expandAll()` never clicks a dock chip and the
+dock is not detected as FAQ; `faq-dock-smoke` clicks the rail Capture FAQ and
+asserts the context menu stays closed.
+
 **Post-series fix — FAQ origin detection + page-scoped pins** (`0.15.33`) ✓:
 a public FAQ page (the lite bundle injected by the toolbar icon on a non-CMS
 site) is detected as `faq` origin: the chip reads “FAQ origin”, Now opens the
@@ -386,9 +399,10 @@ is `v0.15.14` (the roadmap `0.16.0` slot is the planning label for this work).
 **Completion series** (`0.15.15`–`0.15.32`, doc `15`): fidelity pass, icon,
 F1–F9 at `+0.0.1` per phase (chip function switcher `0.15.29`, FAQ views
 `0.15.30`, library/receipts/palette `0.15.31`, cleanup + QA matrix
-`0.15.32`). Post-series fix `0.15.33`: FAQ origin detection on lite/origin
-pages + page-scoped function pins (the FAQ capture bug). Final tag
-`v0.15.33`; `dist/unpacked` re-packed after every bump;
+`0.15.32`). Post-series fixes `0.15.33` (FAQ origin detection on lite/origin
+pages + page-scoped function pins) and `0.15.34` (page scans and `expandAll()`
+skip the dock's own UI — Capture FAQ no longer opens the context chip). Final
+tag `v0.15.34`; `dist/unpacked` re-packed after every bump;
 all 9 local harnesses green at every step.
 
 ## 13. Out of scope
