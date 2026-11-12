@@ -1,11 +1,11 @@
-# Cola (v0.17.0)
+# Cola (v0.17.1)
 
 **Cola** is a lightweight Google Chrome Extension (Manifest V3) built to clone and duplicate full module configurations in the Q4 CMS (Evergreen and Legacy) across pages, sections, and client projects with a single click.
 
 > **The name:** *cola* is a double entendre — copying/pasting, and the school/college cheat sheet. Both are shortcuts: clone the full configuration instead of rebuilding it by hand.
 
 > **UI (v0.15.x):** the primary surface is the **bottom DevDock** injected into the CMS page
-> (UI.V6: **Now / Library / Activity** destinations plus a ⌘K palette), plus a
+> (UI.V6: **Now / Library / Activity** destinations plus a `c`+`k` palette), plus a
 > **detached cockpit** window (toolbar icon or the dock's detach button). The old 380×520
 > popup and the floating FAB were retired. See `docs/redesign/` for the plan and
 > `docs/redesign/PROGRESS.md` for the phase-by-phase log.
@@ -102,14 +102,37 @@ Follow these steps to load the extension in Developer Mode:
 
 ---
 
+## ⌨️ Keyboard
+
+Cola never takes a modifier from the browser — **⌘/Ctrl shortcuts always belong to
+the browser or the page**. Cola's own shortcuts are **chords**: hold **`c`** and
+tap the key.
+
+| Chord | Action |
+|---|---|
+| `c` then `k` | command palette |
+| `c` then `f` | Library search |
+| `c` then `c` | copy (the current context's primary copy) |
+| `c` then `v` | paste (only when the context allows it) |
+| `g` then `n` / `l` / `a` | go to Now / Library / Activity |
+| `esc` | close the palette/menu, collapse the dock |
+
+The chord does nothing while the cursor is in a text field — a browser field, a
+CMS field, or the dock's own search boxes — so typing a literal "c" is always
+safe. Holding `c` does not repeat the action (one hold can fire several chords);
+a chord only fires when its command is enabled, so a disabled `c`+`v` cannot
+start a paste.
+
+---
+
 ## 🗺️ Roadmap
 
-The current release is **0.17.0**. The next three milestones are planned but
+The current release is **0.17.1**. The next three milestones are planned but
 not implemented:
 
 | Milestone | Theme |
 |---|---|
-| `0.16.0` | UI.V6 overhaul: total dock reskin (3 destinations, ⌘K palette, run shelf) — **shipped** as `0.15.10`–`0.15.34` |
+| `0.16.0` | UI.V6 overhaul: total dock reskin (3 destinations, `c`+`k` palette, run shelf) — **shipped** as `0.15.10`–`0.15.34` |
 | `0.17.0` | Bulk: unambiguous date order (`MM/DD` vs `DD/MM`) + re-activate the last run — **shipped** |
 | `0.18.0` | Audit: undo for branding, bulk and page clone + contrast/orphan checks |
 | `0.19.0` | FAQ v2: image upload (spike-gated), CMS language field, publish research |

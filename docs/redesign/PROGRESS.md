@@ -4,12 +4,14 @@
 **Plan:** `docs/redesign/` (`README` + `01-format-decision` … `08-selective-injection-and-dry-run`).
 **Branch:** `feat/dev-dock-0.13` (branched from `design/sidepanel-redesign`).
 
-> **Current state:** `main` @ v0.17.0. The **UI.V6 overhaul branch**
+> **Current state:** `main` @ v0.17.1. The **UI.V6 overhaul branch**
 > (`feat/ui-v6-0.16`) shipped P0–P5 as sequential patch bumps **`0.15.10` →
 > `0.15.14`**, completed by the F1–F9 series (`0.15.15` → `0.15.32`) plus the
-> post-series fixes `0.15.33`/`0.15.34`. The feature minors that follow are
-> indexed in [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md):
-> **`0.17.0` Bulk is shipped** (date order + re-activate); `0.18.0` (Audit undo)
+> post-series fixes `0.15.33`/`0.15.34` (FAQ origin detection, page-scoped pins,
+> page scans ignoring the dock UI). The feature minors that follow are indexed in
+> [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md): **`0.17.0` Bulk is
+> shipped** (date order + re-activate) with the follow-up fix `0.17.1` (**Cola
+> shortcuts are `c` chords — the browser keeps ⌘/Ctrl**); `0.18.0` (Audit undo)
 > and `0.19.0` (FAQ v2) are planned.
 >
 > **Version note:** the history jumps from 0.15.6 to 0.15.9. The 0.15.7 and
@@ -947,6 +949,46 @@ errors.
 - `npm run release` builds `cola-0.15.9.zip`; manifest reports `0.15.9`.
 
 ---
+
+## Post-series fix — `0.17.1` — Cola shortcuts are chords (`c` as the modifier)
+
+**Problem.** The dock bound `⌘K` (palette) and `⌘F` (library search) and called
+`preventDefault()` on them, which **stole the browser's own shortcuts** — ⌘F no
+longer opened the browser's find. The previous mitigation ("only when the target
+is not an editable field") was not enough: the hijack happened whenever focus was
+anywhere outside an input, which is most of the time.
+
+**Design.** Cola binds **no modifier at all**. Its shortcuts are **chords**: hold
+**`c`** and tap the key.
+
+| Chord | Action |
+|---|---|
+| `c` `k` | command palette |
+| `c` `f` | Library search |
+| `c` `c` | primary Copy |
+| `c` `v` | primary Paste |
+| `g` `n` / `l` / `a` | go to Now / Library / Activity |
+| `esc` | close menu/palette, collapse |
+
+Rules: the chord is **inert while any input has focus** (browser, page or the
+dock's own palette/search fields), so typing a literal "c" is always safe; any
+`⌘`/`Ctrl`/`Alt` keydown clears the hold and is passed straight through;
+auto-repeat while `c` is held is ignored (holding the modifier is the point, so
+the browser repeats it); and a chord fires only when its palette command is
+**enabled**, so a stray `c`+`v` can never start a destructive paste or
+inactivate. `keyup`, `blur` and any modifier reset the hold.
+
+**Verification.** `v6-shell-smoke` gained a dedicated block: ⌘F, ⌘K and Ctrl+F
+are asserted **not** `preventDefault`ed and to open no dock UI; the chord is
+asserted inert while the Library search input has focus and to work again after
+blur; a repeated `c` cannot fire the copy chord; a disabled `c`+`v` is inert; and
+no palette row still advertises `⌘`. The `⌘F` cycle and the palette trigger now
+run through the chord. **10/10 harnesses green**; release `0.17.1`.
+
+**Honest limits.** The chord requires the dock to be mounted (it is injected on
+every matching page) and does not work while focus is inside a field by design —
+click the dock to act. On macOS the chord is `c` held plus the key; `⌘`/`Ctrl`
+remain entirely the browser's.
 
 ## 0.17.0 — Bulk: unambiguous date order + re-activate the last run (doc `11`)
 

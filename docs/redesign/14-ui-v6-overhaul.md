@@ -22,7 +22,7 @@ A **total visual replacement of the dock chrome** — "same bones, new skin":
 - The dock controller keeps every handler and every storage read; only the
   **render layer** is reorganized.
 - The current 8-tab shell (Modules, Page, People, FAQ, Branding, Bulk, Audit,
-  Library) becomes the V6 shell: **header** (brand, context chip, `⌘K`, pop out),
+  Library) becomes the V6 shell: **header** (brand, context chip, `c`+`k`, pop out),
   **three destinations** (Now / Library / Activity), a persistent **run shelf**
   while any engine runs, and the V6 visual system (carbon chrome over the light
   document, one GO color, mono data).
@@ -128,7 +128,7 @@ light follow-up: the dark values are the QA target for 0.16.0.
 
 | Figma set | Class | Used for |
 |---|---|---|
-| Kbd | `.cola-kbd` (Surface: Dark/Signal) | `⌘K`, `⏎` in GO buttons, step keys |
+| Kbd | `.cola-kbd` (Surface: Dark/Signal) | `c K`, `⏎` in GO buttons, step keys |
 | Button | `.cola-btn` (type × size × state) | GO (`signal`, white label + `⏎`), Preview, Cancel, Danger |
 | Nav Tab | `.cola-navtab` | the 3 destinations |
 | Context Chip | `.cola-ctx` | header context (kind · target) |
@@ -170,7 +170,7 @@ Legacy `q4_dock_state.tab` values are **not** migrated (user decision: clean res
 unknown or legacy values fall back to `now`, and the dock writes only the new
 `destination` field.
 
-`⌘K` palette commands (backstop so nothing becomes unreachable): Copy, Paste,
+`c`+`k` palette commands (backstop so nothing becomes unreachable): Copy, Paste,
 Choose field groups, Dry run, Page crawl, Scan, Inactivate, New scan, Build FAQ,
 Open Activity, Open Library, Export/Import JSON, Load preset, Toggle theme,
 Pop out, Collapse. Command registry = `{ id, label, kbd, context?, run() }` —
@@ -303,6 +303,19 @@ the Library); `G N/L/A` navigation was already in. Smoke covers palette
 parity (context-gated commands), Activity receipts + undo note, and the full
 ⌘F cycle: switch → filter → no-match note → clear.
 
+**Post-series fix — Cola shortcuts are chords, never modifiers** (`0.17.1`) ✓:
+the dock bound `⌘K`/`⌘F` and called `preventDefault()`, which stole the
+browser's own shortcuts (⌘F find stopped working). Cola no longer binds any
+modifier: hold **`c`** and tap the key — `c`+`k` command palette, `c`+`f`
+library search, `c`+`c` copy, `c`+`v` paste — and `g`+`n`/`l`/`a` navigates
+(documented in the palette rows). The chord is **inert while any input has
+focus** (browser, page or the dock's own fields), auto-repeat while `c` is held
+is ignored, and `⌘`/`Ctrl`/`Alt` keydowns are left entirely to the browser. A
+chord only fires when its palette command is enabled, so a stray `c`+`v` can
+never start a destructive paste/inactivate. Every hint (`c K` in the mast, the
+empty-state keyhints, the Library search row, the palette rows) now shows the
+chord form.
+
 **Post-series fix — Capture FAQ clicked the dock chip** (`0.15.34`) ✓: the FAQ
 engine's `expandAll()` walks `[aria-expanded="false"]` to reveal collapsed
 accordions, but the dock's own context chip is one of those buttons — so every
@@ -380,7 +393,7 @@ Matrix additions for this milestone:
 | 2 | Render reorg breaks a handler | Handlers untouched in place; each PR keeps the phase's interactive assertions |
 | 3 | Three dock modes regress visually | Mode matrix in every phase's smoke, not only P5 |
 | 4 | Fonts weight/flash | Latin subsets only, `font-display: swap`, system fallback stack (`"Space Grotesk", "Hanken Grotesk", Inter, system-ui`) |
-| 5 | `⌘K`/`⌘F` clash with CMS editors | Palette listens only when the dock hosts the keydown (dock-scoped) or when the dock is expanded and the target is not an editable field; `esc` first |
+| 5 | Shortcuts clashing with the browser/CMS editors | **Resolved in `0.17.1`**: Cola never binds a modifier — shortcuts are chords (hold `c`, tap the key) and are inert while any input has focus, so `⌘K`/`⌘F`/`Ctrl+F` stay with the browser. `esc` first |
 | 6 | innerHTML re-render flicker with new motion | Render logic unchanged; transitions on open/close only, disabled during drag-resize (existing behavior) |
 | 7 | No fallback skin (clean cut) | Parity gates per phase + the smoke matrix catch regressions; any phase can be reverted at PR level before merge |
 

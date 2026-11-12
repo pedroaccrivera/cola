@@ -202,6 +202,18 @@ bump, `dist/unpacked` is re-extracted from the fresh zip so the local
   the dock markup is not detected as FAQ; `faq-dock-smoke` clicks the rail
   Capture FAQ and asserts the context menu stays closed. → `0.15.34`.
 
+### Post-series fix — Cola shortcuts are chords (`c` as the modifier)
+- Bug: the dock bound `⌘K`/`⌘F` with `preventDefault()`, so the browser's own
+  shortcuts stopped working (⌘F find).
+- Fix: no modifier is bound. Hold `c` and tap the key (`c`+`k` palette, `c`+`f`
+  library search, `c`+`c` copy, `c`+`v` paste); `g`+`n`/`l`/`a` navigates. The
+  chord is inert while any input has focus, ignores auto-repeat, and fires only
+  when the matching palette command is enabled. All hints show the chord form.
+- **Accept**: `v6-shell-smoke` asserts ⌘F/⌘K/Ctrl+F are **not**
+  `preventDefault`ed and open no dock UI, that the chord is inert while an input
+  has focus, that a repeated `c` cannot fire copy, that a disabled `c`+`v` is
+  inert, and that no palette row still advertises `⌘`. → `0.17.1`.
+
 ## 5. Sequencing
 
 F1 + F2 (module core is the daily driver) → F3 (branding, user-reported pain) →
