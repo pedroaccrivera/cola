@@ -303,6 +303,22 @@ the Library); `G N/L/A` navigation was already in. Smoke covers palette
 parity (context-gated commands), Activity receipts + undo note, and the full
 ⌘F cycle: switch → filter → no-match note → clear.
 
+**F9 — cleanup + QA matrix + release** (`0.15.32`) ✓: the legacy render layer
+is gone — `renderPanelFor`/`renderContextPanel`/`renderColA`/`renderColB`/
+`renderColC` and the legacy tab renderers (`renderModulesTab/PageTab/
+PeopleTab/BrandingTab/FaqTab/BulkTab` + the legacy FAQ capture/build/run
+source card, run card and last-receipt builders) are deleted (~770 lines);
+handlers stay and every context routes through its V6 view, with unknown
+kinds falling back to the module empty state. The dead `renderPageReport`
+went with them (`renderBrandingReport` survives — the V6 branding view
+reuses it). `material-symbols-outlined.woff2` (1.1 MB, zero references) is
+removed from the bundle, and 56 dead CSS blocks (35 classes orphaned by the
+retirement — legacy shell chrome, lane rows, split halves, the run console,
+banner warn/info variants) are pruned (−6.4 KB). QA matrix re-walked: bottom
+/ right / detached (`popout/panel.html` renders the full V6 shell) /
+`prefers-reduced-motion` / keyboard-only (⌘K, ⌘F, esc, Enter, arrows, and
+`:focus-visible` outlines) — all clean.
+
 ## 10. QA gates (carried + new)
 
 Per phase, in order (roadmap §4): `node --check` on touched scripts → local suite
@@ -350,6 +366,12 @@ is `v0.15.14` (the roadmap `0.16.0` slot is the planning label for this work).
 - [x] Parity checklist (doc `05` §5) fully ticked.
 - [x] `npm run release`; zip contains the V6 skin + fonts; `manifest` reports `0.15.14`.
 - [x] `git tag -a v0.15.14`.
+
+**Completion series** (`0.15.15`–`0.15.32`, doc `15`): fidelity pass, icon,
+F1–F9 at `+0.0.1` per phase (chip function switcher `0.15.29`, FAQ views
+`0.15.30`, library/receipts/palette `0.15.31`, cleanup + QA matrix
+`0.15.32`). Final tag `v0.15.32`; `dist/unpacked` re-packed after every bump;
+all 9 local harnesses green at every step.
 
 ## 13. Out of scope
 

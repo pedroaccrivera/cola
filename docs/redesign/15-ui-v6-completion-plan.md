@@ -169,6 +169,11 @@ bump, `dist/unpacked` is re-extracted from the fresh zip so the local
 - Full QA matrix: contexts × dock modes (bottom/right/detached) × reduced
   motion × keyboard-only; overlay matrix from doc `14` §10.
 - Release the completion series (bump per phase, final tag).
+- **Accept**: render paths carry only V6 views (legacy panel functions
+  deleted; unknown kinds → module empty state); bundle ships without
+  `material-symbols-outlined.woff2`; 56 dead CSS blocks pruned; QA matrix
+  (bottom/right/detached/reduced-motion/keyboard-only) clean with zero
+  console errors; final release `0.15.32`, tag `v0.15.32`.
 
 ## 5. Sequencing
 

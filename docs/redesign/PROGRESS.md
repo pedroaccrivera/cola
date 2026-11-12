@@ -951,10 +951,17 @@ Index and sequencing: [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md). Rema
 
 | Milestone | Spec | Theme |
 |---|---|---|
-| `0.16.0` | [`14-ui-v6-overhaul.md`](14-ui-v6-overhaul.md) | UI.V6 overhaul — shipped as the sequential patches `0.15.10`–`0.15.14` (see the UI.V6 section above) |
+| `0.16.0` | [`14-ui-v6-overhaul.md`](14-ui-v6-overhaul.md) | UI.V6 overhaul — shipped as the sequential patches `0.15.10`–`0.15.14`, completed by `0.15.15`–`0.15.32` (see the UI.V6 section above) |
 | `0.17.0` | [`11-bulk-0.17.0.md`](11-bulk-0.17.0.md) | Unambiguous date order (`MM/DD` vs `DD/MM`) + re-activate the last Bulk run |
 | `0.18.0` | [`12-audit-0.18.0.md`](12-audit-0.18.0.md) | Audit undo for branding/bulk/page + contrast & orphan checks |
 | `0.19.0` | [`13-faq-v2-0.19.0.md`](13-faq-v2-0.19.0.md) | FAQ image upload (spike-gated), CMS language field, publish research |
 
-The UI.V6 overhaul (doc `14`) is **done** on `feat/ui-v6-0.16`, released as
-`0.15.14`. The remaining feature minors (`0.17.0`–`0.19.0`) have no code yet.
+The UI.V6 overhaul (doc `14`) is **done** on `feat/ui-v6-0.16` — the P-series
+shipped as `0.15.10`–`0.15.14`, then the completion series (doc `15`) ran
+`0.15.15`–`0.15.32`: fidelity pass, app icon, F1 context targeting, F2 `_meta`
+stamps + action rail, F3 branding view, dot-matrix paste shader, F4 page view,
+F5 people view, F6 bulk view, context chip as the manual function switcher
+(`0.15.29`), F7 FAQ views (`0.15.30`), F8 library search / Activity receipts /
+palette parity (`0.15.31`), F9 legacy render-layer retirement + dead-CSS prune
++ QA matrix (`0.15.32`). Final tag `v0.15.32`. The remaining feature minors
+(`0.17.0`–`0.19.0`) have no code yet.
