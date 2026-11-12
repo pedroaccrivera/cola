@@ -175,6 +175,21 @@ bump, `dist/unpacked` is re-extracted from the fresh zip so the local
   (bottom/right/detached/reduced-motion/keyboard-only) clean with zero
   console errors; final release `0.15.32`, tag `v0.15.32`.
 
+### Post-series fix — FAQ origin detection + page-scoped pins
+- Bug: on a public FAQ page the dock read `FAQ list · manual` and Capture FAQ
+  was disabled. Two causes: (a) the manual function pin was persisted globally,
+  so a `faqlist` pin set while testing the CMS build page followed the user to
+  the origin page; (b) a non-CMS origin page (lite bundle) was never detected
+  as `faq`.
+- Fix: pins are page-scoped (`{kind, host, path}`; legacy strings dropped on
+  read); detection adds the lite-bundle signal (`Q4Faq` without `Q4Cloner`) and
+  the engine’s `detectOriginGroups()` probe (in-page and over the detached
+  message channel); the function switcher gains `FAQ origin`;
+  `SHOW_DOCK {tab:'faq'}` lands on Now.
+- **Accept**: `faq-dock-smoke` asserts chip = “FAQ origin” and Capture FAQ
+  enabled with a foreign `faqlist` pin seeded; `v6-shell-smoke` asserts a
+  foreign pin and a legacy string pin are dropped. → `0.15.33`.
+
 ## 5. Sequencing
 
 F1 + F2 (module core is the daily driver) → F3 (branding, user-reported pain) →

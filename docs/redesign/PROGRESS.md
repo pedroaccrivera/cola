@@ -951,7 +951,7 @@ Index and sequencing: [`10-roadmap-0.16-0.19.md`](10-roadmap-0.16-0.19.md). Rema
 
 | Milestone | Spec | Theme |
 |---|---|---|
-| `0.16.0` | [`14-ui-v6-overhaul.md`](14-ui-v6-overhaul.md) | UI.V6 overhaul — shipped as the sequential patches `0.15.10`–`0.15.14`, completed by `0.15.15`–`0.15.32` (see the UI.V6 section above) |
+| `0.16.0` | [`14-ui-v6-overhaul.md`](14-ui-v6-overhaul.md) | UI.V6 overhaul — shipped as the sequential patches `0.15.10`–`0.15.14`, completed by `0.15.15`–`0.15.33` (see the UI.V6 section above) |
 | `0.17.0` | [`11-bulk-0.17.0.md`](11-bulk-0.17.0.md) | Unambiguous date order (`MM/DD` vs `DD/MM`) + re-activate the last Bulk run |
 | `0.18.0` | [`12-audit-0.18.0.md`](12-audit-0.18.0.md) | Audit undo for branding/bulk/page + contrast & orphan checks |
 | `0.19.0` | [`13-faq-v2-0.19.0.md`](13-faq-v2-0.19.0.md) | FAQ image upload (spike-gated), CMS language field, publish research |
@@ -963,5 +963,40 @@ stamps + action rail, F3 branding view, dot-matrix paste shader, F4 page view,
 F5 people view, F6 bulk view, context chip as the manual function switcher
 (`0.15.29`), F7 FAQ views (`0.15.30`), F8 library search / Activity receipts /
 palette parity (`0.15.31`), F9 legacy render-layer retirement + dead-CSS prune
-+ QA matrix (`0.15.32`). Final tag `v0.15.32`. The remaining feature minors
++ QA matrix (`0.15.32`), then the post-series fix `0.15.33` (FAQ origin
+detection on lite/origin pages + page-scoped function pins). Final tag
+`v0.15.33`. The remaining feature minors
 (`0.17.0`–`0.19.0`) have no code yet.
+
+## Post-series fix — `0.15.33` — FAQ origin detection + page-scoped pins
+
+**Problem.** On a public FAQ page the dock reported `FAQ list · manual`, Now
+showed “FAQ build”, and **Capture FAQ was disabled** — the question blocks could
+not be captured. Two independent causes:
+
+1. The manual function pin (`q4_ctx_override`) was a single global string, so a
+   `faqlist` pin set while testing the CMS FAQ build page followed the user to
+   every other page (`nowKind()` returned it before detection).
+2. A non-CMS origin page only ever gets the lite bundle
+   (`tab-binding` + `faq` + `dock`), and `detectContext()` had no branch for it,
+   so the page fell through to `unknown`/`module` — never `faq`.
+
+**Fix (dock-level only; engines/messages/storage shapes untouched).**
+
+- Pins are **page-scoped**: `{ kind, host, path }` (detached windows scope by
+  bound `tab`). `scopeCtxOverride()` drops a pin whose host/path does not match
+  the current page, and legacy global string pins are discarded on read.
+- Detection adds the lite-bundle signal (`window.Q4Faq && !window.Q4Cloner` →
+  `faq`) and runs the engine’s own `detectOriginGroups()` probe on full-suite
+  origin pages and (over the message channel) in the detached host, so detection
+  and capture agree.
+- The function switcher gains an `FAQ origin` entry, so capture stays reachable
+  when auto-detection is wrong.
+- `SHOW_DOCK { tab: 'faq' }` now lands on **Now** on origin pages instead of the
+  retired legacy `faq` tab value.
+
+**Verification.** All 9 harnesses green; `faq-dock-smoke` seeds a foreign
+`faqlist` pin and asserts the chip reads “FAQ origin” with Capture FAQ enabled;
+`v6-shell-smoke` seeds a foreign pin plus a legacy string pin and asserts both
+are dropped. `preview-v6.html?state=faqorigin` renders the origin capture view
+(headless-Chrome screenshot verified).

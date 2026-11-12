@@ -202,10 +202,17 @@
             return { kind: 'personlist', label: 'Person list' };
           if (window.Q4BulkInact && window.Q4BulkInact.isListPage && window.Q4BulkInact.isListPage())
             return { kind: 'listgrid', label: 'List grid' };
+          // FAQ origin: the lite bundle (background injects it on demand for
+          // non-CMS sites) ships only tab-binding + faq + dock, so the capture
+          // view is the page's function even before a pattern is found.
+          if (window.Q4Faq && !window.Q4Cloner) return { kind: 'faq', label: 'FAQ origin' };
           if (document.querySelector('table.grid-list[id$="_dataGrid"]'))
             return { kind: 'listgrid', label: 'List grid' };
           if (document.querySelector('div[id*="_divEdit"]'))
             return { kind: 'module', label: 'Module editor' };
+          // Full-suite non-CMS pages (http/file origins) still expose the FAQ
+          // engine; a real FAQ pattern marks the page as an origin.
+          if (this.detectFaqOrigin()) return { kind: 'faq', label: 'FAQ origin' };
         } catch (_) {}
         return { kind: 'unknown', label: 'Unknown page' };
       }
@@ -221,8 +228,23 @@
         if (await this.hostPing('isPersonListPage')) return { kind: 'personlist', label: 'Person list' };
         if (await this.hostPing('isListPage')) return { kind: 'listgrid', label: 'List grid' };
         if (await this.hostPing('isModuleEditPage')) return { kind: 'module', label: 'Module editor' };
+        // No CMS page matched: a bound origin tab with FAQ widgets is the
+        // capture context (the proxy runs the engine's own detection).
+        if (window.Q4Faq && window.Q4Faq.detectOriginGroups) {
+          var cap = await window.Q4Faq.detectOriginGroups();
+          if (cap && cap.groups && cap.groups.length) return { kind: 'faq', label: 'FAQ origin' };
+        }
       } catch (_) {}
       return { kind: 'unknown', label: 'Unknown page' };
+    },
+    // FAQ pattern probe used by context detection on full-suite pages. It is
+    // the same detection Capture FAQ runs, so detection and capture agree.
+    detectFaqOrigin() {
+      try {
+        if (!window.Q4Faq || !window.Q4Faq.detectOriginGroups) return null;
+        var res = window.Q4Faq.detectOriginGroups();
+        return (res && res.groups && res.groups.length) ? res : null;
+      } catch (_) { return null; }
     },
     async hostPing(name) {
       try {
@@ -269,7 +291,14 @@
       this.lanes.page = r[KEYS.page] || null;
       this.lanes.person = r[KEYS.person] || null;
       this.lanes.branding = r[KEYS.branding] || null;
-      this.ctxOverride = r[KEYS.ctxOverride] || null;
+      // Pins are page-scoped (host + path): a function pinned while testing a
+      // destination page must never leak onto another page. Legacy global
+      // string pins and pins from another page are dropped on read.
+      var rawOverride = r[KEYS.ctxOverride];
+      this.ctxOverride = this.scopeCtxOverride(rawOverride);
+      if (rawOverride != null && !this.ctxOverride) {
+        try { storageSet({ [KEYS.ctxOverride]: null }); } catch (_) {}
+      }
       this.history = r[KEYS.history] || [];
       this.presets = r[KEYS.presets] || [];
       this.pageSel = r[KEYS.pageSel] || this.pageSel || null;
@@ -2020,14 +2049,39 @@
 
     // LED context chip (screens 01–03): kind · target ⌄ — the caret is live:
     // clicking opens the context menu (F1).
+    // A manual pin is valid only on the page (host + path) where it was set.
+    // Detached windows scope by bound tab so the pin cannot follow the user to
+    // another CMS tab on the next open.
+    ctxScope() {
+      try {
+        if (document.documentElement.hasAttribute('data-cola-host')) {
+          var tab = new URLSearchParams(location.search).get('tab');
+          return { host: 'detached:' + (tab || ''), path: '/' };
+        }
+        var host = String((window.location && window.location.hostname) || '').toLowerCase();
+        var path = String((window.location && window.location.pathname) || '/').replace(/\/+$/, '') || '/';
+        return { host: host, path: path };
+      } catch (_) { return { host: '', path: '/' }; }
+    },
+    scopeCtxOverride(ov) {
+      if (!ov || typeof ov !== 'object') return null; // legacy global string pins are retired
+      var ok = ['module', 'page', 'person', 'branding', 'listgrid', 'faqlist', 'faq'];
+      if (ok.indexOf(ov.kind) < 0) return null;
+      var s = this.ctxScope();
+      if (ov.host !== s.host || ov.path !== s.path) return null;
+      return { kind: ov.kind, host: ov.host, path: ov.path };
+    },
+    ctxOverrideKind() { return (this.ctxOverride && this.ctxOverride.kind) || null; },
+
     ctxChipHTML() {
       var detectedLabel = (this.ctxData && this.ctxData.label) || 'Unknown page';
-      var kind = this.ctxOverride ? this.nowKindLabel(this.ctxOverride) : detectedLabel;
+      var pinned = this.ctxOverrideKind();
+      var kind = pinned ? this.nowKindLabel(pinned) : detectedLabel;
       var target = this.ctxTarget || '';
       var open = !!this.state.ctxMenuOpen;
       var chip = '<button class="cola-ctxchip" data-cola-action="ctx-menu" aria-haspopup="menu" aria-expanded="' + open + '" title="Switch function (auto-detect can be wrong)">' + LED_SVG +
         '<span class="cola-ctxchip__kind">' + esc(kind) + '</span>' +
-        (this.ctxOverride ? '<span class="cola-ctxchip__sep">·</span><span class="cola-ctxchip__manual">manual</span>' : '') +
+        (pinned ? '<span class="cola-ctxchip__sep">·</span><span class="cola-ctxchip__manual">manual</span>' : '') +
         (target ? '<span class="cola-ctxchip__sep">·</span><span class="cola-ctxchip__target">' + esc(target) + '</span>' : '') +
         '<svg class="cola-chipcaret" width="8" height="5" viewBox="0 0 8 5" aria-hidden="true"><path d="M0 0h8L4 5z" fill="currentColor"/></svg>' +
       '</button>';
@@ -2051,10 +2105,12 @@
     ctxMenuItems() {
       var detected = (this.ctxData && this.ctxData.kind) || 'unknown';
       var active = this.nowKind();
-      var fns = ['module', 'page', 'person', 'branding', 'listgrid', 'faqlist'];
+      // FAQ origin is a function too: capture must stay reachable on pages
+      // whose auto-detection fails (the build/destination is FAQ list).
+      var fns = ['module', 'page', 'person', 'branding', 'listgrid', 'faqlist', 'faq'];
       var me = this;
       var items = [];
-      if (this.ctxOverride) items.push({ action: 'ctx-auto', label: 'Auto-detect (' + this.nowKindLabel(detected) + ')' });
+      if (this.ctxOverrideKind()) items.push({ action: 'ctx-auto', label: 'Auto-detect (' + this.nowKindLabel(detected) + ')' });
       fns.forEach(function (k) {
         items.push({
           action: 'ctx-switch', kind: k,
@@ -2068,8 +2124,9 @@
       return items;
     },
     async setCtxOverride(kind) {
-      var ok = ['module', 'page', 'person', 'branding', 'listgrid', 'faqlist'];
-      this.ctxOverride = ok.indexOf(kind) >= 0 ? kind : null;
+      var ok = ['module', 'page', 'person', 'branding', 'listgrid', 'faqlist', 'faq'];
+      var s = this.ctxScope();
+      this.ctxOverride = ok.indexOf(kind) >= 0 ? { kind: kind, host: s.host, path: s.path } : null;
       await storageSet({ [KEYS.ctxOverride]: this.ctxOverride });
       this.render();
     },
@@ -2288,8 +2345,9 @@
 
     nowKind() {
       // manual override wins: the user can pin the function when auto-detection
-      // is wrong (context chip menu). Null → trust the CMS-detected kind.
-      if (this.ctxOverride) return this.ctxOverride;
+      // is wrong (context chip menu). Pins are page-scoped; null → detection.
+      var pinned = this.ctxOverrideKind();
+      if (pinned) return pinned;
       var k = (this.ctxData && this.ctxData.kind) || 'unknown';
       return k === 'unknown' ? this.inferNowKind() : k;
     },
@@ -3921,6 +3979,10 @@
             try {
               if (Dock.state.mode === 'detached') Dock.setMode(Dock.state.prevMode || 'bottom');
               if (msg.tab) Dock.setTab(msg.tab);
+              // The toolbar icon opens origin pages straight on FAQ capture;
+              // V6 routes views by context, so land on Now (the legacy `faq`
+              // tab value has no renderer anymore).
+              if (msg.tab === 'faq' && Dock.state.destination !== 'now') Dock.setDestination('now');
               Dock.setCollapsed(false);
               Dock.render();
               Dock.refresh();
@@ -3940,7 +4002,7 @@
                 k === KEYS.personBulk || k === KEYS.personPaste || k === KEYS.module || k === KEYS.page ||
                 k === KEYS.person || k === KEYS.branding || k === KEYS.history || k === KEYS.presets ||
                 k === KEYS.faqSnapshot || k === KEYS.faqSelection || k === KEYS.faqRun || k === KEYS.faqLast ||
-                k === KEYS.auditLog || k === KEYS.restorePoints || k === KEYS.state) {
+                k === KEYS.auditLog || k === KEYS.restorePoints || k === KEYS.state || k === KEYS.ctxOverride) {
               Dock.refresh();
             }
           });

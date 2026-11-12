@@ -303,6 +303,22 @@ the Library); `G N/L/A` navigation was already in. Smoke covers palette
 parity (context-gated commands), Activity receipts + undo note, and the full
 ⌘F cycle: switch → filter → no-match note → clear.
 
+**Post-series fix — FAQ origin detection + page-scoped pins** (`0.15.33`) ✓:
+a public FAQ page (the lite bundle injected by the toolbar icon on a non-CMS
+site) is detected as `faq` origin: the chip reads “FAQ origin”, Now opens the
+capture view and Capture FAQ is enabled. Detection uses the lite-bundle signal
+(`Q4Faq` without the CMS `Q4Cloner`) and the engine’s own
+`detectOriginGroups()` probe on full-suite origin pages; the detached host
+runs the same probe over the message channel. Manual function pins are now
+page-scoped (`{kind, host, path}`): a pin set while testing the CMS FAQ build
+page no longer follows the user to an origin page and disables capture, and
+legacy global string pins are dropped on read. The function switcher gained
+the `FAQ origin` entry (capture stays reachable when auto-detection is wrong),
+and `SHOW_DOCK {tab:'faq'}` lands on Now on origin pages instead of relying on
+the retired legacy tab value. Regression coverage: `v6-shell-smoke` seeds a
+foreign pin plus a legacy string; `faq-dock-smoke` seeds a cross-host
+`faqlist` pin and asserts “FAQ origin” + enabled Capture FAQ.
+
 **F9 — cleanup + QA matrix + release** (`0.15.32`) ✓: the legacy render layer
 is gone — `renderPanelFor`/`renderContextPanel`/`renderColA`/`renderColB`/
 `renderColC` and the legacy tab renderers (`renderModulesTab/PageTab/
@@ -370,7 +386,9 @@ is `v0.15.14` (the roadmap `0.16.0` slot is the planning label for this work).
 **Completion series** (`0.15.15`–`0.15.32`, doc `15`): fidelity pass, icon,
 F1–F9 at `+0.0.1` per phase (chip function switcher `0.15.29`, FAQ views
 `0.15.30`, library/receipts/palette `0.15.31`, cleanup + QA matrix
-`0.15.32`). Final tag `v0.15.32`; `dist/unpacked` re-packed after every bump;
+`0.15.32`). Post-series fix `0.15.33`: FAQ origin detection on lite/origin
+pages + page-scoped function pins (the FAQ capture bug). Final tag
+`v0.15.33`; `dist/unpacked` re-packed after every bump;
 all 9 local harnesses green at every step.
 
 ## 13. Out of scope
