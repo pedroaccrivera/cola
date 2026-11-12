@@ -793,6 +793,7 @@
       if (k === 'personlist') return this.copyDepartment();
       if (k === 'branding') return this.copyBranding();
       if (k === 'listgrid') return this.bulkScanStart();
+      if (k === 'faq' || k === 'faqlist' || k === 'faqedit' || k === 'faqnew' || k === 'faqquestion') return this.faqDetect();
       return this.copyModule();
     },
     primaryPaste() {
@@ -802,7 +803,27 @@
       if (k === 'personlist') return this.pasteDepartment();
       if (k === 'branding') return this.pasteBranding();
       if (k === 'listgrid') return this.bulkInactivate();
+      if (k === 'faqlist') return this.faqBuildStart();
+      if (k === 'faq' || k === 'faqedit' || k === 'faqnew' || k === 'faqquestion') return; // build starts on the Faq List page
       return this.pasteModule();
+    },
+    // primary Copy/Paste gates (rail, collapsed bar, palette, sidebar GO):
+    // FAQ capture only runs on the origin page, and the build only on faqlist.
+    canPrimaryCopy() {
+      var k = this.nowKind();
+      if (k === 'faqlist' || k === 'faqedit' || k === 'faqnew' || k === 'faqquestion') return false;
+      return true;
+    },
+    canPrimaryPaste() {
+      var k = this.nowKind();
+      if (k === 'listgrid') return !!(this.bulkScan || this.bulkState);
+      if (k === 'faqlist') {
+        if (this.faqRun && !this.faqRun.finished && !this.faqRun.cancelled) return false;
+        var sel = this.faqSelectionOrDefault();
+        return !!(this.faqSnapshot && this.faqSnapshot.groups && this.faqSnapshot.groups.length && sel && sel.groupIds.length && !this.faqSnapshot.mixed);
+      }
+      if (k === 'faq' || k === 'faqedit' || k === 'faqnew' || k === 'faqquestion') return false;
+      return !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
     },
     // context-named quick actions (rail + collapsed bar + chip menu). They
     // speak the RESOLVED view context (nowKind), not the raw page kind — on an
@@ -814,6 +835,7 @@
       if (k === 'personlist') return { copy: 'Copy people', paste: 'Paste people' };
       if (k === 'branding') return { copy: 'Copy branding', paste: 'Paste branding' };
       if (k === 'listgrid') return { copy: 'Scan', paste: 'Inactivate' };
+      if (k === 'faq' || k === 'faqlist' || k === 'faqedit' || k === 'faqnew' || k === 'faqquestion') return { copy: 'Capture FAQ', paste: 'Build FAQ' };
       return { copy: 'Copy module', paste: 'Paste module' };
     },
 
@@ -1871,9 +1893,8 @@
       var run = this.run;
 
       // collapsed bar (screen 11): LED + wordmark + mono context line · ⌘K / paste / collapse
-      var canPaste = this.nowKind() === 'listgrid'
-        ? !!(this.bulkScan || this.bulkState)
-        : !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
+      var canPaste = this.canPrimaryPaste();
+      var canCopy = this.canPrimaryCopy();
       var bar =
         '<div class="cola-dock__bar">' +
           '<span class="cola-led ' + (run ? 'cola-led--run' : 'cola-led--ink') + '"></span>' +
@@ -1886,7 +1907,7 @@
               '</button>'
             : '') +
           '<span class="cola-grow"></span>' +
-          '<button class="cola-bar__hint" data-cola-action="primary-copy" title="Copy here">⧉ copy</button>' +
+          '<button class="cola-bar__hint" data-cola-action="primary-copy" title="Copy here"' + (canCopy ? '' : ' disabled') + '>⧉ copy</button>' +
           '<button class="cola-bar__hint" data-cola-action="primary-paste" title="Paste here"' + (canPaste ? '' : ' disabled') + '>↵ paste</button>' +
           '<button class="cola-kbdbtn" data-cola-action="palette" title="Command palette (⌘K)" aria-label="Command palette">⌘K</button>' +
           '<button class="cola-bar__hint cola-bar__hint--dim" data-cola-action="collapse" title="Collapse dock">esc collapse</button>' +
@@ -1923,17 +1944,15 @@
     // stay reachable in the collapsed bar. Context-named via primaryLabels().
     renderActionRail() {
       var pl = this.primaryLabels();
-      var k = this.nowKind();
-      var canPaste = k === 'listgrid'
-        ? !!(this.bulkScan || this.bulkState)
-        : !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
+      var canPaste = this.canPrimaryPaste();
+      var canCopy = this.canPrimaryCopy();
       var pasteLabel = pl.paste;
       if (this.lanes.module && (this.state.nowView === 'payload' || this.state.nowView === 'fieldsheet')) {
         var n = this.selectedCount();
         if (n > 0 && n < (this.lanes.module.propCount || n)) pasteLabel = 'Paste ' + n + ' fields';
       }
       return '<div class="cola-rail" aria-label="Primary actions">' +
-        '<button class="cola-rail__btn cola-rail__btn--copy" data-cola-action="primary-copy">' + ic('copy', 'ic--sm') + esc(pl.copy) + '</button>' +
+        '<button class="cola-rail__btn cola-rail__btn--copy" data-cola-action="primary-copy"' + (canCopy ? '' : ' disabled') + '>' + ic('copy', 'ic--sm') + esc(pl.copy) + '</button>' +
         '<button class="cola-rail__btn cola-rail__btn--paste" data-cola-action="primary-paste"' + (canPaste ? '' : ' disabled') + '>' + esc(pasteLabel) + '</button>' +
         '<span class="cola-grow"></span>' +
       '</div>';
@@ -2077,11 +2096,10 @@
       var self = this;
       var k = this.ctxData.kind;
       var pl = this.primaryLabels();
-      var canPaste = k === 'listgrid'
-        ? !!(this.bulkScan || this.bulkState)
-        : !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
+      var canPaste = this.canPrimaryPaste();
+      var canCopy = this.canPrimaryCopy();
       var cmds = [];
-      cmds.push({ id: 'copy', label: pl.copy, kbd: '⌘C', run: function () { self.primaryCopy(); } });
+      cmds.push({ id: 'copy', label: pl.copy, kbd: '⌘C', enabled: canCopy, run: function () { self.primaryCopy(); } });
       cmds.push({ id: 'paste', label: pl.paste, kbd: '⏎', enabled: canPaste, run: function () { self.primaryPaste(); } });
       if (this.lanes.module) cmds.push({ id: 'groups', label: 'Choose field groups', run: function () { self.setNowView('fieldsheet'); } });
       if (k === 'page') cmds.push({ id: 'dry-run', label: 'Dry run', run: function () { self.pageDryRun(); } });
@@ -2214,6 +2232,14 @@
         // F6: dedicated V6 bulk view (legacy panel retired from Now)
         body = this.renderNowBulk();
         side = this.renderBulkSide();
+      } else if (kind === 'faqlist') {
+        // F7: dedicated V6 FAQ build view (destination)
+        body = this.renderNowFaqBuild();
+        side = this.renderFaqBuildSide();
+      } else if (kind === 'faq' || kind === 'faqedit' || kind === 'faqnew' || kind === 'faqquestion') {
+        // F7: dedicated V6 FAQ views (origin capture / run states)
+        body = kind === 'faq' ? this.renderNowFaqCapture() : this.renderNowFaqRun();
+        side = kind === 'faq' ? this.renderFaqSide() : this.renderFaqRunSide();
       } else if (kind === 'branding') {
         // F3: dedicated V6 branding view (legacy panel retired from Now)
         body = this.renderNowBranding();
@@ -2269,7 +2295,7 @@
             '<span class="cola-mark"><span class="cola-mark__w">cola</span><span class="cola-mark__cursor"></span></span>' +
             '<h2 class="cola-now__empty-title">Nothing copied yet.</h2>' +
             '<p class="cola-now__empty-sub">Copy a module from any page — Cola holds one payload at a time.</p>' +
-            '<button class="cola-btn--go cola-btn--go-inline" data-cola-action="primary-copy">' + esc(pl.copy) + ' here</button>' +
+            '<button class="cola-btn--go cola-btn--go-inline" data-cola-action="primary-copy"' + (this.canPrimaryCopy() ? '' : ' disabled') + '>' + esc(pl.copy) + ' here</button>' +
             '<p class="cola-keyhints">⌘F&nbsp;&nbsp;search the library&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;↵&nbsp;&nbsp;paste here</p>' +
           '</div>' +
         '</div>' +
@@ -2413,7 +2439,7 @@
 
     renderNowModuleSide() {
       var snap = this.lanes.module;
-      var canPaste = !!(this.lanes.module || this.lanes.page || this.lanes.person || this.lanes.branding);
+      var canPaste = this.canPrimaryPaste();
       var inSheet = this.state.nowView === 'fieldsheet' && !!snap;
       // the sidebar is the FULL action roll (primary GO + summary + context);
       // the pinned rail at the top is the always-visible shortcut
@@ -2467,6 +2493,7 @@
 
     nowContextHint(kind) {
       if (kind === 'listgrid') return 'Scan the list, pick a date range, then inactivate.';
+      if (kind === 'faq') return 'Capture the FAQ here; the build runs on the destination Faq List page.';
       if (kind === 'faqlist') return 'Build runs on the destination Faq List page.';
       if (kind === 'branding') return 'Copy branding here, then paste it onto the destination project.';
       if (kind === 'page') return 'Copy the page here; paste runs on the destination page.';
@@ -3315,6 +3342,287 @@
         '</div>';
     },
 
+    // ---------- Now: FAQ views (F7) ----------
+    renderFaqSourceCardV6() {
+      var draft = this.faqDraft;
+      var snap = this.faqSnapshot;
+      var sources = (snap && snap.sources) || [];
+      var runActive = !!(this.faqRun && !this.faqRun.finished && !this.faqRun.cancelled);
+      if (!snap && !draft) return '';
+      var display = draft
+        ? {
+            host: draft.sourceHost || (window.Q4Faq && window.Q4Faq.sourceHost ? window.Q4Faq.sourceHost(draft.sourceKey) : ''),
+            sourceUrl: draft.sourceUrl || ''
+          }
+        : this.faqActiveSource();
+      if (!display) return '';
+      var sel = '';
+      if (sources.length) {
+        var options = sources.map(function (s) {
+          var n = (s.groups && s.groups.length) || s.groups || 0;
+          return '<option value="' + esc(s.id) + '"' + (s.active ? ' selected' : '') + '>' +
+            esc(this.faqSourceLabel(s) + ' · ' + n + ' list' + (n === 1 ? '' : 's')) + '</option>';
+        }, this).join('');
+        sel = '<select class="cola-select" data-cola-faq-source aria-label="Active FAQ source"' + ((draft || runActive) ? ' disabled' : '') + '>' + options + '</select>';
+      }
+      var acts = [];
+      if (!draft && !runActive && snap && snap.previousSourceId && sources.some(function (s) { return s.id === snap.previousSourceId; })) {
+        acts.push('<button class="cola-btn--ghostbtn" data-cola-action="faq-source-restore">Restore previous</button>');
+      }
+      if (!draft && !runActive && snap) {
+        acts.push('<button class="cola-btn--ghostbtn" data-cola-action="faq-source-remove">Remove source</button>');
+      }
+      return '<div class="cola-now__card">' +
+        '<div class="cola-now__card-h">SOURCE ' + (draft ? '// DRAFT' : '// ACTIVE') + '</div>' +
+        '<div class="cola-source">' +
+          '<div class="cola-source__top">' + ic('question', 'ic--sm') +
+            '<span class="cola-source__host">' + esc(this.faqSourceLabel(display)) + '</span>' +
+            '<span class="cola-pill">' + (draft ? 'draft' : 'active') + '</span>' +
+          '</div>' +
+          '<div class="cola-source__url">' + esc(String(display.sourceUrl || '').slice(0, 150)) + '</div>' +
+          sel +
+          (acts.length ? '<div class="cola-io" style="margin-top:6px">' + acts.join('') + '</div>' : '') +
+        '</div>' +
+      '</div>';
+    },
+
+    renderFaqLastV6() {
+      var last = this.faqLast;
+      if (!last) return '';
+      var when = last.at ? new Date(last.at).toLocaleString() : '';
+      return '<div class="cola-now__card"><div class="cola-now__card-h">LAST BUILD</div>' +
+        '<div class="cola-kv"><span class="cola-kv__k">When</span><span class="cola-kv__v">' + esc(when) + '</span></div>' +
+        '<div class="cola-kv"><span class="cola-kv__k">Lists</span><span class="cola-kv__v">' + (last.lists || 0) + ' of ' + (last.total || 0) + '</span></div>' +
+        '<div class="cola-kv"><span class="cola-kv__k">Questions</span><span class="cola-kv__v">' + (last.added || 0) + ' added · ' + (last.skipped || 0) + ' skipped</span></div>' +
+        '<div class="cola-kv"><span class="cola-kv__k">Errors</span><span class="cola-kv__v">' + (last.errors || 0) + (last.warnings ? ' · ' + last.warnings + ' warning(s)' : '') + '</span></div>' +
+      '</div>';
+    },
+
+    renderNowFaqCapture() {
+      var draft = this.faqDraft;
+      var snap = this.faqSnapshot;
+      var groups = (draft && draft.groups) || (snap && snap.groups) || [];
+      var stats = this.faqStats(groups);
+      var isDraft = !!draft;
+      var picking = !!this.faqPicking;
+
+      var eyebrow = '<div class="cola-legend"><span class="cola-legend__tick"></span><span class="cola-legend__t">FAQ // ' +
+        (groups.length ? stats.groups + ' LIST' + (stats.groups === 1 ? '' : 'S') + ' · ' + stats.questions + ' Q' + (stats.images ? ' · ' + stats.images + ' IMG' : '') : 'NO CAPTURE') + '</span></div>';
+      var title = '<div class="cola-now__title">FAQ capture</div>' +
+        '<div class="cola-now__meta">' + esc((this.ctxData && this.ctxData.label) || 'faq') + ' · ' + (isDraft ? 'unsaved draft' : (snap ? esc(this.faqSourceLabel(this.faqActiveSource())) : 'nothing captured')) + '</div>';
+
+      var body = this.renderFaqSourceCardV6();
+
+      // ---- confirm banners (V6 callouts with their actions) ----
+      if (this.faqPickConfirm) {
+        body += '<div class="cola-now__card"><div class="cola-now__card-h">PICK &amp; SWITCH?</div>' +
+          '<div class="cola-callout"><span class="cola-callout__bar"></span>This page is <b>' + esc(this.faqPickConfirm.host) + '</b>. The active capture is from <b>' + esc(this.faqPickConfirm.activeHost) + '</b>. Pick and switch sources? The current capture stays archived.</div>' +
+          '<div style="display:flex;gap:8px;margin-top:10px">' +
+            '<button class="cola-btn--sec" data-cola-action="faq-pick-confirm">Pick &amp; switch</button>' +
+            '<button class="cola-btn--ghostbtn" data-cola-action="faq-pick-confirm-cancel">Cancel</button></div></div>';
+      }
+      if (this.faqPendingPick) {
+        body += '<div class="cola-now__card"><div class="cola-now__card-h">SWITCH &amp; SAVE?</div>' +
+          '<div class="cola-callout"><span class="cola-callout__bar"></span>Captured <b>' + (this.faqPendingPick.count || 0) + ' question(s)</b> from <b>' + esc((this.faqPendingPick.incoming && this.faqPendingPick.incoming.host) || 'this page') + '</b>. The active capture is from <b>' + esc((this.faqPendingPick.active && this.faqPendingPick.active.host) || 'another source') + '</b>.</div>' +
+          '<div style="display:flex;gap:8px;margin-top:10px">' +
+            '<button class="cola-btn--sec" data-cola-action="faq-pending-apply">Switch &amp; save</button>' +
+            '<button class="cola-btn--ghostbtn" data-cola-action="faq-pending-discard">Discard</button></div></div>';
+      }
+      if (this.faqRemoveConfirm) {
+        var removeLabel = snap ? this.faqSourceLabel(snap) : 'this source';
+        body += '<div class="cola-now__card"><div class="cola-now__card-h">REMOVE SOURCE?</div>' +
+          '<div class="cola-callout"><span class="cola-callout__bar"></span>Remove the capture from <b>' + esc(removeLabel) + '</b>? Its lists and selection will be deleted. Other sources stay available.</div>' +
+          '<div style="display:flex;gap:8px;margin-top:10px">' +
+            '<button class="cola-btn--sec" data-cola-action="faq-source-remove-confirm">Remove</button>' +
+            '<button class="cola-btn--ghostbtn" data-cola-action="faq-source-remove-cancel">Cancel</button></div></div>';
+      }
+      if (isDraft && !this.faqPickConfirm && !this.faqPendingPick && !this.faqRemoveConfirm) {
+        body += '<div class="cola-callout"><span class="cola-callout__bar"></span>Saving this draft will activate <b>' + esc(this.faqSourceLabel(draft)) + '</b> and keep the current capture archived. Nothing is deleted.</div>';
+      }
+      if (picking) {
+        body += '<div class="cola-callout"><span class="cola-callout__bar"></span>Picker active on the page: click the title, then the answer. Esc cancels.</div>';
+      }
+
+      // ---- intro / empty ----
+      if (!groups.length) {
+        body += '<div class="cola-callout"><span class="cola-callout__bar"></span>' + (snap
+          ? 'This source has no lists yet. Use <b>Detect</b> or <b>Pick manually</b> on its FAQ page.'
+          : 'Open the FAQ page you want to clone, then <b>Detect</b> (Q4 Evergreen widgets) — or <b>Pick manually</b> and click the title then the answer of one item.') + '</div>';
+      }
+
+      // ---- skipped-empty note ----
+      var skipped = isDraft ? (draft.skippedEmpty || 0) : ((snap && snap.stats && snap.stats.empty) || 0);
+      if (skipped) {
+        body += '<div class="cola-callout"><span class="cola-callout__bar"></span>' + skipped + ' question(s) without a title or answer were skipped and will not be created in the CMS.</div>';
+      }
+
+      // ---- lists (things) ----
+      if (groups.length) {
+        var rows = groups.map(function (g, i) {
+          var qn = (g.questions || []).length;
+          return '<div class="cola-grouprow">' +
+            '<span class="cola-grouprow__t">' + esc(g.name || ('Group ' + (i + 1))) + '</span>' +
+            '<span class="cola-grouprow__spacer"></span>' +
+            '<span class="cola-grouprow__n">' + qn + (qn === 1 ? ' question' : ' questions') + '</span>' +
+            (isDraft ? '<button class="cola-iconbtn" data-cola-action="faq-group-remove" data-cola-id="' + esc(g.id) + '" aria-label="Remove">' + ic('x', 'ic--sm') + '</button>' : '') +
+          '</div>' +
+          (isDraft ? '<input class="cola-input" style="margin-top:4px" type="text" value="' + esc(g.name) + '" data-cola-faq-name="' + esc(g.id) + '" />' : '');
+        }).join('');
+        body += '<div class="cola-now__card"><div class="cola-now__card-h">LISTS // ' + stats.groups + '</div><div class="cola-grouprows">' + rows + '</div></div>';
+      }
+
+      body += this.renderFaqLastV6();
+      body += '<div class="cola-callout"><span class="cola-callout__bar"></span>Build runs on the destination <b>Faq List</b> page. The active source is the only one built; switch sources above to build another project.</div>';
+
+      return '<div class="cola-now__main">' + eyebrow + title + body + '</div>';
+    },
+
+    renderFaqSide() {
+      var draft = this.faqDraft;
+      var picking = !!this.faqPicking;
+      // the sidebar is the roll of ACTIONS — source, lists and receipts live in the main column
+      var saveLabel = (draft && draft.crossSource) ? 'Save & switch source' : 'Save capture';
+      var go = draft
+        ? '<button class="cola-btn--go" data-cola-action="faq-save-capture">' + saveLabel + '<span class="cola-go-kbd">↵</span></button>'
+        : '';
+      return '<div class="cola-card">' +
+          '<div class="cola-now__card-h">ACTIONS</div>' +
+          go +
+          (draft
+            ? '<button class="cola-btn--sec" data-cola-action="faq-detect">Re-detect</button>' +
+              '<button class="cola-btn--ghostbtn" data-cola-action="faq-discard-draft">Discard</button>'
+            : '<button class="cola-btn--sec" data-cola-action="faq-detect">Detect page</button>' +
+              (picking
+                ? '<button class="cola-btn--sec" data-cola-action="faq-pick-cancel">Cancel pick</button>'
+                : '<button class="cola-btn--sec" data-cola-action="faq-pick">Pick manually</button>')) +
+          '<div class="cola-callout"><span class="cola-callout__bar"></span>' + esc(this.nowContextHint('faq')) + '</div>' +
+        '</div>';
+    },
+
+    renderNowFaqBuild() {
+      var snap = this.faqSnapshot;
+      var run = this.faqRun;
+      var runActive = !!(run && !run.finished && !run.cancelled);
+      var blocked = snap && snap.mixed;
+      var groups = (snap && snap.groups) || [];
+      var eyebrow = '<div class="cola-legend"><span class="cola-legend__tick"></span><span class="cola-legend__t">FAQ BUILD // ' +
+        (blocked ? 'BLOCKED' : (!groups.length ? 'NO CAPTURE' : groups.length + ' LIST' + (groups.length === 1 ? '' : 'S'))) + '</span></div>';
+      var title = '<div class="cola-now__title">FAQ build</div>' +
+        '<div class="cola-now__meta">' + esc((this.ctxData && this.ctxData.label) || 'faq list') + ' · ' + (runActive ? 'run in progress' : 'ready') + '</div>';
+
+      var body = this.renderFaqSourceCardV6();
+
+      if (!snap || !groups.length) {
+        body += '<div class="cola-callout"><span class="cola-callout__bar"></span>No FAQ capture saved. Open the source page, capture it in the FAQ tab, then come back to this list page.</div>' + this.renderFaqLastV6();
+        return '<div class="cola-now__main">' + eyebrow + title + body + '</div>';
+      }
+      if (blocked) {
+        body += '<div class="cola-now__card"><div class="cola-now__card-h">MIXED CAPTURE</div>' +
+          '<div class="cola-callout"><span class="cola-callout__bar"></span>This legacy capture mixes origins, so it is blocked. Clear it and capture this page again.</div>' +
+          '<div style="margin-top:10px"><button class="cola-btn--sec" data-cola-action="faq-clear-mixed">Clear &amp; recapture</button></div></div>' + this.renderFaqLastV6();
+        return '<div class="cola-now__main">' + eyebrow + title + body + '</div>';
+      }
+
+      var sel = this.faqSelectionOrDefault() || { groupIds: [], names: {}, mapping: {}, clean: true };
+      var lists = this.faqLists || [];
+      var rows = groups.map(function (g) {
+        var on = sel.groupIds.indexOf(g.id) >= 0;
+        var name = sel.names[g.id] || g.name;
+        var map = sel.mapping[g.id] || '';
+        var matched = null;
+        lists.forEach(function (l) { if (String(l.name).trim().toLowerCase() === String(name).trim().toLowerCase()) matched = l; });
+        var options = '<option value="">Auto — ' + esc(matched ? ('append to "' + matched.name + '"') : 'create new list') + '</option>' +
+          '<option value="new"' + (map === 'new' ? ' selected' : '') + '>Create new list</option>' +
+          lists.map(function (l) {
+            return '<option value="' + esc(l.name) + '"' + (map === l.name ? ' selected' : '') + '>Append to "' + esc(l.name) + '"</option>';
+          }).join('');
+        return '<div class="cola-now__card"' + (on ? '' : ' style="opacity:.55"') + '>' +
+          '<button class="cola-check ' + (on ? 'on' : '') + '" data-cola-action="faq-group-toggle" data-cola-id="' + esc(g.id) + '">' +
+            '<span class="cola-check__box">' + ic('check', 'ic--sm') + '</span>' +
+            '<span class="cola-check__t"><span class="cola-check__n">' + esc(name) + '</span>' +
+            '<span class="cola-check__s">' + (g.questions || []).length + ' q' + (matched && !map ? ' · match' : '') + '</span></span>' +
+          '</button>' +
+          '<input class="cola-input" style="margin-top:6px" type="text" value="' + esc(name) + '" data-cola-faq-bname="' + esc(g.id) + '" />' +
+          '<select class="cola-select" style="margin-top:6px" data-cola-faq-map="' + esc(g.id) + '">' + options + '</select>' +
+        '</div>';
+      }).join('');
+      body += rows;
+
+      if (runActive) {
+        var done = (run.done || []).length;
+        var total = (run.queue || []).length;
+        var item = run.queue && run.queue[run.index];
+        var errCount = (run.errors || []).length;
+        body += '<div class="cola-now__card"><div class="cola-now__card-h">RUNNING</div>' +
+          '<div class="cola-callout"><span class="cola-callout__bar"></span>Cloning FAQ lists — ' + done + ' of ' + total + ' list(s)' + (item ? ' · ' + esc(item.name) : '') + (errCount ? ' · ' + errCount + ' error(s)' : '') + '. This run navigates by itself and resumes after every postback. Pause/Resume on the run shelf.</div></div>';
+      } else {
+        body += '<div class="cola-callout"><span class="cola-callout__bar"></span>Building from <b>' + esc(this.faqSourceLabel(this.faqActiveSource())) + '</b> only. Switch the active source above to build another project.</div>';
+      }
+
+      body += this.renderFaqLastV6();
+      return '<div class="cola-now__main">' + eyebrow + title + body + '</div>';
+    },
+
+    renderFaqBuildSide() {
+      var snap = this.faqSnapshot;
+      var run = this.faqRun;
+      var runActive = !!(run && !run.finished && !run.cancelled);
+      var selected = [];
+      var totalQ = 0;
+      if (snap && snap.groups && !runActive && !snap.mixed) {
+        var sel = this.faqSelectionOrDefault() || { groupIds: [] };
+        selected = snap.groups.filter(function (g) { return sel.groupIds.indexOf(g.id) >= 0; });
+        selected.forEach(function (g) { totalQ += (g.questions || []).length; });
+      }
+      // the sidebar is the roll of ACTIONS — build rows and receipts live in the main column
+      var go = (!runActive && selected.length)
+        ? '<button class="cola-btn--go" data-cola-action="faq-build-start">Build ' + selected.length + ' list' + (selected.length === 1 ? '' : 's') + ' · ' + totalQ + ' question' + (totalQ === 1 ? '' : 's') + '<span class="cola-go-kbd">↵</span></button>'
+        : '<button class="cola-btn--go" disabled>Build<span class="cola-go-kbd">↵</span></button>';
+      return '<div class="cola-card">' +
+          '<div class="cola-now__card-h">ACTIONS</div>' +
+          go +
+          (runActive ? '<div class="cola-callout"><span class="cola-callout__bar"></span>Run active — Pause/Resume on the run shelf.</div>' : '') +
+          '<div class="cola-callout"><span class="cola-callout__bar"></span>' + esc(this.nowContextHint('faqlist')) + '</div>' +
+        '</div>';
+    },
+
+    renderNowFaqRun() {
+      var run = this.faqRun;
+      var active = !!(run && !run.finished && !run.cancelled);
+      var done = (run && run.done || []).length;
+      var total = (run && run.queue || []).length;
+      var item = run && run.queue && run.queue[run.index];
+      var errCount = run ? (run.errors || []).length : 0;
+      var eyebrow = '<div class="cola-legend"><span class="cola-legend__tick"></span><span class="cola-legend__t">FAQ RUN // ' +
+        (run ? (active ? (done + ' OF ' + total + ' LISTS') : 'FINISHED') : 'IDLE') + '</span></div>';
+      var title = '<div class="cola-now__title">FAQ build</div>' +
+        '<div class="cola-now__meta">' + esc((this.ctxData && this.ctxData.label) || 'faq') + '</div>';
+
+      var body = '';
+      if (run && active) {
+        body = '<div class="cola-now__card"><div class="cola-now__card-h">RUNNING</div>' +
+          '<div class="cola-callout"><span class="cola-callout__bar"></span>Cloning FAQ lists — ' + done + ' of ' + total + ' list(s)' + (item ? ' · ' + esc(item.name) : '') + (errCount ? ' · ' + errCount + ' error(s)' : '') + '. This run navigates by itself and resumes after every postback. Pause/Resume on the run shelf.</div></div>';
+      } else if (run) {
+        body = '<div class="cola-now__card"><div class="cola-now__card-h">FINISHED</div>' +
+          '<div class="cola-ok">' + ic('checkCircle', 'ic--sm') + '<span>' + done + ' of ' + total + ' list(s)' + (errCount ? ' · ' + errCount + ' error(s)' : '') + '.</span></div></div>';
+      } else {
+        body = '<div class="cola-callout"><span class="cola-callout__bar"></span>No FAQ run on this tab. Open the Faq List page and start from the FAQ tab.</div>';
+      }
+      body += this.renderFaqLastV6();
+      return '<div class="cola-now__main">' + eyebrow + title + body + '</div>';
+    },
+
+    renderFaqRunSide() {
+      var run = this.faqRun;
+      var active = !!(run && !run.finished && !run.cancelled);
+      return '<div class="cola-card">' +
+          '<div class="cola-now__card-h">ACTIONS</div>' +
+          (active ? '<button class="cola-btn--sec" data-cola-action="faq-run-claim" title="Drive this run from this tab">Take over</button>' +
+            '<div class="cola-callout"><span class="cola-callout__bar"></span>Run active — Pause/Resume on the run shelf.</div>' : '') +
+          '<div class="cola-callout"><span class="cola-callout__bar"></span>' + esc(this.nowContextHint('faqlist')) + '</div>' +
+        '</div>';
+    },
+
     renderBrandingSide() {
       var snap = this.lanes.branding;
       // the sidebar is the roll of ACTIONS — never things to be copied
@@ -3408,6 +3716,18 @@
         return 'file: ' + (parts[parts.length - 1] || host);
       }
       return host;
+    },
+    // the ACTIVE source of the saved snapshot: sources[] carry host/url per
+    // source (engine persists an `active` flag; raw snapshots carry
+    // activeSourceId) — the top-level snapshot itself may have neither.
+    faqActiveSource() {
+      var snap = this.faqSnapshot;
+      if (!snap) return null;
+      var sources = snap.sources || [];
+      for (var i = 0; i < sources.length; i++) {
+        if (sources[i].active || sources[i].id === snap.activeSourceId) return sources[i];
+      }
+      return snap;
     },
     renderFaqSourceCard() {
       var draft = this.faqDraft;

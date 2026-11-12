@@ -416,7 +416,8 @@ html[data-cola-host] .cola-dock__status-bound { display: none !important; }
 .cola-rail__btn--copy .ic { color: var(--cola-signal-ink); }
 .cola-rail__btn--paste { background: var(--cola-signal); color: var(--cola-on-signal); border: none; }
 .cola-rail__btn--paste:hover { background: color-mix(in srgb, var(--cola-signal) 88%, white); }
-.cola-rail__btn--paste:disabled { opacity: .45; cursor: not-allowed; }
+.cola-rail__btn--copy:disabled, .cola-rail__btn--paste:disabled { opacity: .45; cursor: not-allowed; }
+.cola-rail__btn--copy:disabled .ic { color: var(--cola-text-2); }
 
 /* destination body area */
 .cola-dest { display: flex; flex: 1; min-height: 0; overflow: hidden; }

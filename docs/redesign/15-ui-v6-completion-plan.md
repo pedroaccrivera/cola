@@ -142,7 +142,12 @@ bump, `dist/unpacked` is re-extracted from the fresh zip so the local
 - Context-split views: origin (capture: sources, groups, detect/manual pick),
   destination `faqlist` (build: source select, mapping, Build GO), run states
   (`faqedit`/`faqnew`/`faqquestion`) — run progress rides the shelf.
-- **Accept**: FAQ smokes updated; capture→build→run e2e.
+- **Accept**: FAQ smokes updated; capture→build→run e2e. → `faq-dock-smoke`
+  passes unchanged (capture assertions green against the V6 view);
+  `v6-shell-smoke` covers the build view (sidebar-only count-aware GO, mapping
+  + rename wiring, mixed-capture block) and the run state (shelf-pointer
+  language, Take over). Primary Copy/Paste gates centralized in
+  `canPrimaryCopy()`/`canPrimaryPaste()` across rail/bar/palette/sidebar.
 
 ### F8 — Library, Activity & palette completeness
 - Library: real search (the `⌘F` keyhint becomes functional), lanes, history,

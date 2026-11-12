@@ -260,6 +260,30 @@ Picking one persists `q4_ctx_override`, which `nowKind()` honours (view routing
 function with a `manual` tag and an `Auto-detect (detected label)` row returns
 control to detection. Smoke drives the full switch → pin → auto-reset cycle.
 
+**F7 — FAQ V6 views** (`0.15.30`) ✓: the three FAQ states land as dedicated Now
+views. **Capture** (origin `faq`): source card (active host + url, per-source
+select, Restore previous / Remove source with their confirm callouts), lists
+roll with per-list question counts (draft adds rename + remove), draft/mixed/
+picker/skipped-empty callouts, LAST BUILD receipt; sidebar = Detect page /
+Pick manually (+ Cancel pick) and the Save capture GO (count-free, draft →
+"Save & switch source" for cross-source). **Build** (destination `faqlist`):
+source card + per-list build cards (check, rename, Auto/append/create-new
+mapping select) with mixed-capture blocked state, RUNNING callout pointing to
+the run shelf, receipt; sidebar = count-aware `Build N lists · Q questions` GO.
+**Run states** (`faqedit`/`faqnew`/`faqquestion`): RUNNING/FINISHED cards +
+Take over in the sidebar, progress language points at the run shelf.
+Gating is centralized: `primaryLabels()` = Capture FAQ / Build FAQ on FAQ
+kinds, `canPrimaryCopy()` (capture only on the origin page) and
+`canPrimaryPaste()` (build only on `faqlist` with a non-mixed capture, a
+non-empty selection and no active run) now feed the rail, the collapsed bar,
+the palette and the sidebar GO — listgrid keeps its own Scan/Inactivate
+routing. `faqActiveSource()` resolves the active source from `sources[]`
+(`active` flag → `activeSourceId` → snapshot fallback), so the source card
+shows the real host on raw snapshots too. `faq-dock-smoke` passes UNCHANGED
+(engine-normalized seed); `v6-shell-smoke` gains F7 build/run blocks asserting
+the sidebar-only Build GO, mapping/rename wiring and the shelf-pointer run
+language.
+
 ## 10. QA gates (carried + new)
 
 Per phase, in order (roadmap §4): `node --check` on touched scripts → local suite
